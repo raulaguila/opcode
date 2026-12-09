@@ -172,3 +172,20 @@ func TestRefreshIsAttemptedOnlyOnce(t *testing.T) {
 	_, err = transport.post(context.Background(), "/test", object{}, false)
 	require.ErrorContains(t, err, "refresh failed")
 }
+
+// A 405 means the path is wrong, so the error names it; the query, where some
+// providers carry the key, stays out.
+func TestWrongEndpointErrorsNameTheURLWithoutItsQuery(t *testing.T) {
+	transport := newAPITransport("https://provider.test/api?key=secret")
+	transport.client.Transport = transportFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusMethodNotAllowed, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("no")), Request: req}, nil
+	})
+	_, err := transport.post(context.Background(), "/chat/completions", object{}, false)
+	require.Error(t, err)
+	var failure *HTTPError
+	require.ErrorAs(t, err, &failure)
+	require.Contains(t, err.Error(), "405")
+	require.NotContains(t, err.Error(), "secret")
+	require.Equal(t, "https://provider.test/api", failure.Endpoint)
+	require.NotContains(t, (&HTTPError{StatusCode: 500, Endpoint: "https://provider.test/x"}).Error(), "provider.test")
+}

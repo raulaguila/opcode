@@ -96,10 +96,32 @@ type HTTPError struct {
 	StatusCode int
 	RequestID  string `json:"-"`
 	Body       string `json:"-"`
+	// Endpoint is the URL posted to, without query or fragment: configuration,
+	// not provider data, and the only clue when the path itself is wrong.
+	Endpoint string `json:"-"`
 }
 
 func (e *HTTPError) Error() string {
+	if e.WrongEndpoint() && e.Endpoint != "" {
+		return fmt.Sprintf(config.Text("provider HTTP %d em POST %s · confira baseURL e protocolo", "provider HTTP %d on POST %s · check baseURL and protocol"), e.StatusCode, e.Endpoint)
+	}
 	return fmt.Sprintf("provider HTTP %d", e.StatusCode)
+}
+
+// WrongEndpoint reports a path the server does not serve, or serves without
+// POST: a baseURL missing its version prefix, or the wrong API protocol.
+func (e *HTTPError) WrongEndpoint() bool {
+	return e.StatusCode == http.StatusNotFound || e.StatusCode == http.StatusMethodNotAllowed
+}
+
+// publicEndpoint drops the query, where some providers carry the key.
+func publicEndpoint(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	u.RawQuery, u.ForceQuery, u.Fragment = "", false, ""
+	return u.String()
 }
 func requestID(h http.Header) string {
 	for _, key := range []string{"x-request-id", "request-id", "x-amzn-requestid"} {
@@ -272,6 +294,9 @@ func (t *apiTransport) retryProviderFailure(ctx context.Context, resp *http.Resp
 		return fmt.Errorf("read provider error: %w", err)
 	}
 	failure := &HTTPError{StatusCode: resp.StatusCode, RequestID: requestID(resp.Header), Body: string(raw)}
+	if resp.Request != nil {
+		failure.Endpoint = publicEndpoint(resp.Request.URL.String())
+	}
 	if resp.StatusCode == http.StatusUnauthorized && t.refresh != nil && !*refreshed {
 		*refreshed = true
 		if err := t.refresh(ctx); err != nil {

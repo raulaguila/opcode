@@ -111,6 +111,8 @@ func probeRequestError(ctx context.Context, err error) error {
 			kind = "rate limit"
 		case httpError.StatusCode >= 500:
 			kind = "provider unavailable"
+		case httpError.WrongEndpoint() && httpError.Endpoint != "":
+			kind = "endpoint not served: POST " + httpError.Endpoint + " (check baseURL and protocol)"
 		}
 		return &ProbeError{Kind: kind, StatusCode: httpError.StatusCode}
 	}

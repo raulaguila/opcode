@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"image/color"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -181,11 +183,14 @@ func (m *Model) renderTranscript(width int) string {
 	p.commandByID = map[string]commandEntry{}
 	for _, entry := range p.commands {
 		p.commandByID[entry.id] = entry
+		if strings.HasPrefix(entry.id, "process:") {
+			p.managed = append(p.managed, entry)
+		}
 	}
+	slices.SortStableFunc(p.managed, func(a, b commandEntry) int { return cmp.Compare(a.since, b.since) })
 	// Messages render once; only the reply still streaming renders again.
 	defer func() { m.blocks = p.fresh }()
 	p.conversation()
-	p.managedCommands()
 	// While the model thinks, its reasoning shows live; the answer replaces it.
 	if thought := message.LiveThought(m.messages, 4000); m.busy && thought != "" {
 		rows := strings.Split(ansi.Wrap(thought, inner-1, ""), "\n")
@@ -275,7 +280,8 @@ type transcriptPaint struct {
 	blocks          []string
 	bars            []bool // blocks drawn inside the reply's bar
 	steps, turnCall []message.ToolCall
-	failureAt       int // the recovery card follows the last steps of the conversation
+	managed         []commandEntry // executions with no call of their own, oldest first
+	failureAt       int            // the recovery card follows the last steps of the conversation
 }
 
 func (p *transcriptPaint) conversation() {
@@ -286,9 +292,10 @@ func (p *transcriptPaint) conversation() {
 		}
 		text := strings.TrimSpace(msg.Content().String())
 		if msg.Role == message.User {
+			p.flushSteps()
+			p.managedUntil(msg.CreatedAt, turn > 0)
 			turn++
 			p.turnCall = nil
-			p.flushSteps()
 			p.add(p.m.cached(msg.ID, text, p.inner, p.fresh, func() string {
 				return barred(text, "┃", P.User, P.Strong, p.inner, p.indent)
 			}), false)
@@ -296,11 +303,13 @@ func (p *transcriptPaint) conversation() {
 		}
 		if text != "" && latest[turn] == msg.ID {
 			p.flushSteps()
+			p.managedUntil(msg.CreatedAt, true)
 			p.reply(msg, text)
 		}
 		p.calls(msg)
 	}
 	p.flushSteps()
+	p.managedUntil(math.MaxInt64, turn > 0)
 }
 
 func (p *transcriptPaint) reply(msg message.Message, text string) {
@@ -417,13 +426,26 @@ func (p *transcriptPaint) indented(rows []string) string {
 	return strings.Join(rows, "\n")
 }
 
-// managedCommands shows checks and other executions with no bash call of their own.
-func (p *transcriptPaint) managedCommands() {
-	for _, entry := range p.commands {
-		if strings.HasPrefix(entry.id, "process:") {
-			p.add(p.indented(commandRows(entry, p.inner, false)), false)
-		}
+// managedUntil shows the checks and other executions with no bash call of
+// their own that started by at, in the turn they ran in: before the reply or
+// the message that came after them, not under the final answer.
+func (p *transcriptPaint) managedUntil(at int64, inTurn bool) {
+	n := 0
+	for n < len(p.managed) && p.managed[n].since <= at {
+		n++
 	}
+	for _, entry := range p.managed[:n] {
+		rows := commandRows(entry, p.inner, false)
+		if inTurn {
+			bar := on(P.Ground, P.Ask).Render("│") + on(P.Ground, P.Ground).Render(" ")
+			for i := range rows {
+				rows[i] = bar + rows[i]
+			}
+		}
+		p.add(p.indented(rows), inTurn)
+		p.failureAt = len(p.blocks)
+	}
+	p.managed = p.managed[n:]
 }
 
 // renderedBlock is a message as drawn at one width, kept while its key

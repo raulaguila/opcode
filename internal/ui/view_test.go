@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/raulaguila/opcode/internal/llm/tools"
 	"strings"
 	"testing"
 	"time"
@@ -124,4 +125,23 @@ func TestTheComposerOffersShiftEnterWhereTheTerminalReportsIt(t *testing.T) {
 	require.Contains(t, ansi.Strip(m.composerView()), "Alt+Enter")
 	m.update(tea.KeyboardEnhancementsMsg{Flags: 1})
 	require.Contains(t, ansi.Strip(m.composerView()), "Shift+Enter")
+}
+
+func TestACommandWithoutItsOwnCallShowsInTheTurnItRanIn(t *testing.T) {
+	m := New(nil)
+	m.width, m.height = 100, 30
+	m.messages = []message.Message{
+		{ID: "u", Role: message.User, CreatedAt: 100, Parts: []message.ContentPart{message.TextContent{Text: "teste"}}},
+		{ID: "a1", Role: message.Assistant, CreatedAt: 101, Parts: []message.ContentPart{message.ToolCall{ID: "c", Name: "run_checks", Input: `{}`, Finished: true}, message.Finish{Reason: message.FinishReasonToolUse, Time: 102}}},
+		{ID: "r", Role: message.Tool, CreatedAt: 108, Parts: []message.ContentPart{message.ToolResult{ToolCallID: "c", Content: "ok"}}},
+		{ID: "a2", Role: message.Assistant, CreatedAt: 110, Parts: []message.ContentPart{message.TextContent{Text: "FINAL_ANSWER"}, message.Finish{Reason: message.FinishReasonEndTurn, Time: 111}}},
+	}
+	m.processes = []tools.ProcessSnapshot{{ProcessInfo: tools.ProcessInfo{ID: "p", Command: "go test ./...", StartedAt: time.Unix(103, 0)}}}
+	view := ansi.Strip(m.renderTranscript(100))
+	require.Less(t, strings.Index(view, "go test ./..."), strings.Index(view, "FINAL_ANSWER"), "the check ran before the answer, so it shows before it")
+	require.Equal(t, 1, strings.Count(view, "go test ./..."))
+
+	m.processes = append(m.processes, tools.ProcessSnapshot{ProcessInfo: tools.ProcessInfo{ID: "q", Command: "make lint", Running: true, StartedAt: time.Unix(120, 0)}})
+	view = ansi.Strip(m.renderTranscript(100))
+	require.Greater(t, strings.Index(view, "make lint"), strings.Index(view, "FINAL_ANSWER"), "one started after the answer follows it")
 }

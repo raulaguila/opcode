@@ -76,10 +76,15 @@ func (p *processTool) writeInput(ctx context.Context, owner string, record *mana
 	if len(data) == 0 || len(data) > 16384 || redact(data) != data {
 		return NewTextErrorResponse("invalid terminal input or configured credential in input"), nil
 	}
+	// Input to a host process stays host access even after the level is lowered.
+	level := permission.ApprovalSandboxed
+	if record.hostAccess {
+		level = permission.ApprovalFull
+	}
 	if p.permissions == nil || !permission.RequestAtLevel(ctx, p.permissions, permission.CreatePermissionRequest{
 		SessionID: owner, ToolName: p.name, Action: "write_stdin:" + record.id, Path: config.WorkingDirectory(),
 		Description: "Send input to interactive process", Params: map[string]string{"id": id, "data": data},
-	}, permission.ApprovalSandboxed) {
+	}, level) {
 		return ToolResponse{}, permission.ErrorPermissionDenied
 	}
 	if err := ctx.Err(); err != nil {

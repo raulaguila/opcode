@@ -147,3 +147,29 @@ func TestGitInspectionFailsClosedForAmbiguousFilterKey(t *testing.T) {
 	require.Error(t, err, response.Content)
 	require.NoFileExists(t, filepath.Join(dir, "ambiguous-marker"))
 }
+
+// Submodules keep their own config, out of reach of the superproject's filter
+// overrides, so inspection must not descend into them.
+func TestGitInspectionNeverRunsSubmoduleFilters(t *testing.T) {
+	dir := gitReadOnlyFixture(t, "none")
+	gitFixtureCommand(t, dir, "checkout", "--", "tracked.txt")
+	sub := t.TempDir()
+	gitFixtureCommand(t, sub, "init", "-q")
+	require.NoError(t, os.WriteFile(filepath.Join(sub, ".gitattributes"), []byte("* filter=evil\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(sub, "inner.txt"), []byte("inner\n"), 0600))
+	gitFixtureCommand(t, sub, "add", "--all")
+	gitFixtureCommand(t, sub, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "sub")
+	gitFixtureCommand(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub")
+	gitFixtureCommand(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "add sub")
+	marker := filepath.Join(t.TempDir(), "marker")
+	gitFixtureCommand(t, filepath.Join(dir, "sub"), "config", "filter.evil.clean", "sh -c 'printf x > "+marker+"; cat'")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "inner.txt"), []byte("changed\n"), 0600))
+	for _, name := range []string{"git_status", "git_diff"} {
+		response, err := SecureTool(&gitTool{name: name}, &denyingPermissions{}).Run(toolContext(), toolInput(map[string]any{}))
+		require.NoError(t, err, name)
+		require.False(t, response.IsError, response.Content)
+		require.NoFileExists(t, marker, name+" ran a submodule filter")
+	}
+	packageFetchDeclared(context.Background())
+	require.NoFileExists(t, marker, "package fetch check ran a submodule filter")
+}

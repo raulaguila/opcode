@@ -34,7 +34,7 @@ func commandString(args []string) string {
 func gitOutput(ctx context.Context, args ...string) (string, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	base := []string{"git", "--no-optional-locks", "--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.pager=cat", "-c", "log.showSignature=false", "-c", "core.worktree=" + config.WorkingDirectory()}
+	base := []string{"git", "--no-optional-locks", "--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.pager=cat", "-c", "log.showSignature=false", "-c", "core.worktree=" + config.WorkingDirectory(), "-c", "diff.ignoreSubmodules=all"}
 	// Reading config names cannot run a filter. Never return configured command
 	// values, and disable drivers before even status/name-only inspects a file.
 	names, truncated, err := runGitInspection(ctx, append(append([]string{}, base...), "config", "--null", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`))

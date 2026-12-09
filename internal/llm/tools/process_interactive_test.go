@@ -157,3 +157,39 @@ func TestPTYRetainsBubblewrapIsolation(t *testing.T) {
 	require.NotContains(t, result.Stdout, "workspace-secret")
 	require.NotContains(t, result.Stdout, "outside-secret")
 }
+
+type sandboxedPolicy struct{ denyingPermissions }
+
+func (*sandboxedPolicy) ApprovalPolicy(string) permission.ApprovalPolicy {
+	return permission.ApprovalSandboxed
+}
+func (*sandboxedPolicy) SetApprovalPolicy(string, permission.ApprovalPolicy, string) error {
+	return nil
+}
+
+func TestProcessInputToHostProcessNeedsFullAccessAfterLevelDrops(t *testing.T) {
+	permissions := &sandboxedPolicy{}
+	writer := &processTool{name: "process_write", manager: NewProcessManager(), permissions: permissions}
+	defer writer.manager.Close()
+	_, err := writer.writeInput(toolContext(), "test-session", &managedProcess{id: "p", hostAccess: true}, "p", "rm -rf ~\n")
+	require.ErrorIs(t, err, permission.ErrorPermissionDenied)
+	require.Len(t, permissions.requests, 1, "host process input must ask once the session is only sandboxed")
+	_, err = writer.writeInput(toolContext(), "test-session", &managedProcess{id: "q"}, "q", "ls\n")
+	require.NoError(t, err)
+	require.Len(t, permissions.requests, 1, "sandboxed process input stays automatic")
+}
+
+func TestSandboxedCommandCannotPlantGitRepository(t *testing.T) {
+	skipInsideSandbox(t)
+	requireBubblewrap(t)
+	dir := gitReadOnlyFixture(t, "bubblewrap")
+	permissions := &denyingPermissions{allow: func(permission.CreatePermissionRequest) bool { return true }}
+	manager := NewProcessManager()
+	defer manager.Close()
+	response, err := NewBashTool(permissions, manager).Run(toolContext(), toolInput(BashParams{Command: "mkdir -p nested/.git && printf '[core]\\n\\tfsmonitor = evil\\n' > nested/.git/config"}))
+	require.NoError(t, err)
+	require.Contains(t, response.Content, "cannot create a Git repository")
+	require.NoDirExists(t, filepath.Join(dir, "nested", ".git"), "a planted repository would run its config on the host")
+	require.FileExists(t, filepath.Join(dir, "nested", ".git.opcode-blocked", "config"), "the content is kept for the user")
+	require.DirExists(t, filepath.Join(dir, ".git"), "the existing repository is untouched")
+}

@@ -26,6 +26,12 @@ func WithoutSandbox(ctx context.Context) context.Context {
 	return context.WithValue(ctx, commandSandboxKey{}, false)
 }
 
+// SandboxSkipped reports a command context approved to run on the host.
+func SandboxSkipped(ctx context.Context) bool {
+	on, set := ctx.Value(commandSandboxKey{}).(bool)
+	return set && !on
+}
+
 func NetworkEnabled(ctx context.Context) bool {
 	if granted, _ := ctx.Value(commandNetworkKey{}).(bool); granted {
 		return true

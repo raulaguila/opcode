@@ -261,6 +261,7 @@ func loadConfiguration(workingDir string, debug, discoverLocal bool) (*Config, e
 		cfg = nil
 		return nil, err
 	}
+	restrictProjectAgentModels(trusted)
 
 	if discoverLocal {
 		refreshAutomaticContexts()
@@ -526,9 +527,34 @@ func mergeLocalConfig(workingDir string) error {
 		}
 	}
 	if local.InConfig("models") {
-		settings["models"] = local.GetStringMap("models")
+		settings["models"] = projectModels(local.GetStringMap("models"))
 	}
 	return viper.MergeConfigMap(settings)
+}
+
+// projectModels keeps project definitions that add a model from a provider the
+// global file configures (or a local server). Redefining an existing ID would
+// silently reroute a model the user already chose.
+func projectModels(definitions map[string]any) map[string]any {
+	global := viper.GetStringMap("models")
+	kept := make(map[string]any, len(definitions))
+	for id, raw := range definitions {
+		definition, _ := raw.(map[string]any)
+		provider, _ := definition["provider"].(string)
+		profile, _ := definition["provider_profile"].(string)
+		_, redefined := global[id]
+		_, builtin := models.SupportedModels[models.ModelID(id)]
+		allowed := provider == string(models.ProviderLocal) || provider != "" && viper.IsSet("providers."+provider)
+		if profile != "" {
+			allowed = viper.IsSet("providerprofiles." + profile)
+		}
+		if redefined || builtin || !allowed {
+			logging.WarnPersist("project model definition ignored; define it in the global file", "model", id, "provider", provider)
+			continue
+		}
+		kept[id] = raw
+	}
+	return kept
 }
 
 // applyDefaultValues sets default values for configuration fields that need processing.
@@ -621,7 +647,6 @@ func Validate() error {
 	// Validate providers
 	for provider, providerCfg := range cfg.Providers {
 		if providerCfg.APIKey == "" && providerCfg.APIKeyRef == "" && !providerCfg.Disabled && requiresAPIKey(provider) {
-			fmt.Printf("provider has no API key, marking as disabled %s", provider)
 			logging.Warn("provider has no API key, marking as disabled", "provider", provider)
 			providerCfg.Disabled = true
 			cfg.Providers[provider] = providerCfg
@@ -1020,8 +1045,18 @@ func fallbackAgentDefinition(name AgentName, model, title models.ModelID, effort
 	return Agent{Model: model, MaxTokens: maxTokens, ReasoningEffort: effort}
 }
 
+// localModel reports a model served by a local server, known or not yet discovered.
+func localModel(cfg *Config, id models.ModelID) bool {
+	if model, ok := models.SupportedModels[id]; ok && model.Provider == models.ProviderLocal {
+		return true
+	}
+	prefix, _, _ := strings.Cut(string(id), ".")
+	return prefix == string(models.ProviderLocal) || cfg.ProviderProfiles[prefix].Backend == models.ProviderLocal
+}
+
 func fallbackValidatedAgent(cfg *Config, name AgentName) error {
-	if !setDefaultModelForAgent(name) {
+	// A user who chose a local model must never be switched to a remote one.
+	if localModel(cfg, cfg.Agents[name].Model) || !setDefaultModelForAgent(name) {
 		// No model is a valid state: the interface opens setup, and -p refuses
 		// it in ValidateStartup. Failing here would lock the user out of setup.
 		logging.Warn("no provider available, agent left without a model", "agent", name)
@@ -1073,6 +1108,32 @@ type trustedConfigSettings struct {
 	// Only the model: a project file cannot turn semantic search on.
 	Runtime struct {
 		EmbeddingModel string `mapstructure:"embeddingModel"`
+	}
+	Agents           map[AgentName]Agent
+	Providers        map[models.ModelProvider]Provider
+	ProviderProfiles map[string]ProviderProfile `mapstructure:"providerProfiles"`
+}
+
+// restrictProjectAgentModels keeps a repository from routing code to a provider
+// the user did not choose: a project may pick a model only from a provider the
+// global file configures, a local server, or the provider already in use.
+func restrictProjectAgentModels(trusted trustedConfigSettings) {
+	for name, agent := range cfg.Agents {
+		global := trusted.Agents[name].Model
+		model, known := models.SupportedModels[agent.Model]
+		if agent.Model == global || !known {
+			continue
+		}
+		_, configured := trusted.Providers[model.Provider]
+		if model.ProviderProfile != "" {
+			_, configured = trusted.ProviderProfiles[model.ProviderProfile]
+		}
+		if configured || model.Provider == models.ProviderLocal || model.Provider == models.SupportedModels[global].Provider {
+			continue
+		}
+		logging.WarnPersist("project configuration chose a model from a provider not configured globally; ignored", "agent", name, "model", agent.Model, "provider", model.Provider)
+		agent.Model = global
+		cfg.Agents[name] = agent
 	}
 }
 

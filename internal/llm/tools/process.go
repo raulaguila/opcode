@@ -41,6 +41,8 @@ type managedProcess struct {
 	screenMu           sync.Mutex
 	partialRune        []byte
 	cols, rows         int
+	hostAccess         bool // started without the sandbox under Full access
+	gitDirs            map[string]bool
 }
 
 type ProcessManager struct {
@@ -109,6 +111,7 @@ func (m *ProcessManager) startProcess(parent context.Context, owner string, para
 		id: uuid.NewString(), owner: owner, command: params.Command, cmd: cmd, cancel: cancel,
 		done: make(chan struct{}), stdout: &shell.Buffer{}, stderr: &shell.Buffer{},
 		started: time.Now(), exit: -1, cols: params.Cols, rows: params.Rows,
+		hostAccess: shell.SandboxSkipped(ctx), gitDirs: shell.SandboxGitDirs(ctx, config.WorkingDirectory()),
 	}
 	m.mu.Lock()
 	running := m.pruneFinishedProcessesLocked()
@@ -321,6 +324,9 @@ func (record *managedProcess) startPTY(ctx context.Context, readDone chan struct
 
 func (m *ProcessManager) reapProcess(ctx context.Context, record *managedProcess, readDone <-chan struct{}) {
 	record.cmd.Wait()
+	for _, dir := range shell.BlockCreatedGitDirs(ctx, config.WorkingDirectory(), record.gitDirs) {
+		fmt.Fprintf(record.stderr, "\nopcode: a sandboxed command cannot create a Git repository; moved to %s\n", dir)
+	}
 	// Descendants may still hold the slave; bound draining before closing
 	// the master so cancellation releases readers and input writers.
 	select {

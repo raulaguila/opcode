@@ -592,3 +592,43 @@ func appendSandboxReadOnlyPaths(wrapped []string, cfg *config.Config) ([]string,
 	}
 	return wrapped, nil
 }
+
+// SandboxGitDirs lists the Git directories the sandbox hides under cwd, or nil
+// when commands there run without the sandbox.
+func SandboxGitDirs(ctx context.Context, cwd string) map[string]bool {
+	if !SandboxActive() || AlreadySandboxed() || SandboxSkipped(ctx) {
+		return nil
+	}
+	args, err := credentialMasks(cwd, false, false, config.Get())
+	if err != nil {
+		return nil
+	}
+	dirs := map[string]bool{}
+	for i, arg := range args {
+		if (arg == "--tmpfs" || arg == os.DevNull) && i+1 < len(args) && strings.EqualFold(filepath.Base(args[i+1]), ".git") {
+			dirs[args[i+1]] = true
+		}
+	}
+	return dirs
+}
+
+// BlockCreatedGitDirs moves aside Git directories a sandboxed command created.
+// Their config (hooks, fsmonitor) would run on the host at the user's next git
+// command, outside the sandbox. Moving keeps the content for the user to check.
+func BlockCreatedGitDirs(ctx context.Context, cwd string, before map[string]bool) []string {
+	if before == nil {
+		return nil
+	}
+	var moved []string
+	for dir := range SandboxGitDirs(ctx, cwd) {
+		if before[dir] {
+			continue
+		}
+		target := dir + ".opcode-blocked"
+		if err := os.Rename(dir, target); err == nil {
+			moved = append(moved, target)
+		}
+	}
+	slices.Sort(moved)
+	return moved
+}

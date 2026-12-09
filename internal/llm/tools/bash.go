@@ -140,14 +140,15 @@ func (b *bashTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error)
 			Description: "Allow network for this command only (including access to local services): " + params.Command,
 			Params:      BashPermissionsParams(params),
 		}
-		level := permission.ApprovalFull
-		if packageFetchCommand(params.Command) && packageFetchDeclared(ctx) {
-			level = permission.ApprovalAuto
+		// A declared fetch needs no grant: the egress proxy already serves the
+		// allowed registries, while a granted network would also reach localhost,
+		// cloud metadata and any host an install script picks.
+		if !packageFetchCommand(params.Command) || !packageFetchDeclared(ctx) {
+			if !permission.RequestAtLevel(ctx, b.permissions, network, permission.ApprovalFull) {
+				return ToolResponse{}, permission.ErrorPermissionDenied
+			}
+			ctx = shell.WithApprovedNetwork(ctx)
 		}
-		if !permission.RequestAtLevel(ctx, b.permissions, network, level) {
-			return ToolResponse{}, permission.ErrorPermissionDenied
-		}
-		ctx = shell.WithApprovedNetwork(ctx)
 	}
 	if permission.FullAccess(b.permissions, sessionID) {
 		ctx = shell.WithoutSandbox(ctx)

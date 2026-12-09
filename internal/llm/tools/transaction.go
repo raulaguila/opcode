@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -138,10 +139,15 @@ func prepareFileChanges(ctx context.Context, paths []string, changes map[string]
 		if err != nil {
 			return stages, err
 		}
-		s := &stagedFile{root: root, name: name}
+		parent, err := pinDirectory(root, filepath.Dir(name))
+		root.Close()
+		if err != nil {
+			return stages, err
+		}
+		s := &stagedFile{root: parent, name: filepath.Base(name)}
 		stages = append(stages, s) // Cleanup owns the handle even if staging fails.
 		change := changes[path]
-		mode, err := validateStagedSource(root, name, change.old)
+		mode, err := validateStagedSource(s.root, s.name, change.old)
 		if err != nil {
 			return stages, err
 		}
@@ -155,11 +161,43 @@ func prepareFileChanges(ctx context.Context, paths []string, changes map[string]
 	return stages, nil
 }
 
-func (s *stagedFile) write(content string, mode os.FileMode) error {
-	if err := s.root.MkdirAll(filepath.Dir(s.name), 0755); err != nil {
-		return err
+// pinDirectory opens dir below root one component at a time, creating missing
+// ones, and refuses symlinks. Every later step uses the returned handle, so
+// swapping a directory for a link after authorization cannot redirect a write.
+func pinDirectory(root *os.Root, dir string) (*os.Root, error) {
+	current, err := root.OpenRoot(".")
+	if err != nil {
+		return nil, err
 	}
-	s.temp = filepath.Join(filepath.Dir(s.name), randomFileName(".opcode-stage-"))
+	for part := range strings.SplitSeq(filepath.ToSlash(dir), "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		if err := current.Mkdir(part, 0755); err != nil && !os.IsExist(err) {
+			current.Close()
+			return nil, err
+		}
+		seen, err := current.Lstat(part)
+		if err != nil || !seen.IsDir() {
+			current.Close()
+			return nil, errors.Join(fmt.Errorf("refusing to write through %s: not a plain directory", part), err)
+		}
+		next, err := current.OpenRoot(part)
+		current.Close()
+		if err != nil {
+			return nil, err
+		}
+		if opened, err := next.Stat("."); err != nil || !os.SameFile(seen, opened) {
+			next.Close()
+			return nil, fmt.Errorf("refusing to write through %s: it changed during the write", part)
+		}
+		current = next
+	}
+	return current, nil
+}
+
+func (s *stagedFile) write(content string, mode os.FileMode) error {
+	s.temp = randomFileName(".opcode-stage-")
 	file, err := s.root.OpenFile(s.temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err

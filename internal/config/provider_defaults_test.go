@@ -114,6 +114,7 @@ func TestNamedEmptyCredentialStillRejectsLiteralFallbackAfterDecode(t *testing.T
 
 func TestLocalModelWithoutServerLoadsForSetup(t *testing.T) {
 	isolateModelConfig(t)
+	t.Setenv("GITHUB_TOKEN", "fixture-gh-token") // a cloud credential must not replace the chosen local model
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("LOCAL_ENDPOINT", "")

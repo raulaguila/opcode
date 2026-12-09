@@ -9,6 +9,7 @@ import (
 
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/tools/shell"
+	"github.com/raulaguila/opcode/internal/permission"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,4 +45,23 @@ func TestPackageFetchIsDeclaredOnlyWhileWorktreeMatchesHead(t *testing.T) {
 	require.True(t, packageFetchDeclared(context.Background()))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{"postinstall":"x"}}`), 0600))
 	require.False(t, packageFetchDeclared(context.Background()), "an untracked manifest is not declared by the project")
+}
+
+func TestDeclaredPackageFetchUsesEgressInsteadOfOpenNetwork(t *testing.T) {
+	skipInsideSandbox(t)
+	requireBubblewrap(t)
+	dir := gitReadOnlyFixture(t, "bubblewrap")
+	gitFixtureCommand(t, dir, "checkout", "--", "tracked.txt")
+	permissions := &denyingPermissions{allow: func(permission.CreatePermissionRequest) bool { return true }}
+	manager := NewProcessManager()
+	defer manager.Close()
+	_, err := NewBashTool(permissions, manager).Run(toolContext(), toolInput(BashParams{Command: "go mod download", Network: true}))
+	require.NoError(t, err)
+	for _, request := range permissions.requests {
+		require.NotEqual(t, "network", request.Action, "a declared fetch must not open the host network")
+	}
+	permissions.requests = nil
+	_, err = NewBashTool(permissions, manager).Run(toolContext(), toolInput(BashParams{Command: "go version", Network: true}))
+	require.NoError(t, err)
+	require.Equal(t, "network", permissions.requests[len(permissions.requests)-1].Action, "other commands still ask for the network")
 }

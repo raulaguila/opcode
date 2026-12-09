@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -200,7 +201,10 @@ func (r *doctorReport) inspectEgress(ctx context.Context, cfg *config.Config) {
 	failures = slices.DeleteFunc(failures, func(failure string) bool { return failure == "" })
 	route := "directly"
 	if proxy := cmp.Or(os.Getenv("HTTPS_PROXY"), os.Getenv("https_proxy")); proxy != "" {
-		route = "through " + proxy
+		route = "through a proxy"
+		if u, err := url.Parse(proxy); err == nil {
+			route = "through " + u.Redacted()
+		}
 	}
 	if len(failures) > 0 {
 		r.add("egress", "warning", fmt.Sprintf("%d of %d allowed domains are unreachable %s: %s", len(failures), len(domains), route, strings.Join(failures, "; ")))

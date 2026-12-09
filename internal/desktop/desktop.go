@@ -11,6 +11,7 @@ package desktop
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -55,7 +56,6 @@ type Server struct {
 	mu       sync.Mutex
 	feeds    map[chan string]struct{}
 	failures map[string]string // a session's last run error, until its next prompt
-	numbers  map[string]int    // a session's place, counted once: the page asks on every update
 
 	filesCache []string // the workspace's file names, for @ mentions
 	searchMu   sync.Mutex
@@ -77,7 +77,7 @@ func New(application *app.App) (*Server, error) {
 	if _, err := rand.Read(ticket); err != nil {
 		return nil, err
 	}
-	return &Server{app: application, key: hex.EncodeToString(raw), ticket: hex.EncodeToString(ticket), feeds: map[chan string]struct{}{}, failures: map[string]string{}, numbers: map[string]int{}}, nil
+	return &Server{app: application, key: hex.EncodeToString(raw), ticket: hex.EncodeToString(ticket), feeds: map[chan string]struct{}{}, failures: map[string]string{}}, nil
 }
 
 // Listen binds a random loopback port and returns the URL that opens the app.
@@ -191,6 +191,7 @@ type State struct {
 	Workspace string         `json:"workspace"`
 	Branch    string         `json:"branch"`
 	Model     string         `json:"model"`
+	Reasoning string         `json:"reasoning,omitempty"` // the effort, where the model reasons
 	Context   int64          `json:"context"`
 	Mode      string         `json:"mode"`
 	Language  string         `json:"language"`
@@ -202,15 +203,16 @@ type State struct {
 }
 
 type SessionBrief struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	UpdatedAt    int64  `json:"updated_at"`
-	MessageCount int64  `json:"message_count"`
-	PromptTokens int64  `json:"prompt_tokens"`
+	ID           string  `json:"id"`
+	Title        string  `json:"title"`
+	UpdatedAt    int64   `json:"updated_at"`
+	MessageCount int64   `json:"message_count"`
+	PromptTokens int64   `json:"prompt_tokens"`
+	Cost         float64 `json:"cost"`
 }
 
 func brief(s session.Session) SessionBrief {
-	return SessionBrief{s.ID, s.Title, s.UpdatedAt, s.MessageCount, s.PromptTokens}
+	return SessionBrief{s.ID, s.Title, s.UpdatedAt, s.MessageCount, s.PromptTokens, s.Cost}
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
@@ -220,6 +222,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		name = string(model.ID)
 	}
 	state := State{Workspace: fileutil.HomeRelative(config.WorkingDirectory()), Branch: fileutil.GitBranch(config.WorkingDirectory()), Model: name, Context: model.ContextWindow, Mode: config.Get().Runtime.Defaults().Mode, Language: config.Get().TUI.Language, Sessions: []SessionBrief{}, ProseWidth: config.Get().TUI.ProseWidth, ShowProcess: config.Get().Preferences.ProcessVisible()}
+	if len(config.ModelWithProviderDefaults(model).ReasoningChoices()) > 0 {
+		state.Reasoning = cmp.Or(config.Get().Agents[config.AgentCoder].ReasoningEffort, "default")
+	}
 	list, err := s.app.Sessions.List(r.Context())
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -315,7 +320,6 @@ type Conversation struct {
 	Task        workflow.Task `json:"task"`
 	Failure     string        `json:"failure,omitempty"`
 	Question    any           `json:"question,omitempty"`
-	Number      int           `json:"number"`               // the session's place among this workspace's conversations
 	Speed       float64       `json:"speed,omitempty"`      // tokens per second: live while streaming, else the last reply's
 	SpeedLive   bool          `json:"speed_live,omitempty"` // measured on the reply still streaming
 	Thinking    string        `json:"thinking,omitempty"`   // the reasoning streaming before the answer
@@ -357,7 +361,6 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	for _, request := range s.pending(id) {
 		view.Permissions = append(view.Permissions, approval(request))
 	}
-	view.Number = s.number(r.Context(), current)
 	// As in the terminal: measured live while the reply streams, the last
 	// reply's rate when idle.
 	if usage, ok := s.app.CoderAgent.(agent.UsageControl); ok {
@@ -703,28 +706,4 @@ func relative(path string) string {
 		return rel
 	}
 	return path
-}
-
-// number is a conversation's place, oldest first, among the workspace's
-// conversations: "sessão 3".
-func (s *Server) number(ctx context.Context, current session.Session) int {
-	s.mu.Lock()
-	n, ok := s.numbers[current.ID]
-	s.mu.Unlock()
-	if ok {
-		return n
-	}
-	list, err := s.app.Sessions.List(ctx)
-	if err != nil {
-		return 0
-	}
-	for _, item := range list {
-		if item.ParentSessionID == "" && (item.CreatedAt < current.CreatedAt || item.ID == current.ID) {
-			n++
-		}
-	}
-	s.mu.Lock()
-	s.numbers[current.ID] = n
-	s.mu.Unlock()
-	return n
 }

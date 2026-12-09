@@ -52,7 +52,8 @@ select, input, textarea { font-family: inherit; }
 .top b { color: var(--text); }
 .top > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top > span:first-child { flex: 1; }
-.top > span:last-child { max-width: 40%; }
+.top > span:last-child { flex: none; }
+#activity { flex: 1; text-align: center; }
 .ok { color: var(--ok); }
 
 .transcript { flex: 1; overflow-y: auto; padding: 18px 24px; display: flex; flex-direction: column; gap: 14px; }
@@ -61,7 +62,20 @@ select, input, textarea { font-family: inherit; }
 .empty span { color: var(--muted); }
 .you, .reply, .steps, .failure { max-width: var(--prose, none); }
 .you { border-left: 3px solid var(--user); padding: 2px 0 2px 14px; color: var(--strong); white-space: pre-wrap; overflow-wrap: anywhere; }
-.steps { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
+.steps { display: flex; flex-direction: column; gap: 2px; color: var(--text); border-left: 1px solid var(--ask); padding: 2px 0 2px 14px; }
+/* A turn's text and steps share one bar: the gap between them keeps it. */
+.reply + .steps, .steps + .reply { margin-top: -14px; padding-top: 16px; }
+.srow { display: flex; gap: 10px; align-items: baseline; }
+.srow .m { color: var(--muted); }
+.srow .cmd { color: var(--strong); font-weight: 500; }
+.srow .plus { color: var(--add-text); }
+.srow .minus { color: var(--del-text); margin-left: -4px; }
+.top .chips, #meter { display: flex; gap: 8px; align-items: center; }
+.chip { display: inline-flex; gap: 6px; align-items: center; background: var(--raised); border-radius: 4px; padding: 1px 8px; color: var(--text); }
+.chip .bar { display: inline-block; width: 36px; height: 4px; background: var(--rule); border-radius: 2px; overflow: hidden; }
+.chip .bar i { display: block; height: 100%; background: var(--ask); }
+#title.fresh { color: var(--faint); font-weight: 400; }
+#title-wrap { color: var(--muted); }
 .steps .bad { color: var(--danger); }
 .steps .run { color: var(--plan); }
 .reply { border-left: 1px solid var(--ask); padding: 2px 0 2px 14px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }

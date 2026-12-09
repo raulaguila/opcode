@@ -58,8 +58,22 @@ function el(tag, attrs = {}, ...children) {
 
 const modeLabel = (mode) => ({ ask: t("Perguntar", "Ask"), plan: t("Planejar", "Plan"), execute: t("Executar", "Execute") })[mode];
 
+// verbs says what a tool did, or is doing: "leu", "editando".
+const verbs = {
+  view: ["leu", "lendo", "read", "reading"], edit: ["editou", "editando", "edited", "editing"],
+  write: ["escreveu", "escrevendo", "wrote", "writing"], patch: ["aplicou", "aplicando", "patched", "patching"],
+  grep: ["buscou", "buscando", "searched", "searching"], glob: ["buscou", "buscando", "searched", "searching"],
+  ls: ["listou", "listando", "listed", "listing"], fetch: ["baixou", "baixando", "fetched", "fetching"],
+};
+function stepVerb(name, running) {
+  const forms = verbs[name];
+  if (!forms) return name;
+  return t(forms[running ? 1 : 0], forms[running ? 3 : 2]);
+}
+
 // Steps fold into one line per run of the same tool and outcome:
-// "✓ view store.go · main.go", "✗ edit store.go ×3 · 3 falhas".
+// "✓ leu store.go · main.go", "✗ editou store.go ×3 3 falhas"; a command
+// is its own line, named by the command itself.
 function stepRows(steps) {
   const runs = [];
   for (const step of steps) {
@@ -69,13 +83,19 @@ function stepRows(steps) {
   }
   return runs.map((run) => {
     const names = [...new Set(run.targets.filter(Boolean))];
-    let label = run.name + (names.length ? " " + names.join(" · ") : "");
-    if (names.length === 1 && run.targets.length > 1) label += " ×" + run.targets.length;
     const icon = { ok: el("span", { class: "ok" }, "✓"), failed: el("span", { class: "bad" }, "✗"), running: el("span", { class: "run" }, "●") }[run.state];
-    const row = el("div", {}, "› ", icon, " " + label);
-    if (run.added || run.removed) row.append(` · ${run.added ? "+" + run.added : ""}${run.added && run.removed ? " " : ""}${run.removed ? "−" + run.removed : ""}`);
-    if (run.state === "failed") row.append(el("span", { class: "bad" }, ` · ${run.targets.length} ${run.targets.length === 1 ? t("falha", "failure") : t("falhas", "failures")}`));
-    if (run.state === "running" && view.conversation?.permissions?.length) row.append(t(" · aguardando sua aprovação", " · waiting for your approval"));
+    const waiting = run.state === "running" && view.conversation?.permissions?.length;
+    if (run.name === "bash" || run.name === "process_start") {
+      const status = waiting ? t("aguardando sua aprovação", "waiting for your approval")
+        : { ok: t("concluído", "done"), failed: t("falhou", "failed"), running: t("executando", "running") }[run.state];
+      return el("div", { class: "srow" }, icon, el("span", { class: "cmd" }, names.join(" · ")), el("span", { class: "m" }, status));
+    }
+    let targets = names.join(" · ");
+    if (names.length === 1 && run.targets.length > 1) targets += " ×" + run.targets.length;
+    const row = el("div", { class: "srow" }, icon, el("span", {}, stepVerb(run.name, run.state === "running")), el("span", { class: "m" }, targets));
+    if (run.added || run.removed) row.append(el("span", { class: "plus" }, "+" + run.added), el("span", { class: "minus" }, "−" + run.removed));
+    if (run.state === "failed") row.append(el("span", { class: "bad" }, `${run.targets.length} ${run.targets.length === 1 ? t("falha", "failure") : t("falhas", "failures")}`));
+    if (waiting) row.append(el("span", { class: "m" }, t("aguardando sua aprovação", "waiting for your approval")));
     return row;
   });
 }
@@ -134,7 +154,7 @@ function renderTranscript() {
     const flush = () => {
       if (steps.length) {
         const run = steps;
-        blocks.push({ key: `steps:${view.lang}:${JSON.stringify(run)}`, make: () => el("div", { class: "steps" }, stepRows(run)) });
+        blocks.push({ key: `steps:${view.lang}:${!!view.conversation?.permissions?.length}:${JSON.stringify(run)}`, make: () => el("div", { class: "steps" }, stepRows(run)) });
         afterSteps = blocks.length;
         steps = [];
       }
@@ -261,6 +281,16 @@ function doing() {
   return t("Trabalhando", "Working");
 }
 
+function effortName(effort) {
+  return { low: t("baixo", "low"), medium: t("médio", "medium"), high: t("alto", "high"), minimal: t("mínimo", "minimal"), default: t("padrão", "default") }[effort] || effort;
+}
+
+// tokenRate reads like the TUI's footer: "1,8k tok/s".
+function tokenRate(speed) {
+  if (speed < 1000) return `${Math.round(speed)} tok/s`;
+  return `${(speed / 1000).toFixed(1).replace(".", t(",", "."))}k tok/s`;
+}
+
 function renderFrame() {
   const state = view.state;
   if (!state) return;
@@ -268,7 +298,9 @@ function renderFrame() {
   $("branch").textContent = state.branch;
   $("branch-wrap").hidden = !state.branch;
   const title = view.conversation?.session?.title || "";
-  $("title").textContent = title && view.conversation.number ? `${title} · ${t("sessão", "session")} ${view.conversation.number}` : title;
+  $("title-label").textContent = t("conversa", "conversation");
+  $("title").textContent = title || t("nova", "new");
+  $("title").classList.toggle("fresh", !title);
   document.documentElement.style.setProperty("--mode", `var(--${view.mode})`);
   $("mode").textContent = modeLabel(view.mode);
   // While the agent asks, its card is where you answer, as in the proposal.
@@ -283,9 +315,8 @@ function renderFrame() {
   else $("hint").append(el("b", {}, "Shift+Tab"), t(" modo · ", " mode · "), el("b", {}, "/"), t(" comandos · ", " commands · "), el("b", {}, "@"), t(" arquivos · ", " files · "), el("b", {}, "Shift+Enter"), t(" nova linha", " new line"));
   $("input").placeholder = deciding ? t("Rascunho preservado enquanto você decide", "Draft kept while you decide") : busy ? t("Mensagem entra na fila", "Message joins the queue") : "";
   const narrow = window.innerWidth < 760; // the proposal's compact screen abbreviates
-  $("policy").textContent = narrow
-    ? (view.policy === "auto" ? "A:auto" : t("A:pedir", "A:ask"))
-    : (view.policy === "auto" ? t("Aprovar por mim", "Approve for me") : t("Pedir aprovação", "Ask for approval"));
+  const policy = view.policy === "auto" ? "Auto" : t("Pedir", "Ask");
+  $("policy").replaceChildren(...(narrow ? [el("b", {}, policy), " ▾"] : [t("Aprovação: ", "Approval: "), el("b", {}, policy), " ▾"]));
   const activity = $("activity");
   activity.className = "";
   activity.style.color = "";
@@ -303,15 +334,20 @@ function renderFrame() {
   }
   else if (view.error) { activity.textContent = view.error; activity.className = "bad"; }
   else activity.textContent = "";
+  // The header's chips, as in the proposal: reasoning, context, cost; a
+  // narrow window keeps only the context.
   const tokens = view.conversation?.session?.prompt_tokens || 0;
-  $("meter").replaceChildren();
+  const cost = view.conversation?.session?.cost || 0;
+  const chips = [];
+  if (state.reasoning && !narrow) chips.push(el("span", { class: "chip" }, `${t("raciocínio", "reasoning")} ${effortName(state.reasoning)}`));
   if (state.context && tokens) {
     const used = Math.min(1, tokens / state.context);
-    const filled = Math.min(5, Math.floor(used * 5));
-    $("meter").append(el("span", { class: "meter" }, "█".repeat(filled)), el("span", { style: "color:var(--faint)" }, "░".repeat(5 - filled)), ` ${Math.round(used * 100)}%`);
+    chips.push(el("span", { class: "chip" }, "ctx", el("span", { class: "bar" }, el("i", { style: `width:${Math.round(used * 100)}%` })), `${Math.round(used * 100)}%`));
   }
+  if (cost > 0 && !narrow) chips.push(el("span", { class: "chip" }, `$${cost.toFixed(2)}`));
+  $("meter").replaceChildren(...chips);
   const speed = view.conversation?.speed;
-  if (speed && !narrow) $("meter").append(`${tokens && state.context ? " · " : ""}${view.conversation.speed_live ? "~" : ""}${Math.round(speed)} t/s`);
+  $("rate").textContent = speed && !narrow ? `${view.conversation.speed_live ? "~" : ""}${tokenRate(speed)}` : "";
   $("model").textContent = (narrow && state.model.length > 10 ? state.model.slice(0, 9) + "…" : state.model) + " ▾";
 }
 
@@ -489,6 +525,7 @@ window.addEventListener("resize", renderFrame);
 $("mode").addEventListener("click", cycleMode);
 $("policy").addEventListener("click", () => openSettings(3));
 $("model").addEventListener("click", () => openModels());
+$("title-wrap").addEventListener("click", () => openSessions());
 // The last event of a run can arrive before the run lets go of the session,
 // so a busy conversation is read again until it settles.
 setInterval(() => {

@@ -9,8 +9,8 @@
 <body>
 <div class="term" id="app">
   <header class="top">
-    <span><b>opcode</b> · <span id="workspace"></span><span id="branch-wrap"> · <span id="branch" class="ok"></span></span></span>
-    <span id="title"></span>
+    <span><b>opcode</b> · <span id="workspace"></span><span id="branch-wrap"> · <span id="branch" class="ok"></span></span> · <button type="button" class="plain" id="title-wrap"><span id="title-label">conversa</span> <b id="title"></b></button></span>
+    <span class="chips"><button type="button" class="plain" id="model"></button><span id="meter"></span></span>
   </header>
 
   <main id="transcript" class="transcript" aria-live="polite"></main>
@@ -31,7 +31,7 @@
   <footer class="foot">
     <button type="button" class="plain" id="policy"></button>
     <span id="activity"></span>
-    <span class="right"><span id="meter"></span><button type="button" class="plain" id="model"></button></span>
+    <span class="right" id="rate"></span>
   </footer>
 </div>
 <script src="app.js"></script>

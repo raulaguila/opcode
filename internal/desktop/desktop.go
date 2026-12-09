@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -49,6 +50,7 @@ const maxBody = 64 << 10
 type Server struct {
 	app      *app.App
 	key      string
+	ticket   string // single use: the URL shows in process listings, the key must not
 	host     string // "127.0.0.1:port", fixed once listening
 	mu       sync.Mutex
 	feeds    map[chan string]struct{}
@@ -71,18 +73,39 @@ func New(application *app.App) (*Server, error) {
 	}
 	// The window can answer the agent's questions, so the agent may ask them.
 	application.Questions.SetInteractive(true)
-	return &Server{app: application, key: hex.EncodeToString(raw), feeds: map[chan string]struct{}{}, failures: map[string]string{}, numbers: map[string]int{}}, nil
+	ticket := make([]byte, 32)
+	if _, err := rand.Read(ticket); err != nil {
+		return nil, err
+	}
+	return &Server{app: application, key: hex.EncodeToString(raw), ticket: hex.EncodeToString(ticket), feeds: map[chan string]struct{}{}, failures: map[string]string{}, numbers: map[string]int{}}, nil
 }
 
-// Listen binds a random loopback port and returns the URL that opens the app;
-// the key travels in the fragment, which browsers never send to a server.
+// Listen binds a random loopback port and returns the URL that opens the app.
+// The fragment, which browsers never send to a server, carries a one-time
+// ticket: a browser's command line is readable by every local user.
 func (s *Server) Listen() (net.Listener, string, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, "", err
 	}
 	s.host = listener.Addr().String()
-	return listener, "http://" + s.host + "/#k=" + s.key, nil
+	return listener, "http://" + s.host + "/#t=" + s.ticket, nil
+}
+
+// redeem trades the window's one-time ticket for the run key.
+func (s *Server) redeem(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	valid := s.ticket != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Opcode-Ticket")), []byte(s.ticket)) == 1
+	if valid {
+		s.ticket = ""
+	}
+	s.mu.Unlock()
+	if !valid {
+		http.Error(w, "ticket already used", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	reply(w, http.StatusOK, map[string]string{"key": s.key})
 }
 
 // Serve runs until ctx ends, relaying service events to open windows.
@@ -125,6 +148,10 @@ func (s *Server) Handler() http.Handler {
 			// The page loads only its own files: no network, no frames.
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 			files.ServeHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/key" {
+			s.redeem(w, r)
 			return
 		}
 		key := r.Header.Get("X-Opcode-Key")
@@ -379,6 +406,7 @@ func approval(request permission.PermissionRequest) Approval {
 // project turns stored messages into transcript entries: your prompts, the
 // steps between them and the model's replies, rendered.
 func project(messages []message.Message) []Message {
+	beginRenderPass()
 	results := map[string]message.ToolResult{}
 	for _, msg := range messages {
 		for _, result := range msg.ToolResults() {
@@ -448,10 +476,23 @@ func projectStep(call message.ToolCall, results map[string]message.ToolResult) S
 // rendered keeps replies already turned into HTML: the page asks for the
 // whole conversation on every streamed update, and only the live reply
 // changes between asks.
+type renderedReply struct {
+	html, cite string
+	pass       uint64 // the last projection that read it
+}
+
 var rendered = struct {
 	sync.Mutex
-	replies map[string][2]string // text → its HTML and the first source it cites
-}{replies: map[string][2]string{}}
+	pass    uint64
+	replies map[string]*renderedReply // by reply text
+}{replies: map[string]*renderedReply{}}
+
+// beginRenderPass marks one projection of a conversation; replies it reads stay cached.
+func beginRenderPass() {
+	rendered.Lock()
+	rendered.pass++
+	rendered.Unlock()
+}
 
 var markdown = goldmark.New()
 
@@ -464,7 +505,8 @@ func renderReply(text string, finished bool) (string, string) {
 	rendered.Lock()
 	defer rendered.Unlock()
 	if reply, ok := rendered.replies[text]; ok {
-		return reply[0], reply[1]
+		reply.pass = rendered.pass
+		return reply.html, reply.cite
 	}
 	var html bytes.Buffer
 	// Goldmark leaves raw HTML out unless asked, so model text cannot inject markup.
@@ -478,10 +520,13 @@ func renderReply(text string, finished bool) (string, string) {
 	if !finished {
 		return html.String(), cite
 	}
-	if len(rendered.replies) >= 512 { // shortcut: drops everything when full; a long-lived app rarely shows 512 replies
-		clear(rendered.replies)
+	// Each refresh reads every reply of the open conversation. Evicting only what
+	// this pass left unread bounds the cache by the conversation on screen, and a
+	// long conversation is not rendered again on every event.
+	if len(rendered.replies) >= 512 {
+		maps.DeleteFunc(rendered.replies, func(_ string, reply *renderedReply) bool { return reply.pass != rendered.pass })
 	}
-	rendered.replies[text] = [2]string{html.String(), cite}
+	rendered.replies[text] = &renderedReply{html: html.String(), cite: cite, pass: rendered.pass}
 	return html.String(), cite
 }
 

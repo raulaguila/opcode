@@ -51,7 +51,12 @@ type Server struct {
 type submission struct {
 	digest [32]byte
 	queued bool
+	at     time.Time
 }
+
+// submissionLimit bounds replay memory per session; the oldest ID is forgotten
+// first, since a client retries only its latest requests.
+const submissionLimit = 128
 
 func New(parent context.Context, application *app.App, conn *sql.DB, token string) (*Server, error) {
 	if len(token) < 32 || len(token) > 512 || strings.ContainsAny(token, " \r\n\t") {
@@ -76,8 +81,9 @@ func New(parent context.Context, application *app.App, conn *sql.DB, token strin
 				if !ok {
 					return
 				}
-				// Requests remain owned by permission.Service. Polling uses its live
-				// snapshot so cancellation never leaves a replayable approval here.
+				// Being subscribed is the point: permission.Service denies at once
+				// when nobody listens. Clients poll its live snapshot to answer,
+				// so cancellation never leaves a replayable approval here.
 				_ = event
 			}
 		}
@@ -730,11 +736,6 @@ func (s *Server) replaySubmission(w http.ResponseWriter, id, requestID string, d
 			s.write(w, 202, map[string]any{"accepted": true, "queued": previous.queued, "replayed": true})
 			return true
 		}
-		if len(s.submissions[id]) >= 128 {
-			s.mu.Unlock()
-			s.fail(w, 409, "idempotency limit reached; start another session")
-			return true
-		}
 	}
 	return false
 }
@@ -782,6 +783,15 @@ func (s *Server) recordSubmission(id, requestID string, digest [32]byte, queued 
 		if s.submissions[id] == nil {
 			s.submissions[id] = map[string]submission{}
 		}
-		s.submissions[id][requestID] = submission{digest, queued}
+		if len(s.submissions[id]) >= submissionLimit {
+			oldest := ""
+			for key, previous := range s.submissions[id] {
+				if oldest == "" || previous.at.Before(s.submissions[id][oldest].at) {
+					oldest = key
+				}
+			}
+			delete(s.submissions[id], oldest)
+		}
+		s.submissions[id][requestID] = submission{digest, queued, time.Now()}
 	}
 }

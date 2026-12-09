@@ -75,3 +75,23 @@ func TestConnectionFormRefusesAChangedIDBadNumbersAndMissingVariable(t *testing.
 	require.Equal(t, int64(2048), p.DefaultMaxTokens)
 	require.Empty(t, p.APIKey)
 }
+
+func TestWindowTicketTradesForTheKeyOnlyOnce(t *testing.T) {
+	s := &Server{key: "secret", ticket: "ticket", host: "127.0.0.1:4000", feeds: map[chan string]struct{}{}, failures: map[string]string{}}
+	redeem := func(ticket string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4000/api/key", nil)
+		r.Header.Set("X-Opcode-Ticket", ticket)
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		return w
+	}
+	require.Equal(t, http.StatusUnauthorized, redeem("wrong").Code)
+	first := redeem("ticket")
+	require.Equal(t, http.StatusOK, first.Code)
+	require.Contains(t, first.Body.String(), `"secret"`)
+	require.Equal(t, http.StatusUnauthorized, redeem("ticket").Code, "a ticket seen in a process listing is already spent")
+	listener, url, err := s.Listen()
+	require.NoError(t, err)
+	listener.Close()
+	require.NotContains(t, url, "secret", "the run key never appears in the URL")
+}

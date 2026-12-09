@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -89,4 +90,23 @@ func TestStreamingRepliesAreNotCached(t *testing.T) {
 	defer rendered.Unlock()
 	require.NotContains(t, rendered.replies, "part")
 	require.Contains(t, rendered.replies, "whole reply")
+}
+
+func TestLongConversationRepliesStayRendered(t *testing.T) {
+	rendered.Lock()
+	clear(rendered.replies)
+	rendered.Unlock()
+	refresh := func() {
+		beginRenderPass()
+		for i := range 700 {
+			renderReply(fmt.Sprint("reply ", i), true)
+		}
+	}
+	refresh()
+	refresh() // the next event reads the same conversation
+	rendered.Lock()
+	defer rendered.Unlock()
+	for i := range 700 {
+		require.Contains(t, rendered.replies, fmt.Sprint("reply ", i), "a reply still on screen is not rendered again")
+	}
 }

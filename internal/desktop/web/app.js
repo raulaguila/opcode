@@ -1,13 +1,17 @@
 // The conversation screen. State comes from the local backend; every call
-// carries the per-run key that the window received in its URL fragment.
+// carries the per-run key, traded once for the ticket in the URL fragment.
 "use strict";
 
-const key = (() => {
-  const match = location.hash.match(/k=([0-9a-f]+)/);
+const keyReady = (async () => {
+  const match = location.hash.match(/t=([0-9a-f]+)/);
   if (match) {
-    try { sessionStorage.setItem("opcode-key", match[1]); } catch {}
-    history.replaceState(null, "", location.pathname); // the key leaves the address bar
-    return match[1];
+    history.replaceState(null, "", location.pathname); // the ticket leaves the address bar
+    const response = await fetch("/api/key", { method: "POST", headers: { "X-Opcode-Ticket": match[1] } });
+    if (response.ok) {
+      const { key } = await response.json();
+      try { sessionStorage.setItem("opcode-key", key); } catch {}
+      return key;
+    }
   }
   try { return sessionStorage.getItem("opcode-key") || ""; } catch { return ""; }
 })();
@@ -28,7 +32,7 @@ const view = { state: null, session: "", conversation: null, mode: "execute", po
 const t = (pt, en) => (view.lang === "pt" ? pt : en);
 
 async function api(path, body) {
-  const options = { headers: { "X-Opcode-Key": key } };
+  const options = { headers: { "X-Opcode-Key": await keyReady } };
   if (body !== undefined) {
     options.method = "POST";
     options.headers["Content-Type"] = "application/json";
@@ -417,7 +421,7 @@ function grow() {
 async function listen() {
   for (;;) {
     try {
-      const response = await fetch("/api/events", { headers: { "X-Opcode-Key": key } });
+      const response = await fetch("/api/events", { headers: { "X-Opcode-Key": await keyReady } });
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";

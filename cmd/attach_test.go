@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/raulaguila/opcode/internal/config"
+	"github.com/raulaguila/opcode/internal/server"
 	"github.com/stretchr/testify/require"
 )
 
@@ -57,4 +59,19 @@ func TestAttachLoopPreservesCleanEOFAndCancellation(t *testing.T) {
 	ctx, cancel = context.WithCancel(context.Background())
 	cancel()
 	require.NoError(t, attachLoop(ctx, cancel, nil, "session", failingAttachReader{context.Canceled}, io.Discard))
+}
+
+func TestAttachNeverReprintsRepliesStillInView(t *testing.T) {
+	var out bytes.Buffer
+	a := &attachSession{out: &out, seen: map[string]string{"gone": "old"}}
+	snapshot := server.Snapshot{}
+	for i := range 600 {
+		snapshot.Messages = append(snapshot.Messages, server.Message{ID: fmt.Sprint("m", i), Role: "assistant", Text: "reply", Finished: true})
+	}
+	a.renderMessages(snapshot)
+	a.forgetGone(snapshot)
+	printed := out.Len()
+	a.renderMessages(snapshot)
+	require.Equal(t, printed, out.Len(), "a reply already shown is not shown again")
+	require.NotContains(t, a.seen, "gone", "what left the snapshot is forgotten")
 }

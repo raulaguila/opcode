@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"strings"
@@ -245,9 +246,20 @@ func (a *attachSession) poll() {
 	for _, p := range snapshot.Processes {
 		a.renderProcess(p)
 	}
-	if len(a.seen) > 512 {
-		a.seen = map[string]string{}
+	a.forgetGone(snapshot)
+}
+
+// forgetGone drops only what left the snapshot: clearing everything reprinted
+// every reply still in view.
+func (a *attachSession) forgetGone(snapshot server.Snapshot) {
+	live := map[string]bool{}
+	for _, m := range snapshot.Messages {
+		live[m.ID] = true
 	}
+	for _, p := range snapshot.Processes {
+		live["process:"+p.ID], live["process:"+p.ID+":finished"] = true, true
+	}
+	maps.DeleteFunc(a.seen, func(key, _ string) bool { return !live[key] })
 }
 
 func safeTerminal(text string) string {

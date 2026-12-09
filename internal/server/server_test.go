@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -310,4 +311,14 @@ func TestServerSlowSubmitDoesNotBlockOtherSessions(t *testing.T) {
 	}
 	close(fake.gate)
 	require.Equal(t, 202, <-done)
+}
+
+func TestLongAttachedSessionKeepsAcceptingPrompts(t *testing.T) {
+	s := &Server{submissions: map[string]map[string]submission{}}
+	for i := range submissionLimit + 10 {
+		s.recordSubmission("s", fmt.Sprint("request-", i), [32]byte{byte(i)}, false)
+	}
+	require.Len(t, s.submissions["s"], submissionLimit, "replay memory stays bounded")
+	require.NotContains(t, s.submissions["s"], "request-0", "the oldest request is forgotten first")
+	require.Contains(t, s.submissions["s"], fmt.Sprint("request-", submissionLimit+9))
 }

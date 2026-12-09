@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -163,5 +165,15 @@ func skipInsideSandbox(t *testing.T) {
 	t.Helper()
 	if shell.AlreadySandboxed() {
 		t.Skip("namespaces do not nest inside the sandbox")
+	}
+}
+
+func requireBubblewrap(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("Bubblewrap is Linux-only")
+	}
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("Bubblewrap not installed")
 	}
 }

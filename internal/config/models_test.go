@@ -17,6 +17,12 @@ func isolateModelConfig(t *testing.T) {
 	originalConfig := cfg
 	viper.Reset()
 	cfg = nil
+	// Host credentials would otherwise pick a provider default and mask the fixture.
+	for _, key := range []string{"GITHUB_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY", "LOCAL_API_KEY", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY",
+		"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+		"VERTEXAI_PROJECT", "VERTEXAI_LOCATION", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_REGION", "GOOGLE_CLOUD_LOCATION"} {
+		t.Setenv(key, "")
+	}
 	t.Cleanup(func() { models.SupportedModels = originalModels; cfg = originalConfig; viper.Reset() })
 }
 

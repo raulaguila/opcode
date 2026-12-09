@@ -59,6 +59,7 @@ func TestTestRequestRespectsModesAndVerifyContract(t *testing.T) {
 	for _, mode := range []workflow.Mode{workflow.Ask, workflow.Plan, workflow.Execute} {
 		t.Run(string(mode), func(t *testing.T) {
 			a, _, _, _ := runtimeAgent(t, mode)
+			config.Get().Security.Sandbox = "none" // mode policy only; a host without bwrap would refuse commands
 			a.tools = []tools.BaseTool{&countedTool{name: "bash"}, &countedTool{name: "run_checks"}}
 			for _, contract := range []*workflow.Contract{nil, {Kind: "verify"}} {
 				run := &generationRun{mode: mode, contract: contract, selected: map[string]bool{}, available: a.tools}

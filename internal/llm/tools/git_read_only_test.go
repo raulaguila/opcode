@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -41,8 +40,8 @@ func gitFixtureCommand(t *testing.T, dir string, args ...string) {
 func TestGitInspectionDisablesCleanAndProcessFiltersBeforeReadingWorktree(t *testing.T) {
 	for _, sandbox := range []string{"bubblewrap", "none"} {
 		t.Run(sandbox, func(t *testing.T) {
-			if sandbox == "bubblewrap" && runtime.GOOS != "linux" {
-				t.Skip("Bubblewrap is Linux-only")
+			if sandbox == "bubblewrap" {
+				requireBubblewrap(t)
 			}
 			for _, driver := range []string{"clean", "process"} {
 				t.Run(driver, func(t *testing.T) { assertGitFilterNeverExecutes(t, sandbox, driver) })
@@ -80,9 +79,7 @@ func assertGitFilterNeverExecutes(t *testing.T, sandbox, driver string) {
 
 func TestGitInspectionMountCannotWriteWorkspace(t *testing.T) {
 	skipInsideSandbox(t)
-	if runtime.GOOS != "linux" {
-		t.Skip("Bubblewrap is Linux-only")
-	}
+	requireBubblewrap(t)
 	dir := gitReadOnlyFixture(t, "bubblewrap")
 	command, err := shell.GitCommand(context.Background(), dir, "printf marker > inspection-marker")
 	require.NoError(t, err)
@@ -100,9 +97,7 @@ func TestGitFilterOverridesDeduplicateDriverAndRejectInvalidKeys(t *testing.T) {
 }
 
 func TestApprovedManagedWorktreeStillCreatesUnderSandbox(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Bubblewrap is Linux-only")
-	}
+	requireBubblewrap(t)
 	dir := gitReadOnlyFixture(t, "bubblewrap")
 	permissions := &denyingPermissions{allow: func(permission.CreatePermissionRequest) bool { return true }}
 	tool := SecureTool(&worktreeTool{permissions: permissions}, permissions)

@@ -227,8 +227,34 @@ func wrapMarkdownProse(view string, width int) string {
 	}
 	margin := strings.Repeat(" ", defaultMargin)
 	body := removeMarkdownListMargin(view)
-	wrapped := terminalansi.Wrap(body, max(1, width-defaultMargin), " ")
+	wrapped := carryStyle(terminalansi.Wrap(body, max(1, width-defaultMargin), " "))
 	return margin + strings.ReplaceAll(wrapped, "\n", "\n"+margin)
+}
+
+var sgrSequence = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+
+// carryStyle opens each wrapped line with the style the line before ended in.
+// Lines are painted one by one behind a bar that resets, so a color or bold
+// opened before the break would otherwise stop there and fall back to gray.
+func carryStyle(wrapped string) string {
+	if !strings.Contains(wrapped, "\n") {
+		return wrapped
+	}
+	lines := strings.Split(wrapped, "\n")
+	active := ""
+	for i, line := range lines {
+		if i > 0 {
+			lines[i] = active + line
+		}
+		for _, seq := range sgrSequence.FindAllString(line, -1) {
+			if first, _, _ := strings.Cut(seq[2:len(seq)-1], ";"); first == "" || first == "0" {
+				active = seq // a reset starts the state over
+			} else {
+				active += seq
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Glamour's padding may contain spaces or color resets, not just newlines.

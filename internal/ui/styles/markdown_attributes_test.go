@@ -85,3 +85,20 @@ func TestBackgroundRewritePreservesImplicitResets(t *testing.T) {
 		assertMarkdownBold(t, screen, "normal", false)
 	}
 }
+
+// The transcript paints each line behind a bar that resets the style, so a
+// wrapped line must reopen the color (and bold) it was in, not fall to gray.
+func TestWrappedProseKeepsItsStyleOnEveryLine(t *testing.T) {
+	previous := theme.ColorProfile()
+	t.Cleanup(func() { theme.SetColorProfile(previous) })
+	theme.SetColorProfile(colorprofile.TrueColor)
+	view := RenderMarkdownBlocks("plain words that wrap past the width and then **bold words that also cross the line break** end", 40, 40)
+	screen := vt10x.New(vt10x.WithSize(40, 8))
+	for _, line := range strings.Split(view, "\n") {
+		_, err := screen.Write([]byte(line + "\x1b[m\r\n"))
+		require.NoError(t, err)
+	}
+	text := screen.Cell(1, 0).FG
+	require.Equal(t, text, screen.Cell(1, 1).FG, "a wrapped plain line keeps the text color")
+	assertMarkdownBold(t, screen, "cross", true)
+}

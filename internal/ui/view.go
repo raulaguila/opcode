@@ -573,7 +573,7 @@ func (m *Model) composerView() string {
 	}
 	lines := strings.Split(m.composer.View(), "\n")
 	for i := range lines {
-		mark := "  "
+		mark := on(P.Ground, P.Text).Render("  ") // the theme's ground, not the terminal's
 		if i == 0 {
 			mark = on(P.Ground, accent).Bold(true).Render("❯") + on(P.Ground, P.Text).Render(" ")
 		}

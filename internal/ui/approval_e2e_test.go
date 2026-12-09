@@ -19,7 +19,8 @@ import (
 )
 
 // The real permission service, the real bash tool and the real screen: the
-// command waits for the card, Enter runs it and Esc leaves the disk untouched.
+// command waits for the card, 1 runs it and Esc leaves the disk untouched;
+// a draft being typed, or Enter, never answers it.
 func TestApprovalCardGatesARealCommand(t *testing.T) {
 	root := t.TempDir()
 	settings := filepath.Join(t.TempDir(), "config.json")
@@ -71,7 +72,15 @@ func TestApprovalCardGatesARealCommand(t *testing.T) {
 			t.Fatal("the command ran before an answer")
 		case <-time.After(50 * time.Millisecond):
 		}
-		m.key(tea.KeyPressMsg{Code: map[string]rune{"enter": tea.KeyEnter, "esc": tea.KeyEscape}[key]})
+		m.composer.SetValue("dr")
+		m.key(tea.KeyPressMsg{Code: 'a', Text: "a"})
+		m.key(tea.KeyPressMsg{Code: tea.KeyEscape})
+		require.NotNil(t, m.approval, "typing on never answers the card")
+		require.Equal(t, "dra", m.composer.Value(), "the draft keeps the letter")
+		m.composer.SetValue("")
+		m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+		require.NotNil(t, m.approval, "Enter never grants")
+		m.key(tea.KeyPressMsg{Code: map[string]rune{"1": '1', "esc": tea.KeyEscape}[key], Text: map[string]string{"1": "1"}[key]})
 		require.Nil(t, m.approval, "the answer closes the card")
 		select {
 		case result := <-done:
@@ -86,7 +95,7 @@ func TestApprovalCardGatesARealCommand(t *testing.T) {
 	require.ErrorIs(t, denied.err, permission.ErrorPermissionDenied)
 	require.NoFileExists(t, filepath.Join(root, "denied.txt"))
 
-	allowed := run("touch allowed.txt", "enter")
+	allowed := run("touch allowed.txt", "1")
 	require.NoError(t, allowed.err)
 	require.False(t, allowed.response.IsError, allowed.response.Content)
 	require.FileExists(t, filepath.Join(root, "allowed.txt"))

@@ -396,8 +396,15 @@ func (m *Model) overlayKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 	}
-	if m.approval != nil {
-		return m.answerApproval(msg.String()), true
+	if m.approval != nil && m.dialog == nil {
+		// The card arrives mid-sentence: only an empty composer answers it, and
+		// Enter never does, so typing on cannot grant anything.
+		if strings.TrimSpace(m.composer.Value()) == "" && m.answerApproval(msg.String()) {
+			return nil, true
+		}
+		if msg.String() == "esc" {
+			return nil, true // with a draft, Esc neither denies nor cancels the run behind the card
+		}
 	}
 	if m.dialog != nil {
 		cmd, _ := m.dialog.key(m, msg)
@@ -472,26 +479,27 @@ func (m *Model) shortcut(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// answerApproval maps the numbered buttons (and a/s/d) to the decision.
-func (m *Model) answerApproval(key string) tea.Cmd {
+// answerApproval maps the numbered buttons (and a/s/d) to the decision; false
+// leaves the key to the composer.
+func (m *Model) answerApproval(key string) bool {
 	request := *m.approval
 	switch key {
 	case "t", "T":
 		m.fullDiff = !m.fullDiff
 		m.layout()
-		return nil
-	case "1", "a", "enter":
+		return true
+	case "1", "a":
 		m.app.Permissions.Grant(request)
 	case "2", "s":
 		m.app.Permissions.GrantPersistent(request)
 	case "3", "d", "esc":
 		m.app.Permissions.Deny(request)
 	default:
-		return nil
+		return false
 	}
 	m.approval, m.fullDiff = nil, false
 	m.layout()
-	return nil
+	return true
 }
 
 // answeringLater is a pending question put away with Esc.

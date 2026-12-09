@@ -369,10 +369,13 @@ function recallKey(event) {
   return true;
 }
 
+let sending = false; // a second Enter while the first send is in flight would send twice
+
 async function send() {
   const input = $("input");
   const text = input.value.trim();
-  if (!text) return;
+  if (!text || sending) return;
+  sending = true;
   view.error = "";
   try {
     if (!view.session) {
@@ -389,6 +392,8 @@ async function send() {
   } catch (error) {
     view.error = error.message;
     renderFrame();
+  } finally {
+    sending = false;
   }
 }
 
@@ -454,7 +459,8 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Escape") {
-    if (request) { decide("deny"); return; }
+    // A card can arrive mid-sentence: with a draft, Esc neither denies nor cancels.
+    if (request) { if ($("input").value === "") decide("deny"); return; }
     if (view.conversation?.busy) api(`/api/sessions/${view.session}/cancel`, {}).catch(() => {});
     return;
   }

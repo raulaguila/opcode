@@ -44,6 +44,9 @@ escolha o modelo com `Ctrl+O`.
   a faixa do plano acima do campo de mensagem.
 - **Aprovação**: arquivo e `+N −M` no topo, prévia do diff com números de linha
   e três escolhas: permitir uma vez, permitir este escopo na sessão ou recusar.
+  As teclas `1`, `2` e `3` (ou `a`, `s`, `d`) só respondem com o campo de
+  mensagem vazio, e `Enter` nunca aprova: um card que chega enquanto você
+  digita não leva a próxima tecla como consentimento.
 - **Pergunta do agente**: opções numeradas, com uma nota curta ao lado quando o
   agente a envia; a última opção é a sua própria resposta, escrita na linha.
 - **Plano**: barra de progresso, etapas com `✓ ● ○` e o resultado esperado.

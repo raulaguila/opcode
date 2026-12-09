@@ -565,11 +565,11 @@ func (m *Model) composerView() string {
 		return ""
 	}
 	accent, title := ModeColor(m.mode), modeLabel(m.mode)
-	// While you decide on an approval, the composer only keeps your draft.
+	// While an approval waits, the keys answer it only from an empty composer.
 	m.composer.Placeholder = ""
 	if m.approval != nil {
 		accent, title = P.Border, ""
-		m.composer.Placeholder = config.Text("Rascunho preservado enquanto você decide", "Draft kept while you decide")
+		m.composer.Placeholder = config.Text("1, 2 ou 3 respondem com o campo vazio; escrever aqui não decide nada", "1, 2 or 3 answer while this is empty; typing here decides nothing")
 	}
 	lines := strings.Split(m.composer.View(), "\n")
 	for i := range lines {

@@ -261,3 +261,24 @@ func TestRunFailureEventsRetainOriginatingSessionAcrossConcurrentTurns(t *testin
 		}
 	}
 }
+
+func TestFatalErrorMidBatchKeepsResultsThatRan(t *testing.T) {
+	a, _, m, _ := runtimeAgent(t, workflow.Execute)
+	cfg := config.Get()
+	cfg.Extensions = config.ExtensionsConfig{Hooks: []config.HookConfig{{Event: "after_tool", Command: "true", Tool: "second"}}}
+	first, second := &countedTool{name: "first", output: "first applied"}, &countedTool{name: "second", output: "second ran"}
+	run := &generationRun{mode: workflow.Execute, available: []tools.BaseTool{first, second}, selected: map[string]bool{"first": true, "second": true}, limits: config.RuntimeConfig{MaxSteps: 4, ToolBudget: 4096}, hookRuns: 16}
+	assistant := message.Message{ID: "a", SessionID: "s", Role: message.Assistant, Parts: []message.ContentPart{
+		message.ToolCall{ID: "1", Name: "first", Input: "{}", Finished: true},
+		message.ToolCall{ID: "2", Name: "second", Input: "{}", Finished: true},
+	}}
+	ctx := context.WithValue(context.Background(), tools.SessionIDContextKey, "s")
+	saved, err := a.executeToolBatch(ctx, "s", &assistant, run)
+	require.ErrorContains(t, err, "limit")
+	require.NotNil(t, saved, "the batch is saved so the interrupted-turn guard does not overwrite it")
+	results := saved.ToolResults()
+	require.Equal(t, "first applied", results[0].Content, "a call that ran keeps its real result")
+	require.True(t, results[1].IsError)
+	require.Contains(t, results[1].Content, "Turn interrupted")
+	require.Len(t, m.items, 1)
+}

@@ -111,10 +111,29 @@ func IsAuditCommand(text string) bool {
 	return text == "/auditoria" || text == "/audit"
 }
 
-func (a *agent) Audit(ctx context.Context, session string) (<-chan AgentEvent, error) {
-	if a.IsSessionBusy(session) {
+func (a *agent) Audit(ctx context.Context, session string) (_ <-chan AgentEvent, failure error) {
+	// Claim the session before the slow workspace scan, so a second /audit or a
+	// prompt sent meanwhile sees it busy. Under this key Cancel stops the audit.
+	ctx, cancel := context.WithCancel(ctx)
+	a.runMu.Lock()
+	if a.closed || a.IsSessionBusy(session) {
+		closed := a.closed
+		a.runMu.Unlock()
+		cancel()
+		if closed {
+			return nil, errors.New("agent is closed")
+		}
 		return nil, ErrSessionBusy
 	}
+	a.activeRequests.Store(session+"-summarize", cancel)
+	connection := a.provider
+	a.runMu.Unlock()
+	defer func() {
+		if failure != nil {
+			a.activeRequests.Delete(session + "-summarize")
+			cancel()
+		}
+	}()
 	root := config.WorkingDirectory()
 	parts, unread := auditParts(root, fileutil.WorkspaceFiles(root), auditPartLimit)
 	if len(parts) == 0 {
@@ -131,15 +150,9 @@ func (a *agent) Audit(ctx context.Context, session string) (<-chan AgentEvent, e
 		return nil, err
 	}
 	run := &auditRun{agent: a, session: session, root: root, reply: &reply, cache: loadAuditCache(), source: auditSource(root, parts), report: auditReport{parts: len(parts), unread: unread, started: time.Now()}}
-	a.runMu.Lock()
-	connection := a.provider
-	a.runMu.Unlock()
 	if err := run.connect(connection); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	// Under this key the session reads as busy, and Cancel stops the audit.
-	a.activeRequests.Store(session+"-summarize", cancel)
 	events := make(chan AgentEvent, 1)
 	go func() {
 		defer logging.RecoverPanic("agent.Audit", func() { logging.ErrorPersist("panic during the audit") })

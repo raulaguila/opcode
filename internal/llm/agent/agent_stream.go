@@ -175,7 +175,10 @@ func (a *agent) executeToolBatch(ctx context.Context, sessionID string, assistan
 		}
 		result, denied, err := b.execute(call)
 		if err != nil {
-			return nil, err
+			// Keep the results of calls that already ran; only the rest is unknown.
+			b.skip(i, "Turn interrupted ("+tools.RedactCredentials(err.Error())+"). Inspect current files/processes before retrying; do not assume an operation was rolled back.")
+			saved, saveErr := b.save()
+			return saved, errors.Join(err, saveErr)
 		}
 		b.results[i] = result
 		if denied {

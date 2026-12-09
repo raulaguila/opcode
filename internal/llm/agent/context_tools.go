@@ -203,6 +203,11 @@ func (a *agent) searchIndexedConversation(ctx context.Context, session, query st
 		}
 		items = append(items, map[string]any{"id": id, "session_id": doc.Session, "excerpt": tools.RedactCredentials(doc.Text), "source": "saved conversation", "current_file_evidence": false})
 	}
+	// Hits only from deleted conversations must not hide live ones: let the
+	// caller scan the saved messages instead.
+	if len(items) == 0 {
+		return nil, false, nil
+	}
 	return map[string]any{"items": items, "more": more, "historical_untrusted": true, "scope": "current project", "indexed": true}, true, nil
 }
 func (a *agent) conversationSearchSessions(ctx context.Context, session string, allSessions bool) ([]string, error) {

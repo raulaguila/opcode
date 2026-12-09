@@ -28,7 +28,11 @@ func reviewStore() *review.Store {
 
 // openChanges lists the turns of this conversation that edited files, newest
 // first, beside what Enter would do: undo an applied turn, redo an undone one.
-func (m *Model) openChanges() tea.Cmd {
+func (m *Model) openChanges() tea.Cmd { return m.openChangesAt("") }
+
+// openChangesAt opens the list on the newest turn that changed file, a path
+// relative to the project; "" keeps the newest turn.
+func (m *Model) openChangesAt(file string) tea.Cmd {
 	if m.session.ID == "" {
 		m.info = textFor("Nenhuma alteração nesta conversa", "No changes in this conversation")
 		return nil
@@ -40,6 +44,7 @@ func (m *Model) openChanges() tea.Cmd {
 		return nil
 	}
 	var items []Item
+	selected := -1
 	for _, turn := range slices.Backward(turns) {
 		preview, err := store.Preview(m.session.ID, turn.ID, turn.Undone)
 		if err != nil {
@@ -48,6 +53,9 @@ func (m *Model) openChanges() tea.Cmd {
 		var names []string
 		for _, change := range turn.Changes {
 			names = append(names, filepath.Base(change.Path))
+			if selected < 0 && file != "" && (change.Path == file || strings.HasSuffix(change.Path, string(filepath.Separator)+file)) {
+				selected = len(items) // the newest turn that touched it
+			}
 		}
 		state := textFor("aplicada", "applied")
 		if turn.Undone {
@@ -59,13 +67,14 @@ func (m *Model) openChanges() tea.Cmd {
 		m.info = textFor("Nenhuma alteração de arquivo nesta conversa", "No file changes in this conversation")
 		return nil
 	}
+
 	m.dialog = &listDialog{
 		title:    textFor("Alterações", "Changes"),
 		legend:   textFor("↑↓ escolher · Enter desfazer ou refazer · Esc fechar", "↑↓ choose · Enter undo or redo · Esc close"),
 		noSearch: true,
 		width:    110,
 		split:    40,
-		list:     List{Items: items, Cursor: "◆"},
+		list:     List{Items: items, Cursor: "◆", Selected: max(0, selected)},
 		meta:     func(d *listDialog) string { return fmt.Sprint(len(d.list.Items)) },
 		side: func(m *Model, item Item, width int) []string {
 			p := item.Value.(review.Preview)

@@ -20,6 +20,7 @@ type commandEntry struct {
 	since                                 int64
 	exit                                  *int
 	truncated                             bool
+	fixed                                 bool // it failed, and the same command later passed
 }
 
 func commandText(call message.ToolCall) string {
@@ -106,7 +107,24 @@ func (m *Model) commandEntries() []commandEntry {
 			entries = append(entries, entry)
 		}
 	}
+	markFixed(entries)
 	return entries
+}
+
+// markFixed flags a failure that a later run of the same command repaired, so
+// the chat stops showing its output as if it were still the news.
+func markFixed(entries []commandEntry) {
+	passed := map[string]bool{}
+	for i := len(entries) - 1; i >= 0; i-- {
+		entry := &entries[i]
+		switch entry.state {
+		case "ok":
+			passed[entry.command] = true
+		case "running", "unknown":
+		default:
+			entry.fixed = passed[entry.command]
+		}
+	}
 }
 
 func (entry *commandEntry) applyResult(name string, result message.ToolResult) {
@@ -242,6 +260,9 @@ func commandRows(entry commandEntry, width int, waiting bool) []string {
 	if waiting && entry.state == "running" && entry.processID == "" {
 		status = textFor("aguardando aprovação", "waiting for approval")
 	}
+	if entry.fixed {
+		status += textFor(" · corrigido depois", " · fixed later")
+	}
 	// The command is the step's name, whole: a cut argument could hide what ran.
 	lines := strings.Split(ansi.Hardwrap(strings.ReplaceAll(entry.command, "\t", "    "), max(1, width-2), true), "\n")
 	var rows []string
@@ -257,7 +278,7 @@ func commandRows(entry commandEntry, width int, waiting bool) []string {
 	} else {
 		rows = append(rows, on(P.Ground, P.Muted).Render("  "+status))
 	}
-	if entry.state != "ok" && strings.TrimSpace(entry.output) != "" {
+	if entry.state != "ok" && !entry.fixed && strings.TrimSpace(entry.output) != "" {
 		output := strings.Split(ansi.Hardwrap(strings.ReplaceAll(strings.TrimRight(entry.output, "\n"), "\t", "    "), max(1, width-2), true), "\n")
 		for _, line := range output[max(0, len(output)-6):] {
 			rows = append(rows, on(P.Ground, P.Muted).Render("  "+line))

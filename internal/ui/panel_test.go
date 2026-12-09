@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/raulaguila/opcode/internal/llm/agent"
+	"github.com/raulaguila/opcode/internal/llm/tools"
 	"github.com/raulaguila/opcode/internal/message"
 	"github.com/raulaguila/opcode/internal/workflow"
 	"github.com/stretchr/testify/require"
@@ -87,4 +88,44 @@ func TestEnterWithAnEmptyComposerOpensTheChangesThePanelLists(t *testing.T) {
 	m.composer.SetValue("draft")
 	m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.Empty(t, m.info, "with a draft, Enter sends it")
+}
+
+func TestPanelListsOnlyBackgroundProcesses(t *testing.T) {
+	m := panelModel(140)
+	m.processes = []tools.ProcessSnapshot{
+		{ProcessInfo: tools.ProcessInfo{ID: "fg", Command: "go build ./...", Running: true}},
+		{ProcessInfo: tools.ProcessInfo{ID: "bg", Command: "npm run dev", Running: true, Background: true}},
+	}
+	panel := ansi.Strip(strings.Join(m.panelRows(60), "\n"))
+	require.Contains(t, panel, "npm run dev")
+	require.NotContains(t, panel, "go build", "a bash command shows in the chat, not as a process")
+}
+
+func TestClickOnAChangedFileOpensItsDiff(t *testing.T) {
+	m := panelModel(140)
+	m.View()
+	var row int
+	for _, hit := range m.panelHits {
+		if hit.file != "" {
+			row = hit.row
+		}
+	}
+	require.NotZero(t, row)
+	m.click(m.chatWidth()+5, headerRows+1+row)
+	require.Equal(t, "No changes in this conversation", m.info, "the click went to the changes list")
+}
+
+func TestNarrowFooterCountsTheChangedFiles(t *testing.T) {
+	m := panelModel(100)
+	footer := ansi.Strip(m.footer())
+	require.Contains(t, footer, "1 file · queue 1")
+	m.click(m.zones.changes[0], m.height-1)
+	require.Equal(t, "No changes in this conversation", m.info)
+}
+
+func TestHeaderNamesANewConversation(t *testing.T) {
+	m := New(nil)
+	m.width, m.height = 100, 30
+	require.Contains(t, ansi.Strip(m.header()), "conversation new")
+	require.NotZero(t, m.zones.title[1], "the slot opens the conversations")
 }

@@ -39,10 +39,11 @@ type Model struct {
 	follow        bool // keep the transcript pinned to its end
 	selection     *chatSelection
 	processes     []tools.ProcessSnapshot
-	processPorts  map[string]string                              // the port each running process announced
-	queued        []agent.QueuedInstruction                      // messages waiting for the run, for the work panel
-	zones         struct{ title, model, approval, queue [2]int } // clickable columns, as last drawn
-	changes       struct {                                       // changedFiles, summed once per transcript version
+	processPorts  map[string]string                                       // the port each running process announced
+	panelHits     []panelHit                                              // the panel's clickable rows, as last drawn
+	queued        []agent.QueuedInstruction                               // messages waiting for the run, for the work panel
+	zones         struct{ title, model, approval, queue, changes [2]int } // clickable columns, as last drawn
+	changes       struct {                                                // changedFiles, summed once per transcript version
 		files          []changedFile
 		version, count int
 		session        string
@@ -696,6 +697,9 @@ func (m *Model) click(x, y int) tea.Cmd {
 	if m.clickPlan(x, y) {
 		return nil
 	}
+	if y >= headerRows && x >= m.chatWidth() && m.panelShown() {
+		return m.clickPanel(y - headerRows - 1) // a row of air tops the panel
+	}
 	in := func(zone [2]int) bool { return zone[1] > zone[0] && x >= zone[0] && x < zone[1] }
 	switch y {
 	case 0:
@@ -711,6 +715,9 @@ func (m *Model) click(x, y int) tea.Cmd {
 		}
 		if in(m.zones.queue) {
 			return m.openQueue()
+		}
+		if in(m.zones.changes) {
+			return m.openChanges()
 		}
 	case m.height - footerRows - m.composerRows():
 		if x >= 2 && x < 4+ansi.StringWidth(modeLabel(m.mode)) {

@@ -118,13 +118,16 @@ func (m *Model) header() string {
 			left += dot + on(P.Ground, P.Success).Render("⎇ "+branch)
 		}
 	}
-	m.zones.title = [2]int{}
-	if title := strings.TrimSpace(m.session.Title); title != "" {
-		left += dot + muted.Render(textFor("conversa ", "conversation "))
-		start := ansi.StringWidth(left)
-		left += on(P.Ground, P.Strong).Bold(true).Render(title)
-		m.zones.title = [2]int{start, ansi.StringWidth(left)}
+	// Before the first message the slot still says where you are, and opens
+	// the list of conversations like a title would.
+	title := on(P.Ground, P.Faint).Render(textFor("nova", "new"))
+	if name := strings.TrimSpace(m.session.Title); name != "" {
+		title = on(P.Ground, P.Strong).Bold(true).Render(name)
 	}
+	left += dot + muted.Render(textFor("conversa ", "conversation "))
+	start := ansi.StringWidth(left)
+	left += title
+	m.zones.title = [2]int{start, ansi.StringWidth(left)}
 	model, reasoning, context, cost := m.headerChips()
 	right := ""
 	// A narrow screen drops the money first, then reasoning, then context.
@@ -142,8 +145,11 @@ func (m *Model) header() string {
 // headerChips: the model, then reasoning, context and cost; empty where it
 // does not apply.
 func (m *Model) headerChips() (model, reasoning, context, cost string) {
-	if m.app == nil || m.app.CoderAgent == nil {
+	if m.app == nil {
 		return
+	}
+	if !m.hasModel() {
+		return on(P.Ground, P.Plan).Render(textFor("escolher modelo ▾", "choose a model ▾")), "", "", ""
 	}
 	current := m.app.CoderAgent.Model()
 	chip := func(text string) string { return on(P.Raised, P.Text).Render(" " + text + " ") }
@@ -358,7 +364,7 @@ func (p *transcriptPaint) stepsKey() string {
 		fmt.Fprintf(&key, "|%s:%d:%t:%t:%t", call.ID, len(call.Input), call.Finished, done, result.IsError)
 		entry, command := p.commandByID[call.ID]
 		if command {
-			fmt.Fprintf(&key, ":%q:%q:%q", entry.command, result.Content, result.Metadata)
+			fmt.Fprintf(&key, ":%q:%q:%q:%t", entry.command, result.Content, result.Metadata, entry.fixed)
 		}
 		if !done || command && entry.state == "running" {
 			fmt.Fprintf(&key, ":%d", time.Now().Unix()) // its seconds count
@@ -753,9 +759,19 @@ func (m *Model) footer() string {
 		activity = on(P.Ground, P.Success).Render(m.info)
 	}
 	var right []string
-	m.zones.queue = [2]int{}
+	var changes, queue string
+	m.zones.queue, m.zones.changes = [2]int{}, [2]int{}
+	// Below the panel's width its changes and queue fold into the footer.
+	if files := len(m.changedFiles()); files > 0 && !m.panelShown() {
+		changes = muted.Render(fmt.Sprintf(textFor("%d arq.", "%d files"), files))
+		if files == 1 {
+			changes = muted.Render(textFor("1 arq.", "1 file"))
+		}
+		right = append(right, changes)
+	}
 	if n := len(m.queued); n > 0 {
-		right = append(right, muted.Render(textFor("fila ", "queue "))+on(P.Ground, P.Strong).Bold(true).Render(fmt.Sprint(n)))
+		queue = muted.Render(textFor("fila ", "queue ")) + on(P.Ground, P.Strong).Bold(true).Render(fmt.Sprint(n))
+		right = append(right, queue)
 	}
 	if speed, live, _ := m.rate(); speed > 0 && !compact {
 		label := tokenRate(speed)
@@ -765,9 +781,13 @@ func (m *Model) footer() string {
 		right = append(right, muted.Render(label))
 	}
 	tail := strings.Join(right, muted.Render(" · ")) + on(P.Ground, P.Ground).Render(" ")
-	if len(m.queued) > 0 {
-		start := width - ansi.StringWidth(tail)
-		m.zones.queue = [2]int{start, start + ansi.StringWidth(textFor("fila ", "queue ")) + len(fmt.Sprint(len(m.queued)))}
+	start := width - ansi.StringWidth(tail)
+	if changes != "" {
+		m.zones.changes = [2]int{start, start + ansi.StringWidth(changes)}
+		start += ansi.StringWidth(changes) + 3 // " · "
+	}
+	if queue != "" {
+		m.zones.queue = [2]int{start, start + ansi.StringWidth(queue)}
 	}
 	return "\n" + spread3(approval, activity, tail, width, P.Ground)
 }

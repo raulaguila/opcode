@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/agent"
@@ -30,7 +32,30 @@ type changedFile struct {
 // chat on a wide screen, once there is any of them.
 func (m *Model) panelShown() bool {
 	return m.width >= panelMinWidth && (len(m.task.Steps) > 0 || len(m.task.Validation) > 0 ||
-		len(m.queued) > 0 || m.runningProcesses() || len(m.changedFiles()) > 0)
+		len(m.queued) > 0 || len(m.changedFiles()) > 0 || m.hasPanelProcesses())
+}
+
+// panelProcesses splits this conversation's running processes: configured
+// checks show under CHECKS, background ones under PROCESSES, and a plain bash
+// command only in the chat.
+func (m *Model) panelProcesses() (checks, background []tools.ProcessSnapshot, names map[string]string) {
+	names = checkNames()
+	for _, process := range m.processes {
+		if process.SessionID != m.session.ID || !process.Running {
+			continue
+		}
+		if _, check := names[strings.TrimSpace(process.Command)]; check {
+			checks = append(checks, process)
+		} else if process.Background {
+			background = append(background, process)
+		}
+	}
+	return checks, background, names
+}
+
+func (m *Model) hasPanelProcesses() bool {
+	checks, background, _ := m.panelProcesses()
+	return len(checks)+len(background) > 0
 }
 
 // chatWidth is the transcript's width: the screen, less the panel beside it.
@@ -120,18 +145,24 @@ func (m *Model) queueKey(key string) bool {
 	if len(m.queued) == 0 || m.recall > 0 || strings.TrimSpace(m.composer.Value()) != "" || key != "up" && key != "delete" {
 		return false
 	}
+	return m.takeQueued(len(m.queued)-1, key == "up")
+}
+
+// takeQueued takes queued message i out of the queue: into the composer to
+// edit it, or away.
+func (m *Model) takeQueued(i int, edit bool) bool {
 	control, ok := m.app.CoderAgent.(agent.QueueControl)
 	if !ok {
 		return false
 	}
-	newest := m.queued[len(m.queued)-1]
-	if _, err := control.TakeInstruction(m.session.ID, newest.ID); err != nil {
+	item := m.queued[i]
+	if _, err := control.TakeInstruction(m.session.ID, item.ID); err != nil {
 		m.notice = err.Error()
 		return true
 	}
-	m.queued = m.queued[:len(m.queued)-1]
-	if key == "up" {
-		m.composer.SetValue(newest.Content)
+	m.queued = slices.Delete(m.queued, i, i+1)
+	if edit {
+		m.composer.SetValue(item.Content)
 	} else {
 		m.info = textFor("Mensagem removida da fila", "Message removed from the queue")
 	}
@@ -139,10 +170,39 @@ func (m *Model) queueKey(key string) bool {
 	return true
 }
 
+// panelHit is a panel row a click acts on: a changed file or a queued message.
+type panelHit struct {
+	row    int
+	file   string
+	queued int // index in m.queued, or -1
+}
+
+// clickPanel opens the diff of a changed file, or takes a queued message into
+// the empty composer to edit it.
+func (m *Model) clickPanel(row int) tea.Cmd {
+	for _, hit := range m.panelHits {
+		if hit.row != row {
+			continue
+		}
+		if hit.file != "" {
+			return m.openChangesAt(hit.file)
+		}
+		if hit.queued < len(m.queued) && m.app != nil && m.app.CoderAgent != nil {
+			if strings.TrimSpace(m.composer.Value()) != "" {
+				m.info = textFor("Envie ou apague o rascunho para editar a fila", "Send or clear the draft to edit the queue")
+				return nil
+			}
+			m.takeQueued(hit.queued, true)
+		}
+	}
+	return nil
+}
+
 // panelRows is the panel cut to height rows, each panelWidth wide.
 func (m *Model) panelRows(height int) []string {
 	bg, inner := P.Surface, panelWidth-3
 	var body []string
+	m.panelHits = m.panelHits[:0]
 	section := func(title, meta string) {
 		if len(body) > 0 { // a rule closes the section above
 			body = append(body, "", on(bg, P.Rule).Render(strings.Repeat("─", inner)), "")
@@ -207,24 +267,14 @@ func (m *Model) panelRows(height int) []string {
 		for _, file := range files[max(0, len(files)-panelItems):] { // the latest edits
 			size := on(bg, P.AddedText).Render(fmt.Sprintf("+%d", file.added))
 			size += on(bg, P.RemovedText).Render(fmt.Sprintf(" −%d", file.removed))
+			m.panelHits = append(m.panelHits, panelHit{row: len(body), file: file.name, queued: -1})
 			body = append(body, Spread(on(bg, P.Text).Render(file.name), size, inner, bg))
 		}
 		more(len(files))
 		hint(textFor("Enter ver diff · /undo desfaz a última", "Enter see diff · /undo undoes the last"))
 	}
 
-	checks := checkNames()
-	var running, underway []tools.ProcessSnapshot
-	for _, process := range m.processes {
-		if process.SessionID != m.session.ID || !process.Running {
-			continue
-		}
-		if _, check := checks[strings.TrimSpace(process.Command)]; check {
-			underway = append(underway, process)
-		} else {
-			running = append(running, process)
-		}
-	}
+	underway, running, checks := m.panelProcesses()
 	if receipts := m.task.Validation; len(receipts)+len(underway) > 0 {
 		section(textFor("VERIFICAÇÕES", "CHECKS"), fmt.Sprint(len(receipts)+len(underway)))
 		shown := receipts[max(0, len(receipts)-max(0, panelItems-len(underway))):]
@@ -248,6 +298,7 @@ func (m *Model) panelRows(height int) []string {
 	if len(m.queued) > 0 {
 		section(textFor("FILA", "QUEUE"), fmt.Sprint(len(m.queued)))
 		for i, queued := range m.queued[:min(len(m.queued), panelItems)] {
+			m.panelHits = append(m.panelHits, panelHit{row: len(body), queued: i})
 			body = append(body, on(bg, P.Muted).Render(fmt.Sprintf("%d ", i+1))+on(bg, P.Text).Render(strings.Join(strings.Fields(queued.Content), " ")))
 		}
 		more(len(m.queued))

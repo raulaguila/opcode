@@ -221,3 +221,14 @@ func TestCommandInspectorReadsLiveOutputAndStopsOnlyItsSessionProcess(t *testing
 	m.session.ID = "other"
 	require.Empty(t, m.commandEntries(), "another conversation's process must not appear")
 }
+
+func TestAFailureALaterRunRepairedIsMarkedFixed(t *testing.T) {
+	entries := []commandEntry{{command: "go test ./report", state: "failed"}, {command: "go vet", state: "failed"}, {command: "go test ./report", state: "ok"}}
+	markFixed(entries)
+	require.True(t, entries[0].fixed)
+	require.False(t, entries[1].fixed, "a failure nothing repaired stays news")
+	entries[0].output = "FAIL"
+	rows := ansi.Strip(strings.Join(commandRows(entries[0], 80, false), "\n"))
+	require.Contains(t, rows, "fixed later")
+	require.NotContains(t, rows, "FAIL", "the repaired failure's output folds away")
+}

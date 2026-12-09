@@ -56,6 +56,12 @@ func (m *Model) pollProcesses() {
 	if !slices.Equal(m.processes, snapshots) {
 		m.processes = snapshots
 		m.processVersion++
+		m.processPorts = map[string]string{}
+		for _, snapshot := range snapshots {
+			if snapshot.Running {
+				m.processPorts[snapshot.ID] = processPort(snapshot)
+			}
+		}
 	}
 }
 
@@ -236,17 +242,27 @@ func commandRows(entry commandEntry, width int, waiting bool) []string {
 	if waiting && entry.state == "running" && entry.processID == "" {
 		status = textFor("aguardando aprovação", "waiting for approval")
 	}
-	rows := []string{on(P.Ground, P.Muted).Render("› ") + on(P.Ground, color).Render(icon) + on(P.Ground, P.Muted).Render(" bash · "+status)}
-	for _, line := range strings.Split(ansi.Hardwrap(strings.ReplaceAll(entry.command, "\t", "    "), max(1, width-4), true), "\n") {
-		rows = append(rows, on(P.Ground, P.Strong).Render("    "+line))
+	// The command is the step's name, whole: a cut argument could hide what ran.
+	lines := strings.Split(ansi.Hardwrap(strings.ReplaceAll(entry.command, "\t", "    "), max(1, width-2), true), "\n")
+	var rows []string
+	for i, line := range lines {
+		lead := on(P.Ground, color).Render(icon) + on(P.Ground, P.Ground).Render(" ")
+		if i > 0 {
+			lead = on(P.Ground, P.Ground).Render("  ")
+		}
+		rows = append(rows, lead+on(P.Ground, P.Text).Render(line))
+	}
+	if last := len(rows) - 1; len(lines) == 1 && ansi.StringWidth(lines[0])+3+ansi.StringWidth(status) <= width {
+		rows[last] += on(P.Ground, P.Muted).Render(" " + status)
+	} else {
+		rows = append(rows, on(P.Ground, P.Muted).Render("  "+status))
 	}
 	if entry.state != "ok" && strings.TrimSpace(entry.output) != "" {
-		lines := strings.Split(ansi.Hardwrap(strings.ReplaceAll(strings.TrimRight(entry.output, "\n"), "\t", "    "), max(1, width-4), true), "\n")
-		for _, line := range lines[max(0, len(lines)-6):] {
-			rows = append(rows, on(P.Ground, P.Muted).Render("    "+line))
+		output := strings.Split(ansi.Hardwrap(strings.ReplaceAll(strings.TrimRight(entry.output, "\n"), "\t", "    "), max(1, width-2), true), "\n")
+		for _, line := range output[max(0, len(output)-6):] {
+			rows = append(rows, on(P.Ground, P.Muted).Render("  "+line))
 		}
 	}
-	rows = append(rows, on(P.Ground, P.Faint).Render("    "+keyLabel(binding("terminal"))+textFor(" · detalhes e copiar", " · details and copy")))
 	return rows
 }
 

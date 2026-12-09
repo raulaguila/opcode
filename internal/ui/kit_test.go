@@ -20,7 +20,7 @@ func TestCommandNetworkApprovalHasDistinctTitle(t *testing.T) {
 	m.width, m.height = 120, 40
 	m.approval = &permission.PermissionRequest{ID: "network", ToolName: tools.BashToolName, Action: "network", Params: tools.BashPermissionsParams{Command: "go test ./...", Network: true}}
 	view := ansi.Strip(m.approvalView())
-	require.Contains(t, view, config.Text("Aprovar rede para este comando", "Approve network for this command"))
+	require.Contains(t, view, config.Text("Liberar rede para este comando", "Allow network for this command"))
 	require.Contains(t, view, "go test ./...")
 }
 

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/raulaguila/opcode/internal/config"
@@ -90,16 +92,51 @@ func editedName(input string) string {
 	return filepath.Base(call.Path)
 }
 
+// listening finds the port a server says it listens on, the last one named.
+var listening = regexp.MustCompile(`(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})\b`)
+
+// processPort reads a running process's port from its output, once per change
+// of the process list.
+func processPort(process tools.ProcessSnapshot) string {
+	for _, output := range []string{process.Stdout, process.Stderr, process.Screen} {
+		if found := listening.FindAllStringSubmatch(ansi.Strip(output), -1); len(found) > 0 {
+			return found[len(found)-1][1]
+		}
+	}
+	return ""
+}
+
 // pollQueue keeps the messages waiting for the run, shown in the panel.
 func (m *Model) pollQueue() {
-	m.queued = m.queued[:0]
+	m.queued = nil
+	if control, ok := m.app.CoderAgent.(agent.QueueControl); ok {
+		m.queued = control.QueuedInstructions(m.session.ID)
+	}
+}
+
+// queueKey: from an empty composer, ↑ takes the newest queued message back to
+// edit and Delete drops it.
+func (m *Model) queueKey(key string) bool {
+	if len(m.queued) == 0 || m.recall > 0 || strings.TrimSpace(m.composer.Value()) != "" || key != "up" && key != "delete" {
+		return false
+	}
 	control, ok := m.app.CoderAgent.(agent.QueueControl)
 	if !ok {
-		return
+		return false
 	}
-	for _, queued := range control.QueuedInstructions(m.session.ID) {
-		m.queued = append(m.queued, strings.Join(strings.Fields(queued.Content), " "))
+	newest := m.queued[len(m.queued)-1]
+	if _, err := control.TakeInstruction(m.session.ID, newest.ID); err != nil {
+		m.notice = err.Error()
+		return true
 	}
+	m.queued = m.queued[:len(m.queued)-1]
+	if key == "up" {
+		m.composer.SetValue(newest.Content)
+	} else {
+		m.info = textFor("Mensagem removida da fila", "Message removed from the queue")
+	}
+	m.layout()
+	return true
 }
 
 // panelRows is the panel cut to height rows, each panelWidth wide.
@@ -107,8 +144,8 @@ func (m *Model) panelRows(height int) []string {
 	bg, inner := P.Surface, panelWidth-3
 	var body []string
 	section := func(title, meta string) {
-		if len(body) > 0 {
-			body = append(body, "")
+		if len(body) > 0 { // a rule closes the section above
+			body = append(body, "", on(bg, P.Rule).Render(strings.Repeat("─", inner)), "")
 		}
 		body = append(body, Spread(on(bg, P.Strong).Bold(true).Render(title), on(bg, P.Muted).Render(meta), inner, bg))
 	}
@@ -126,7 +163,7 @@ func (m *Model) panelRows(height int) []string {
 				done++
 			}
 		}
-		section(textFor("PLANO", "PLAN"), fmt.Sprintf("%d/%d", done, len(steps)))
+		section(textFor("PLANO", "PLAN"), fmt.Sprintf(textFor("%d de %d", "%d of %d"), done, len(steps)))
 		filled := inner * done / len(steps)
 		tone := P.Plan
 		if planDone(steps) {
@@ -146,11 +183,18 @@ func (m *Model) panelRows(height int) []string {
 				mark, tint, text, current = "●", P.Plan, P.Strong, false
 			}
 			if i >= first && i < last {
-				body = append(body, on(bg, tint).Render(mark)+on(bg, text).Render(" "+step.Title))
+				row := bg
+				if mark == "●" {
+					row = P.PlanStep // the step under way stands out
+				}
+				body = append(body, Line(on(row, tint).Render(mark)+on(row, text).Render(" "+step.Title), inner, row))
 			}
 		}
 		if hidden := len(steps) - (last - first); hidden > 0 {
 			hint(fmt.Sprintf(textFor("  +%d etapas", "  +%d steps"), hidden))
+		}
+		if len(m.task.Criteria) > 0 {
+			hint(textFor("Resultado esperado: ", "Expected outcome: ") + strings.Join(m.task.Criteria, ", "))
 		}
 	}
 
@@ -171,7 +215,7 @@ func (m *Model) panelRows(height int) []string {
 			body = append(body, Spread(on(bg, P.Text).Render(file.name), size, inner, bg))
 		}
 		more(len(files))
-		hint(textFor("/changes revisar · /undo desfazer", "/changes review · /undo undo"))
+		hint(textFor("/changes ver diff · /undo desfaz a última", "/changes see diff · /undo undoes the last"))
 	}
 
 	if receipts := m.task.Validation; len(receipts) > 0 {
@@ -181,18 +225,18 @@ func (m *Model) panelRows(height int) []string {
 			if !receipt.Passed {
 				mark, tint = "✗", P.Danger
 			}
-			body = append(body, on(bg, tint).Render(mark)+on(bg, P.Text).Render(" "+receipt.Name))
+			body = append(body, Spread(on(bg, tint).Render(mark)+on(bg, P.Text).Render(" "+receipt.Name), on(bg, P.Muted).Render(time.Unix(receipt.At, 0).Format("15:04")), inner, bg))
 		}
 		more(len(receipts))
 	}
 
 	if len(m.queued) > 0 {
 		section(textFor("FILA", "QUEUE"), fmt.Sprint(len(m.queued)))
-		for i, text := range m.queued[:min(len(m.queued), panelItems)] {
-			body = append(body, on(bg, P.Muted).Render(fmt.Sprintf("%d ", i+1))+on(bg, P.Text).Render(text))
+		for i, queued := range m.queued[:min(len(m.queued), panelItems)] {
+			body = append(body, on(bg, P.Muted).Render(fmt.Sprintf("%d ", i+1))+on(bg, P.Text).Render(strings.Join(strings.Fields(queued.Content), " ")))
 		}
 		more(len(m.queued))
-		hint(textFor("/queue editar ou remover", "/queue edit or remove"))
+		hint(textFor("↑ editar · Del remover", "↑ edit · Del remove"))
 	}
 
 	var running []tools.ProcessSnapshot
@@ -204,7 +248,14 @@ func (m *Model) panelRows(height int) []string {
 	if len(running) > 0 {
 		section(textFor("PROCESSOS", "PROCESSES"), fmt.Sprint(len(running)))
 		for _, process := range running[:min(len(running), panelItems)] {
-			body = append(body, on(bg, P.Success).Render("●")+on(bg, P.Text).Render(" "+strings.Join(strings.Fields(process.Command), " ")))
+			where := textFor("sandbox", "sandbox")
+			if process.Host {
+				where = "host"
+			}
+			if port := m.processPorts[process.ID]; port != "" {
+				where = ":" + port + " · " + where
+			}
+			body = append(body, Spread(on(bg, P.Success).Render("●")+on(bg, P.Text).Render(" "+strings.Join(strings.Fields(process.Command), " ")), on(bg, P.Muted).Render(where), inner, bg))
 		}
 		more(len(running))
 	}

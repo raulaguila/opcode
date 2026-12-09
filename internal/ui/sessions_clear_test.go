@@ -33,7 +33,7 @@ func TestClearingConversationsTakesTwoPressesAndKeepsTheOpenOne(t *testing.T) {
 	_, err := config.Load(t.TempDir(), false)
 	require.NoError(t, err)
 	sessions := &clearableSessions{list: []session.Session{{ID: "open", Title: "Aberta"}, {ID: "old", Title: "Antiga"}, {ID: "older", Title: "Mais antiga"}}}
-	m := &Model{app: &app.App{Sessions: sessions}, width: 120, height: 40, session: session.Session{ID: "open", Title: "Aberta"}, numbered: "open"}
+	m := &Model{app: &app.App{Sessions: sessions}, width: 120, height: 40, session: session.Session{ID: "open", Title: "Aberta"}}
 	require.NotNil(t, m)
 	m.openSessions()
 	d := m.dialog.(*sessionsDialog)
@@ -50,19 +50,20 @@ func TestClearingConversationsTakesTwoPressesAndKeepsTheOpenOne(t *testing.T) {
 	d.keys(m, press)
 	require.Equal(t, []string{"open"}, []string{sessions.list[0].ID})
 	require.Len(t, sessions.list, 1)
-	require.Empty(t, m.numbered, "the header counts again")
 }
 
 func TestHeaderTitleOpensConversations(t *testing.T) {
 	_, err := config.Load(t.TempDir(), false)
 	require.NoError(t, err)
 	m := &Model{app: &app.App{Sessions: &clearableSessions{}}, width: 100, height: 30}
+	m.header()
 	m.click(90, 0)
 	require.Nil(t, m.dialog, "no conversation, no target")
 	m.session = session.Session{ID: "s", Title: "Execute os testes"}
-	m.click(5, 0)
-	require.Nil(t, m.dialog, "the left of the header is not the title")
-	m.click(90, 0)
+	m.header() // the click targets what was last drawn
+	m.click(2, 0)
+	require.Nil(t, m.dialog, "the product name is not the title")
+	m.click(m.zones.title[0]+1, 0)
 	require.IsType(t, &sessionsDialog{}, m.dialog)
 }
 

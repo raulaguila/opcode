@@ -20,6 +20,7 @@ type ProcessInfo struct {
 	ExitCode  int       `json:"exit_code"`
 	TimedOut  bool      `json:"timed_out"`
 	StartedAt time.Time `json:"started_at"`
+	Host      bool      `json:"host,omitempty"` // runs outside the sandbox, under Full access
 }
 
 type ProcessSnapshot struct {
@@ -38,7 +39,7 @@ func (m *ProcessManager) info(record *managedProcess) ProcessInfo {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return ProcessInfo{ID: record.id, SessionID: record.owner, Command: cleanProcessOutput(redact(record.command)),
-		PTY: record.pty != nil, Running: !record.finished, ExitCode: record.exit, TimedOut: record.timedOut, StartedAt: record.started}
+		PTY: record.pty != nil, Running: !record.finished, ExitCode: record.exit, TimedOut: record.timedOut, StartedAt: record.started, Host: record.hostAccess}
 }
 
 func (m *ProcessManager) List(owner string) []ProcessInfo {

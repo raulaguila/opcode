@@ -298,7 +298,6 @@ func (d *sessionsDialog) clear(m *Model) bool {
 				break
 			}
 		}
-		m.numbered = "" // the header's count changed
 		m.info = fmt.Sprintf(textFor("%d conversas apagadas", "%d conversations deleted"), len(doomed))
 		d.reload(m, m.session.ID)
 	}

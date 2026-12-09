@@ -39,8 +39,10 @@ type Model struct {
 	follow        bool // keep the transcript pinned to its end
 	selection     *chatSelection
 	processes     []tools.ProcessSnapshot
-	queued        []string // messages waiting for the run, for the work panel
-	changes       struct { // changedFiles, summed once per transcript version
+	processPorts  map[string]string                              // the port each running process announced
+	queued        []agent.QueuedInstruction                      // messages waiting for the run, for the work panel
+	zones         struct{ title, model, approval, queue [2]int } // clickable columns, as last drawn
+	changes       struct {                                       // changedFiles, summed once per transcript version
 		files          []changedFile
 		version, count int
 		session        string
@@ -66,9 +68,6 @@ type Model struct {
 	lastText    string // the last message sent, for resuming
 	recall      int    // how many sent messages back ↑ has gone; 0 is the draft
 	draft       string // what was typed before ↑ recalled a message
-
-	numbered string // the session whose number is counted
-	number   int
 
 	failed        map[string]bool // conversations whose last run stopped on an error
 	fullDiff      bool            // the approval shows its whole diff (T)
@@ -429,7 +428,7 @@ func (m *Model) overlayKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return cmd, true
 		}
 	}
-	return nil, len(m.mention) > 0 && m.mentionKey(msg.String()) || m.recallKey(msg.String())
+	return nil, len(m.mention) > 0 && m.mentionKey(msg.String()) || m.queueKey(msg.String()) || m.recallKey(msg.String())
 }
 
 // shortcut runs the conversation screen's keys; false sends the key to the composer.
@@ -606,7 +605,7 @@ func (m *Model) layout() {
 		return
 	}
 	lines := strings.Count(m.composer.Value(), "\n") + 1
-	m.composer.SetWidth(max(1, m.width-8))
+	m.composer.SetWidth(max(1, m.chatWidth()-8))
 	m.composer.SetHeight(min(6, max(1, lines)))
 	used := headerRows + m.composerRows() + len(m.mention) + footerRows
 	if work := m.workView(); work != "" {
@@ -694,18 +693,21 @@ func (m *Model) click(x, y int) tea.Cmd {
 	if m.clickPlan(x, y) {
 		return nil
 	}
+	in := func(zone [2]int) bool { return zone[1] > zone[0] && x >= zone[0] && x < zone[1] }
 	switch y {
 	case 0:
-		if title := strings.TrimSpace(m.session.Title); title != "" && x >= m.width-ansi.StringWidth(title)-ansi.StringWidth(config.Text(" · sessão 000 ▾ ", " · session 000 ▾ ")) {
+		if in(m.zones.title) {
 			return m.openSessions()
 		}
+		if in(m.zones.model) && m.app != nil && m.app.CoderAgent != nil {
+			return m.openModels()
+		}
 	case m.height - 1:
-		x -= ansi.StringWidth(m.footerMode())
-		if x < 3+ansi.StringWidth(textFor("Aprovar por mim ▾", "Ask for approval ▾")) && x < m.width/3 {
+		if in(m.zones.approval) {
 			return m.openApproval()
 		}
-		if m.app != nil && m.app.CoderAgent != nil && x >= m.width-2-ansi.StringWidth(modelName(m.app.CoderAgent.Model().ID)+" ▾") {
-			return m.openModels()
+		if in(m.zones.queue) {
+			return m.openQueue()
 		}
 	case m.height - footerRows - m.composerRows():
 		if x >= 2 && x < 4+ansi.StringWidth(modeLabel(m.mode)) {

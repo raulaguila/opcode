@@ -108,7 +108,7 @@ func (m *Model) mentionView() string {
 		if i == m.mentionPick {
 			row = on(P.Surface, P.Ask).Bold(true).Render("  ▸ @" + path)
 		}
-		rows[i] = Line(row, m.width, P.Surface)
+		rows[i] = Line(row, m.chatWidth(), P.Surface)
 	}
 	return strings.Join(rows, "\n")
 }

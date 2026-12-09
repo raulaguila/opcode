@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/raulaguila/opcode/internal/llm/agent"
 	"github.com/raulaguila/opcode/internal/message"
 	"github.com/raulaguila/opcode/internal/workflow"
 	"github.com/stretchr/testify/require"
@@ -17,7 +18,7 @@ func panelModel(width int) *Model {
 	m.task = workflow.Task{Steps: []workflow.Step{
 		{Title: "Ler", Status: "completed"}, {Title: "Ligar", Status: "in_progress"}, {Title: "Testar", Status: "pending"},
 	}, Validation: []workflow.Receipt{{Name: "go vet ./...", Passed: true}, {Name: "go test ./...", Passed: false}}}
-	m.queued = []string{"também exporte o total"}
+	m.queued = []agent.QueuedInstruction{{ID: "q1", Content: "também exporte o total"}}
 	m.messages = []message.Message{
 		{ID: "a", Role: message.Assistant, Parts: []message.ContentPart{
 			message.ToolCall{ID: "e1", Name: "edit", Input: `{"file_path":"/x/report/csv.go"}`, Finished: true},
@@ -40,7 +41,7 @@ func TestWidePanelShowsPlanChangesChecksAndQueueBesideTheChat(t *testing.T) {
 	require.True(t, m.panelShown())
 	require.Equal(t, 140-panelWidth, m.transcript.Width(), "the chat gives the panel its column")
 	screen := ansi.Strip(m.View().Content)
-	for _, want := range []string{"PLAN", "1/3", "✓ Ler", "● Ligar", "○ Testar", "CHANGES", "csv.go", "+14 −1", "✓ go vet ./...", "✗ go test ./...", "QUEUE", "1 também exporte o total"} {
+	for _, want := range []string{"PLAN", "1 of 3", "✓ Ler", "● Ligar", "○ Testar", "CHANGES", "csv.go", "+14 −1", "✓ go vet ./...", "✗ go test ./...", "QUEUE", "1 também exporte o total"} {
 		require.Contains(t, screen, want)
 	}
 	panel := ansi.Strip(strings.Join(m.panelRows(m.transcript.Height()), "\n"))

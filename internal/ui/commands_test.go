@@ -37,17 +37,16 @@ func TestCommandTranscriptWrapsTheWholeCommandAndShowsActualExit(t *testing.T) {
 	require.Equal(t, command, entry.command)
 	rows := commandRows(entry, 40, false)
 	var full strings.Builder
-	for _, row := range rows[1 : len(rows)-1] {
+	for _, row := range rows[:len(rows)-1] { // the status closes a wrapped command
 		plain := ansi.Strip(row)
 		require.LessOrEqual(t, ansi.StringWidth(plain), 40)
-		full.WriteString(strings.TrimPrefix(plain, "    "))
+		full.WriteString(plain[len(plain)-len(strings.TrimPrefix(strings.TrimPrefix(plain, "● "), "  ")):])
 	}
 	require.Equal(t, strings.ReplaceAll(command, "\n", ""), full.String(), "wrapping must not omit command arguments or spaces")
 	m.messages = append(m.messages, message.Message{ID: "r", Role: message.Tool, Parts: []message.ContentPart{message.ToolResult{ToolCallID: "test", IsError: true, Content: "test failed", Metadata: `{"exit_code":7}`}}})
 	view := ansi.Strip(m.renderTranscript(60))
 	require.Contains(t, view, "exit 7")
 	require.Contains(t, view, "test failed")
-	require.Contains(t, view, "Ctrl+P")
 	for _, token := range []string{"Important", `printf '%s\n'`, `"a  b"`} {
 		require.Contains(t, view, token)
 	}

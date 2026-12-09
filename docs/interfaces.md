@@ -11,9 +11,13 @@ opcode app   # numa janela própria, fora do terminal
 
 As duas seguem a mesma proposta visual: transcrição com a sua mensagem numa
 barra violeta e a resposta numa barra azul, passos das ferramentas agrupados
-por resultado, campo de mensagem com a cor do modo (Perguntar azul, Planejar
-âmbar, Executar laranja) e um rodapé com a política de aprovação, a atividade,
-o uso do contexto e o modelo.
+por resultado (`✓ editou store.go +14 −1`, `● go test ./... executando · 12s`),
+campo de mensagem com a cor do modo (Perguntar azul, Planejar âmbar, Executar
+laranja), um cabeçalho com pasta, branch, conversa, modelo, raciocínio,
+contexto e custo, e um rodapé com a política de aprovação, a atividade e a
+fila. No terminal com 120 colunas ou mais, um painel à direita reúne plano,
+alterações, verificações, fila e processos; perguntas e aprovações ficam
+acima do campo de mensagem.
 
 Os protótipos das duas estão em [docs/prototipos](prototipos/README.md).
 
@@ -111,7 +115,7 @@ app, botões lado a lado aceitam `←→` e `Enter`.
 
 Na pergunta do agente, os números marcam, `Espaço` alterna numa pergunta de
 várias respostas e `Enter` responde. `Esc` guarda a pergunta para depois: o
-agente continua esperando e o rodapé mostra *Pergunta pendente*, que `Enter`
+agente continua esperando e o rodapé mostra *aguardando sua resposta*, que `Enter`
 com o campo vazio reabre.
 
 No terminal, a pergunta e a resposta enviada continuam na transcrição, também

@@ -32,12 +32,13 @@ func TestQuestionCardNumbersChoicesAndMarksSelection(t *testing.T) {
 	m.questionKey(tea.KeyPressMsg{Code: '1', Text: "1"})
 	m.questionKey(tea.KeyPressMsg{Code: '3', Text: "3"})
 	view := ansi.Strip(m.questionView())
-	require.True(t, strings.HasPrefix(strings.TrimSpace(view), "▁ Pergunta do agente") || strings.Contains(view, "Agent question"))
+	require.Contains(t, view, "? The agent asks")
+	require.Contains(t, view, "Esc keeps it")
 	require.Contains(t, view, "1 of 2")
 	require.Contains(t, view, "1 ☑ Testes")
 	require.Contains(t, view, "2 ☐ IDs")
 	require.Contains(t, view, "3 ☑ JSON atômico")
-	require.Contains(t, view, "✎ Other answer…")
+	require.Contains(t, view, "4 Your answer…")
 	m.questionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.Len(t, m.question.answers, 1)
 	require.Equal(t, []string{"Testes", "JSON atômico"}, m.question.answers[0].Choices)
@@ -135,7 +136,7 @@ func TestTheFooterNamesTheModeWhenTheComposerDoesNot(t *testing.T) {
 	require.Empty(t, m.footerMode(), "the composer's edge names it")
 	require.Equal(t, 5, m.composerRows(), "the text with a blank row above and below")
 	m.question = &question{q: interaction.Question{ID: "q", Question: "Qual?", Choices: []string{"A"}}, checked: map[int]bool{}}
-	require.Contains(t, ansi.Strip(m.footer()), modeLabel("plan")+"  ")
+	require.Contains(t, ansi.Strip(m.footer()), modeLabel("plan")+" ")
 }
 
 func TestContextLimitPointsToCompaction(t *testing.T) {

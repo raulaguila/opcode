@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -60,36 +62,38 @@ func (m *Model) transcriptRows() []string {
 	return m.highlightSelection(m.rows[from:min(len(m.rows), from+m.transcript.Height())], from)
 }
 
-// screen stacks the header, the transcript's visible rows (already painted
-// to the width) and the parts below into exactly the window's rows; a short
-// row of the other parts is filled with the ground.
+// screen stacks the header over the main column (the transcript's visible
+// rows, already painted to its width, then the parts below) into exactly the
+// window's rows; on a wide screen the work panel runs beside the column from
+// under the header to the bottom.
 func (m *Model) screen(header string, transcript, below []string) string {
-	blank := Line("", m.width, P.Ground)
-	fit := func(rows []string) []string {
+	main := m.chatWidth()
+	fit := func(rows []string, width int) []string {
 		for i, row := range rows {
-			if ansi.StringWidth(row) != m.width {
-				rows[i] = Line(row, m.width, P.Ground)
+			if ansi.StringWidth(row) != width {
+				rows[i] = Line(row, width, P.Ground)
 			}
 		}
 		return rows
 	}
-	rows := fit(strings.Split(header, "\n"))
-	chat := m.chatWidth()
+	rows := fit(strings.Split(header, "\n"), m.width)
+	body := rows[len(rows):]
+	body = append(body, transcript...)
 	for range m.transcript.Height() - len(transcript) {
-		transcript = append(transcript, Line("", chat, P.Ground))
+		body = append(body, Line("", main, P.Ground))
 	}
-	if chat < m.width {
-		for i, row := range m.panelRows(len(transcript)) {
-			transcript[i] += row
+	body = append(body, fit(strings.Split(strings.Join(below, "\n"), "\n"), main)...)
+	height := max(0, m.height-len(rows))
+	body = body[:min(len(body), height)]
+	for len(body) < height {
+		body = append(body, Line("", main, P.Ground))
+	}
+	if main < m.width {
+		for i, row := range m.panelRows(height) {
+			body[i] += row
 		}
 	}
-	rows = append(rows, transcript...)
-	rows = append(rows, fit(strings.Split(strings.Join(below, "\n"), "\n"))...)
-	rows = rows[:min(len(rows), m.height)]
-	for len(rows) < m.height {
-		rows = append(rows, blank)
-	}
-	return strings.Join(rows, "\n")
+	return strings.Join(append(rows, body...), "\n")
 }
 
 func modeLabel(mode string) string {
@@ -102,26 +106,59 @@ func modeLabel(mode string) string {
 	return config.Text("Executar", "Execute")
 }
 
-// header: product, project and branch on the left, the conversation title
-// on the right, then a rule.
+// header: product, project, branch and conversation on the left; the model
+// and what it costs (reasoning, context, money) on the right, then a rule.
+// The title opens the conversations, the right side the models.
 func (m *Model) header() string {
-	muted := on(P.Ground, P.Muted)
+	muted, dot := on(P.Ground, P.Muted), on(P.Ground, P.Dim).Render(" · ")
 	left := on(P.Ground, P.Strong).Bold(true).Render(" opcode")
 	if config.Get() != nil {
-		left += muted.Render(" · " + fileutil.HomeRelative(config.WorkingDirectory()))
+		left += dot + muted.Render(fileutil.HomeRelative(config.WorkingDirectory()))
 		if branch := fileutil.GitBranch(config.WorkingDirectory()); branch != "" {
-			left += muted.Render(" · ") + on(P.Ground, P.Success).Render(branch)
+			left += dot + on(P.Ground, P.Success).Render("⎇ "+branch)
 		}
 	}
-	title := strings.TrimSpace(m.session.Title)
-	if n := m.sessionNumber(); title != "" && n > 0 {
-		title += config.Text(" · sessão ", " · session ") + fmt.Sprint(n)
+	m.zones.title = [2]int{}
+	if title := strings.TrimSpace(m.session.Title); title != "" {
+		left += dot + muted.Render(textFor("conversa ", "conversation "))
+		start := ansi.StringWidth(left)
+		left += on(P.Ground, P.Strong).Bold(true).Render(title)
+		m.zones.title = [2]int{start, ansi.StringWidth(left)}
 	}
-	if title != "" {
-		title += " ▾"
+	model, reasoning, context, cost := m.headerChips()
+	right := ""
+	// A narrow screen drops the money first, then reasoning, then context.
+	for _, chips := range [][]string{{model, reasoning, context, cost}, {model, reasoning, context}, {model, context}, {model}} {
+		chips = slices.DeleteFunc(chips, func(chip string) bool { return chip == "" })
+		right = strings.Join(chips, on(P.Ground, P.Ground).Render(" ")) + on(P.Ground, P.Ground).Render(" ")
+		if ansi.StringWidth(left)+ansi.StringWidth(right)+2 <= m.width {
+			break
+		}
 	}
-	right := muted.Render(title + " ")
+	m.zones.model = [2]int{m.width - ansi.StringWidth(right), m.width}
 	return Spread(left, right, m.width, P.Ground) + "\n" + on(P.Ground, P.Rule).Render(strings.Repeat("─", m.width))
+}
+
+// headerChips: the model, then reasoning, context and cost; empty where it
+// does not apply.
+func (m *Model) headerChips() (model, reasoning, context, cost string) {
+	if m.app == nil || m.app.CoderAgent == nil {
+		return
+	}
+	current := m.app.CoderAgent.Model()
+	chip := func(text string) string { return on(P.Raised, P.Text).Render(" " + text + " ") }
+	model = on(P.Ground, P.Text).Render(modelName(current.ID) + " ▾")
+	if cfg := config.Get(); cfg != nil && len(config.ModelWithProviderDefaults(current).ReasoningChoices()) > 0 {
+		reasoning = chip(textFor("raciocínio ", "reasoning ") + effortName(cfg.Agents[config.AgentCoder].ReasoningEffort))
+	}
+	if window := current.ContextWindow; window > 0 && m.session.PromptTokens > 0 {
+		used := float64(m.session.PromptTokens) / float64(window)
+		context = on(P.Raised, P.Text).Render(" ctx ") + Meter(used, P.Ask, P.Raised) + on(P.Raised, P.Text).Render(fmt.Sprintf(" %d%% ", int(used*100)))
+	}
+	if m.session.Cost > 0 {
+		cost = chip(fmt.Sprintf("$%.2f", m.session.Cost))
+	}
+	return
 }
 
 // renderTranscript draws the conversation as the proposal does: your message
@@ -448,7 +485,7 @@ func (r stepRun) label() string {
 			names = append(names, target)
 		}
 	}
-	label := r.name
+	label := stepVerb(r.name, r.state == "running")
 	if len(names) > 0 {
 		label += " " + strings.Join(names, " · ")
 	}
@@ -474,14 +511,41 @@ func (r stepRun) row(width int, waiting bool, bg color.Color) string {
 		if len(r.targets) == 1 {
 			unit = config.Text("falha", "failure")
 		}
-		status = on(bg, P.Danger).Render(fmt.Sprintf(" · %d %s", len(r.targets), unit))
+		status = on(bg, P.Danger).Render(fmt.Sprintf(" %d %s", len(r.targets), unit))
 	case "ok":
-		if size := sizeLabel(r.added, r.removed); size != "" {
-			status = on(bg, P.Muted).Render(" · " + size)
+		if r.added > 0 {
+			status += on(bg, P.AddedText).Render(fmt.Sprintf(" +%d", r.added))
+		}
+		if r.removed > 0 {
+			status += on(bg, P.RemovedText).Render(fmt.Sprintf(" −%d", r.removed))
 		}
 	}
-	label := ansi.Truncate(r.label(), max(1, width-4-ansi.StringWidth(ansi.Strip(status))), "…")
-	return on(bg, P.Muted).Render("› ") + on(bg, tint).Render(icon) + on(bg, P.Muted).Render(" "+label) + status
+	label := ansi.Truncate(r.label(), max(1, width-2-ansi.StringWidth(ansi.Strip(status))), "…")
+	verb, targets, _ := strings.Cut(label, " ")
+	return on(bg, tint).Render(icon) + on(bg, P.Text).Render(" "+verb) + on(bg, P.Muted).Render(" "+targets) + status
+}
+
+// stepVerb says what a tool did, or is doing: "leu", "editando".
+func stepVerb(tool string, running bool) string {
+	verbs := map[string][4]string{ // past and present, Portuguese then English
+		"view":  {"leu", "lendo", "read", "reading"},
+		"edit":  {"editou", "editando", "edited", "editing"},
+		"write": {"escreveu", "escrevendo", "wrote", "writing"},
+		"patch": {"aplicou", "aplicando", "patched", "patching"},
+		"grep":  {"buscou", "buscando", "searched", "searching"},
+		"glob":  {"buscou", "buscando", "searched", "searching"},
+		"ls":    {"listou", "listando", "listed", "listing"},
+		"fetch": {"baixou", "baixando", "fetched", "fetching"},
+	}
+	forms, ok := verbs[tool]
+	if !ok {
+		return tool
+	}
+	i := 0
+	if running {
+		i = 1
+	}
+	return config.Text(forms[i], forms[i+2])
 }
 
 // editSize reads the lines an edit added and removed from its result.
@@ -590,37 +654,32 @@ func (m *Model) composerView() string {
 		newline = "Shift+Enter"
 	}
 	legend := config.Text("Shift+Tab modo · / comandos · @ arquivos · "+newline+" nova linha", "Shift+Tab mode · / commands · @ files · "+newline+" new line")
-	if m.busy {
-		legend = config.Text("Mensagens entram na fila · Esc cancela", "Messages queue up · Esc cancels")
+	if len(m.queued) > 0 {
+		legend += textFor(" · ↑ editar fila", " · ↑ edit queue")
 	}
 	if len(m.mention) > 0 {
 		legend = config.Text("↑↓ escolher · Tab inserir · Esc fechar", "↑↓ choose · Tab insert · Esc close")
 	}
-	return Box{Title: title, Legend: legend, Width: m.width, PadX: 2, PadY: 1, Accent: accent, Background: P.Ground, TitleColor: accent}.Render(strings.Join(lines, "\n"))
+	return Box{Title: title, Legend: legend, Width: m.chatWidth(), PadX: 2, PadY: 1, Accent: accent, Background: P.Ground, TitleColor: accent}.Render(strings.Join(lines, "\n"))
 }
 
-// footer: approval on the left, the run's activity, then context and model.
+// footer: the approval level on the left, what the run is doing in the
+// middle, the queue and the reply's speed on the right.
 func (m *Model) footer() string {
-	muted := on(P.Ground, P.Muted)
-	label := approvalName(m.policy) + " ▾"
-	compact := m.width < 80 // a narrow screen keeps one word of the level
-	if compact {
-		label = config.Text("Aprovação ▾", "Approval ▾") // "Ask" would read as the mode
-		switch m.policy {
-		case permission.ApprovalAuto:
-			label = "Auto ▾"
-		case permission.ApprovalFull:
-			label = config.Text("Total ▾", "Full ▾")
-		}
-	}
-	tone := P.Text
+	muted, width := on(P.Ground, P.Muted), m.chatWidth()
+	compact := width < 80 // a narrow screen keeps one word of each part
+	tone := P.Strong
 	if m.policy == permission.ApprovalFull {
 		tone = P.Danger
 	}
-	approval := on(P.Ground, tone).Render(" " + label)
-	if mode := m.footerMode(); mode != "" {
-		approval = on(P.Ground, ModeColor(m.mode)).Bold(true).Render(" "+mode) + approval
+	approval := muted.Render(" "+textFor("Aprovação: ", "Approval: ")) + on(P.Ground, tone).Bold(true).Render(approvalShort(m.policy)) + muted.Render(" ▾")
+	if compact {
+		approval = on(P.Ground, tone).Render(" " + approvalShort(m.policy) + " ▾")
 	}
+	if mode := m.footerMode(); mode != "" {
+		approval = on(P.Ground, ModeColor(m.mode)).Bold(true).Render(" "+strings.TrimSpace(mode)) + approval
+	}
+	m.zones.approval = [2]int{0, ansi.StringWidth(approval)}
 	activity := ""
 	switch {
 	case m.selection != nil && m.selection.moved:
@@ -628,13 +687,13 @@ func (m *Model) footer() string {
 		if m.selection.notice != "" {
 			label = m.selection.notice + " · Esc"
 		}
-		activity = on(P.Ground, P.Ask).Render("  " + label)
+		activity = on(P.Ground, P.Ask).Render(label)
 	case m.answeringLater():
-		activity = on(P.Ground, P.Ask).Render("  " + config.Text("Pergunta pendente · Enter responde", "Question pending · Enter answers"))
+		activity = on(P.Ground, P.Ask).Render(config.Text("Pergunta pendente · Enter responde", "Question pending · Enter answers"))
 	case m.question != nil:
-		activity = on(P.Ground, P.Ask).Render("  " + config.Text("Aguardando sua resposta", "Waiting for your answer"))
+		activity = on(P.Ground, P.Ask).Render("? ") + muted.Render(config.Text("aguardando sua resposta", "waiting for your answer"))
 	case m.approval != nil:
-		activity = on(P.Ground, P.Plan).Render("  " + config.Text("Aguardando sua aprovação", "Waiting for your approval"))
+		activity = on(P.Ground, P.Plan).Render("! ") + muted.Render(config.Text("aguardando sua aprovação", "waiting for your approval"))
 	case m.busy:
 		now := m.activity
 		if now == config.Text("Trabalhando", "Working") {
@@ -649,46 +708,83 @@ func (m *Model) footer() string {
 			now = m.retry
 		}
 		elapsed := time.Since(m.started).Truncate(time.Second)
-		activity = on(P.Ground, P.Plan).Render(fmt.Sprintf(config.Text("  %s · %s · Esc cancela", "  %s · %s · Esc cancels"), now, elapsed))
+		dot := on(P.Ground, ModeColor(m.mode)).Render("● ")
 		if compact {
 			verb, _, _ := strings.Cut(now, " ")
-			activity = on(P.Ground, P.Plan).Render(fmt.Sprintf("  %s %s", verb, elapsed))
+			activity = dot + muted.Render(fmt.Sprintf("%s %s", strings.ToLower(verb), elapsed))
+		} else {
+			activity = dot + muted.Render(fmt.Sprintf("%s · %s · ", lowerFirst(now), elapsed)) +
+				on(P.Ground, P.Strong).Bold(true).Render("Esc") + muted.Render(textFor(" cancela", " cancels"))
 		}
 	case m.notice != "":
-		activity = on(P.Ground, P.Danger).Render("  " + strings.Join(strings.Fields(m.notice), " "))
+		activity = on(P.Ground, P.Danger).Render(strings.Join(strings.Fields(m.notice), " "))
 	case m.info != "":
-		activity = on(P.Ground, P.Success).Render("  " + m.info)
+		activity = on(P.Ground, P.Success).Render(m.info)
 	}
-	right := ""
-	model := models.Model{}
-	if m.app != nil && m.app.CoderAgent != nil {
-		model = m.app.CoderAgent.Model()
+	var right []string
+	m.zones.queue = [2]int{}
+	if n := len(m.queued); n > 0 {
+		right = append(right, muted.Render(textFor("fila ", "queue "))+on(P.Ground, P.Strong).Bold(true).Render(fmt.Sprint(n)))
 	}
-	if window := model.ContextWindow; window > 0 && m.session.PromptTokens > 0 {
-		used := float64(m.session.PromptTokens) / float64(window)
-		right += Meter(used, P.Info, P.Ground) + muted.Render(fmt.Sprintf(" %d%%", int(used*100)))
-	}
-	// As in the classic footer: ~N while the reply streams, the last reply's
-	// rate when idle.
 	if speed, live, _ := m.rate(); speed > 0 && !compact {
-		label := fmt.Sprintf("%d t/s", int(speed+0.5))
+		label := tokenRate(speed)
 		if live {
 			label = "~" + label
 		}
-		if right != "" {
-			label = " · " + label
-		}
-		right += muted.Render(label)
+		right = append(right, muted.Render(label))
 	}
-	if right != "" {
-		right += muted.Render("   ")
+	tail := strings.Join(right, muted.Render(" · ")) + on(P.Ground, P.Ground).Render(" ")
+	if len(m.queued) > 0 {
+		start := width - ansi.StringWidth(tail)
+		m.zones.queue = [2]int{start, start + ansi.StringWidth(textFor("fila ", "queue ")) + len(fmt.Sprint(len(m.queued)))}
 	}
-	name := modelName(model.ID)
-	if compact {
-		name = ansi.Truncate(name, 9, "…")
+	return "\n" + spread3(approval, activity, tail, width, P.Ground)
+}
+
+// spread3 places left and right at the edges and center in the middle of
+// the row, or right after left when the middle is taken.
+func spread3(left, center, right string, width int, bg color.Color) string {
+	if center == "" {
+		return Spread(left, right, width, bg)
 	}
-	right += on(P.Ground, P.Text).Render(name+" ▾") + " "
-	return "\n" + Spread(approval+activity, right, m.width, P.Ground)
+	lw, rw := ansi.StringWidth(left), ansi.StringWidth(right)
+	room := max(0, width-lw-rw-4)
+	center = ansi.Truncate(center, room, "…")
+	cw := ansi.StringWidth(center)
+	start := max(lw+2, (width-cw)/2)
+	if start+cw > width-rw-2 {
+		start = lw + 2
+	}
+	pad := on(bg, bg)
+	return left + pad.Render(strings.Repeat(" ", start-lw)) + center + pad.Render(strings.Repeat(" ", max(0, width-rw-start-cw))) + right
+}
+
+// lowerFirst lowers the first letter, so a label reads inside a sentence.
+func lowerFirst(text string) string {
+	r, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return text
+	}
+	return string(unicode.ToLower(r)) + text[size:]
+}
+
+// approvalShort is the level in one word, as the footer shows it.
+func approvalShort(policy permission.ApprovalPolicy) string {
+	switch policy {
+	case permission.ApprovalAuto:
+		return "Auto"
+	case permission.ApprovalFull:
+		return textFor("Total", "Full")
+	}
+	return textFor("Pedir", "Ask")
+}
+
+// tokenRate is "42 tok/s" or "1,8k tok/s".
+func tokenRate(speed float64) string {
+	if speed < 1000 {
+		return fmt.Sprintf("%d tok/s", int(speed+0.5))
+	}
+	return strings.Replace(fmt.Sprintf("%.1fk tok/s", speed/1000), ".", textFor(",", "."), 1)
 }
 
 // footerMode is the mode's name when the composer does not show it: while
@@ -765,23 +861,4 @@ func (m *Model) rate() (speed float64, live, waiting bool) {
 		speed = float64(metrics.LastOutputTokens) * 1e9 / float64(metrics.LastOutputDurationNS)
 	}
 	return speed, false, false
-}
-
-// sessionNumber is the conversation's place, oldest first, among this
-// workspace's conversations; it is counted once per conversation.
-func (m *Model) sessionNumber() int {
-	if m.session.ID == "" || m.app == nil || m.app.Sessions == nil {
-		return 0
-	}
-	if m.numbered != m.session.ID {
-		m.numbered, m.number = m.session.ID, 0
-		if list, err := m.app.Sessions.List(context.Background()); err == nil {
-			for _, item := range list {
-				if item.ParentSessionID == "" && (item.CreatedAt < m.session.CreatedAt || item.ID == m.session.ID) {
-					m.number++
-				}
-			}
-		}
-	}
-	return m.number
 }

@@ -164,22 +164,24 @@ func (m *Model) answerQuestion() tea.Cmd {
 	return nil
 }
 
-// questionView is the proposal's question card, in the Ask color.
+// questionView is the proposal's question card, docked above the composer:
+// what is asked, numbered choices and a free answer last.
 func (m *Model) questionView() string {
 	q := m.question
 	item := q.item()
-	box := Box{Title: textFor("Pergunta do agente", "Agent question"), Width: m.width - 2*gutter + 2, PadX: 1, PadY: 1, Accent: P.Ask, TitleColor: P.Ask, Background: P.AskCard, Outer: P.Ground}
-	if n := len(q.q.Questions); n > 1 {
-		box.Meta = fmt.Sprintf(textFor("%d de %d", "%d of %d"), q.index+1, n)
-	}
-	inner := box.Inner()
 	bg0 := P.AskCard
-	var rows []string
-	for _, line := range strings.Split(ansi.Wrap(item.Question, inner-2, ""), "\n") {
-		rows = append(rows, on(bg0, P.Strong).Bold(true).Render("  "+line))
+	box := Box{Width: m.chatWidth() - 2*gutter + 2, PadX: 1, PadY: 1, Accent: P.Border, Background: bg0, Outer: P.Ground}
+	inner := box.Inner()
+	title := on(bg0, P.Ask).Bold(true).Render("? ") + on(bg0, P.Strong).Bold(true).Render(textFor("O agente pergunta", "The agent asks"))
+	if n := len(q.q.Questions); n > 1 {
+		title += on(bg0, P.Muted).Render(fmt.Sprintf(textFor(" · %d de %d", " · %d of %d"), q.index+1, n))
+	}
+	rows := []string{Spread(title, on(bg0, P.Faint).Render(textFor("pode responder depois: Esc guarda", "answer later: Esc keeps it")), inner, bg0)}
+	for _, line := range strings.Split(ansi.Wrap(item.Question, inner, ""), "\n") {
+		rows = append(rows, on(bg0, P.Text).Render(line))
 	}
 	if item.Explanation != "" {
-		rows = append(rows, on(bg0, P.Muted).Render("  "+ansi.Truncate(item.Explanation, inner-3, "…")))
+		rows = append(rows, on(bg0, P.Muted).Render(ansi.Truncate(item.Explanation, inner, "…")))
 	}
 	rows = append(rows, "")
 	for i, choice := range item.Choices {
@@ -187,10 +189,11 @@ func (m *Model) questionView() string {
 	}
 	rows = append(rows, q.otherRow(item, inner))
 	if q.required {
-		rows = append(rows, on(bg0, P.Danger).Render("  "+textFor("Escolha uma opção ou escreva uma resposta", "Choose an option or write an answer")))
+		rows = append(rows, on(bg0, P.Danger).Render(textFor("Escolha uma opção ou escreva uma resposta", "Choose an option or write an answer")))
 	}
-	rows = append(rows, "")
-	rows = append(rows, KeyRow(q.legend(item), inner, bg0)...)
+	if item.Type == "multi_choice" { // Space and the count are not obvious
+		rows = append(append(rows, ""), KeyRow(q.legend(item), inner, bg0)...)
+	}
 	for i := range rows {
 		rows[i] = Line(rows[i], inner, bg0)
 	}
@@ -209,44 +212,41 @@ func (q *question) legend(item interaction.QuestionItem) string {
 	return legend
 }
 
-// rowLook is a question row's colors and left bar, cursor or not.
-func (q *question) rowLook(i int, fg color.Color) (color.Color, color.Color, string) {
-	bg := P.AskCard
+// rowLook is a question row's colors: the cursor's row is lit.
+func (q *question) rowLook(i int, fg color.Color) (color.Color, color.Color) {
 	if i == q.cursor {
-		return P.Selected, P.Strong, on(bg, P.Ask).Render("▌")
+		return P.Selected, P.Strong
 	}
-	return bg, fg, on(bg, bg).Render(" ")
+	return P.AskCard, fg
 }
 
 func (q *question) choiceRow(item interaction.QuestionItem, i int, choice string, inner int) string {
-	mark, markColor := "○", P.Faint
-	if item.Type == "multi_choice" {
-		mark = "☐"
-	}
-	if q.checked[i] {
-		mark, markColor = "●", P.Success
-		if item.Type == "multi_choice" {
-			mark = "☑"
-		}
-	}
+	bg, fg := q.rowLook(i, P.Text)
 	number := "  "
 	if i < 9 {
 		number = fmt.Sprintf("%d ", i+1)
 	}
-	bg, fg, bar := q.rowLook(i, P.Text)
-	row := bar + on(bg, P.Muted).Render(" "+number) + on(bg, markColor).Render(mark) + on(bg, fg).Render(" "+choice)
+	row := on(bg, P.Ask).Bold(true).Render(" " + number)
+	if item.Type == "multi_choice" {
+		mark, markColor := "☐ ", P.Faint
+		if q.checked[i] {
+			mark, markColor = "☑ ", P.Success
+		}
+		row += on(bg, markColor).Render(mark)
+	}
+	row += on(bg, fg).Render(choice)
 	if i < len(item.Notes) && item.Notes[i] != "" {
-		row += on(bg, P.Muted).Render("  " + item.Notes[i])
+		row += on(bg, P.Faint).Render(" · " + item.Notes[i])
 	}
 	return Line(row, inner, bg)
 }
 
 // otherRow is the free answer that closes every question.
 func (q *question) otherRow(item interaction.QuestionItem, inner int) string {
-	bg, fg, bar := q.rowLook(len(item.Choices), P.Faint)
+	bg, fg := q.rowLook(len(item.Choices), P.Muted)
 	text := q.text
 	if text == "" {
-		text = textFor("Outra resposta…", "Other answer…")
+		text = textFor("Sua resposta…", "Your answer…")
 	} else {
 		text += "▏"
 	}
@@ -254,7 +254,7 @@ func (q *question) otherRow(item interaction.QuestionItem, inner int) string {
 	if len(item.Choices) == 0 || len(item.Choices) >= 9 {
 		number = "  "
 	}
-	return Line(bar+on(bg, P.Muted).Render(" "+number)+on(bg, P.Faint).Render("✎")+on(bg, fg).Render(" "+text), inner, bg)
+	return Line(on(bg, P.Ask).Bold(true).Render(" "+number)+on(bg, fg).Render(text), inner, bg)
 }
 
 func indentBlock(block string) string {
@@ -286,7 +286,7 @@ func (m *Model) planView() string {
 	box := Box{
 		Title: fmt.Sprintf(textFor("Plano · %d de %d concluídas", "Plan · %d of %d completed"), done, len(steps)),
 		Meta:  modeLabel(string(m.task.Mode)) + textFor(" · tarefa salva ", " · task saved ") + planFoldArrow,
-		Width: m.width - 2*gutter + 2, PadX: 1, PadY: 1, Accent: P.Plan, TitleColor: P.Plan, Background: bg, Outer: P.Ground,
+		Width: m.chatWidth() - 2*gutter + 2, PadX: 1, PadY: 1, Accent: P.Plan, TitleColor: P.Plan, Background: bg, Outer: P.Ground,
 	}
 	inner := box.Inner()
 	filled := done * inner / max(1, len(steps))
@@ -366,7 +366,7 @@ func (m *Model) planStrip() string {
 	}
 	tail := on(P.Surface, P.Plan).Render(" " + planUnfoldArrow + " ")
 	middle := on(P.Surface, P.Muted).Render(" " + current)
-	strip := Spread(head+middle, tail, m.width-2*gutter, P.Surface)
+	strip := Spread(head+middle, tail, m.chatWidth()-2*gutter, P.Surface)
 	return on(P.Ground, P.Ground).Render(strings.Repeat(" ", gutter)) + strip + on(P.Ground, P.Ground).Render(strings.Repeat(" ", gutter))
 }
 
@@ -380,7 +380,7 @@ func (m *Model) workView() string {
 	}
 	rows := make([]string, 0, 2)
 	switch {
-	case len(m.task.Steps) == 0 || m.width < 40 || m.panelShown(): // the panel shows the plan
+	case len(m.task.Steps) == 0 || m.chatWidth() < 40 || m.panelShown(): // the panel shows the plan
 	case m.foldPlan:
 		rows = append(rows, m.planStrip())
 	default:
@@ -404,14 +404,14 @@ func (m *Model) outcomeRow() string {
 	default:
 		return ""
 	}
-	if m.busy || m.width < 20 || m.task.Summary == workflow.StaleValidation {
+	if m.busy || m.chatWidth() < 20 || m.task.Summary == workflow.StaleValidation {
 		return ""
 	}
 	row := " " + label
 	if summary := strings.Join(strings.Fields(m.task.Summary), " "); summary != "" {
 		row += " · " + summary
 	}
-	inner := m.width - 2*gutter
+	inner := m.chatWidth() - 2*gutter
 	pad := on(P.Ground, P.Ground).Render(strings.Repeat(" ", gutter))
 	return pad + Line(on(P.Surface, tone).Render(ansi.Truncate(row, inner, "…")), inner, P.Surface) + pad
 }
@@ -434,7 +434,7 @@ func (m *Model) clickPlan(x, y int) bool {
 		return false
 	}
 	top := m.height - footerRows - m.composerRows() - len(m.mention) - strings.Count(work, "\n") - 1
-	if y != top || x < m.width-planArrowColumns {
+	if y != top || x < m.chatWidth()-planArrowColumns {
 		return false
 	}
 	m.togglePlan()
@@ -444,7 +444,7 @@ func (m *Model) clickPlan(x, y int) bool {
 // failureView is the proposal's error card: what stopped, that the draft and
 // progress were kept, and the ways forward as buttons.
 func (m *Model) failureView() string {
-	box := Box{Width: m.width - 2*gutter + 2, PadX: 2, PadY: 1, Accent: P.DangerEdge, Background: P.DangerCard, Outer: P.Ground}
+	box := Box{Width: m.chatWidth() - 2*gutter + 2, PadX: 2, PadY: 1, Accent: P.DangerEdge, Background: P.DangerCard, Outer: P.Ground}
 	inner := box.Inner()
 	reason := strings.Join(strings.Fields(m.failure.Error()), " ")
 	bg := P.DangerCard

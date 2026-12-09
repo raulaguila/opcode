@@ -106,6 +106,22 @@ func hasMarker(root string, markers []string) bool {
 	return false
 }
 
+// ClientsFor keeps the clients whose server handles path: a Markdown file is
+// no news to gopls. A client with no configuration entry is kept.
+func ClientsFor(clients map[string]*Client, path string) map[string]*Client {
+	cfg := config.Get()
+	if cfg == nil {
+		return SnapshotClients(clients)
+	}
+	matching := map[string]*Client{}
+	for name, client := range SnapshotClients(clients) {
+		if entry, known := cfg.LSP[name]; !known || ServerMatches(entry, path) {
+			matching[name] = client
+		}
+	}
+	return matching
+}
+
 func ServerMatches(c config.LSPConfig, path string) bool {
 	preset := Presets[filepath.Base(c.Command)]
 	types := c.FileTypes

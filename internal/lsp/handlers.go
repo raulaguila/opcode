@@ -92,7 +92,7 @@ func HandleDiagnostics(client *Client, params json.RawMessage) {
 	}
 
 	client.diagnosticsMu.Lock()
-	defer client.diagnosticsMu.Unlock()
-
 	client.diagnostics[diagParams.URI] = diagParams.Diagnostics
+	client.diagnosticsMu.Unlock()
+	client.diagnosticsVersion.Add(1)
 }

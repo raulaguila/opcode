@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -100,22 +99,21 @@ func notifyLspOpenFile(ctx context.Context, filePath string, lsps map[string]*ls
 	if lsp.EnsureClients(ctx, lsps, filePath) != nil {
 		return
 	}
-	for _, client := range lsp.SnapshotClients(lsps) {
-		err := client.OpenFile(ctx, filePath)
-		if err != nil {
-			continue
-		}
+	for _, client := range lsp.ClientsFor(lsps, filePath) {
+		_ = client.OpenFile(ctx, filePath)
 	}
 }
 
 func waitForLspDiagnostics(ctx context.Context, path string, clients map[string]*lsp.Client) {
-	clients = lsp.SnapshotClients(clients)
+	clients = lsp.ClientsFor(clients, path)
 	if len(clients) == 0 {
 		return
 	}
-	previous := map[string]map[protocol.DocumentUri][]protocol.Diagnostic{}
+	// The version moves when a server publishes; comparing it is cheap, and
+	// unlike the cache itself it does tell news from the same value.
+	previous := map[string]uint64{}
 	for name, client := range clients {
-		previous[name] = client.GetDiagnostics()
+		previous[name] = client.DiagnosticsVersion()
 		if client.IsFileOpen(path) {
 			_ = client.NotifyChange(ctx, path)
 		} else {
@@ -134,7 +132,7 @@ func waitForLspDiagnostics(ctx context.Context, path string, clients map[string]
 			return
 		case <-ticker.C:
 			for name, client := range clients {
-				if !reflect.DeepEqual(previous[name], client.GetDiagnostics()) {
+				if client.DiagnosticsVersion() != previous[name] {
 					return
 				}
 			}

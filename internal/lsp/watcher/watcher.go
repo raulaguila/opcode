@@ -990,16 +990,9 @@ func openHighPriorityFilesPatternsMatchesOpenFileCtxFullPath(w *WorkspaceWatcher
 	}
 }
 
-func preloadFileLimit(serverName string) int {
-	switch serverName {
-	case "typescript", "typescript-language-server", "tsserver", "vtsls":
-		return 100
-	case "java", "jdtls":
-		return 200
-	default:
-		return 50
-	}
-}
+// preloadFileLimit stays within the client's open-file bound, or preloading
+// would close what it just opened.
+func preloadFileLimit(string) int { return lsp.MaxOpenFiles }
 func (w *WorkspaceWatcher) preloadWorkspace(ctx context.Context, cnf *config.Config, serverName string) {
 	start := time.Now()
 	maximum := preloadFileLimit(serverName)

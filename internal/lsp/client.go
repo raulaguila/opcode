@@ -2,14 +2,17 @@ package lsp
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,13 +52,17 @@ type Client struct {
 	notificationHandlers map[string]NotificationHandler
 	notificationMu       sync.RWMutex
 
-	// Diagnostic cache
-	diagnostics   map[protocol.DocumentUri][]protocol.Diagnostic
-	diagnosticsMu sync.RWMutex
+	// Diagnostic cache; the version counts every publication, so a caller
+	// can wait for news without comparing the whole cache.
+	diagnostics        map[protocol.DocumentUri][]protocol.Diagnostic
+	diagnosticsMu      sync.RWMutex
+	diagnosticsVersion atomic.Uint64
 
-	// Files are currently opened by the LSP
+	// Files are currently opened by the LSP, at most MaxOpenFiles: the least
+	// recently used one closes first.
 	openFiles   map[string]*OpenFileInfo
 	openFilesMu sync.RWMutex
+	openSeq     uint64
 
 	// Server state
 	serverState atomic.Value
@@ -589,13 +596,22 @@ func (c *Client) pingWithServerCapabilities(ctx context.Context) error {
 type OpenFileInfo struct {
 	Version int32
 	URI     protocol.DocumentUri
+	used    uint64 // when the file was last opened or changed, in openSeq ticks
 }
+
+// MaxOpenFiles bounds the documents open in one server. A server analyses an
+// open file far more than a closed one (gopls type-checks and runs its
+// analyzers on it at every change), so a long session that read hundreds of
+// files must not keep them all open.
+const MaxOpenFiles = 40
 
 func (c *Client) OpenFile(ctx context.Context, filepath string) error {
 	uri := fmt.Sprintf("file://%s", filepath)
 
 	c.openFilesMu.Lock()
-	if _, exists := c.openFiles[uri]; exists {
+	if info, exists := c.openFiles[uri]; exists {
+		c.openSeq++
+		info.used = c.openSeq
 		c.openFilesMu.Unlock()
 		return nil // Already open
 	}
@@ -621,13 +637,32 @@ func (c *Client) OpenFile(ctx context.Context, filepath string) error {
 	}
 
 	c.openFilesMu.Lock()
+	c.openSeq++
 	c.openFiles[uri] = &OpenFileInfo{
 		Version: 1,
 		URI:     protocol.DocumentUri(uri),
+		used:    c.openSeq,
 	}
+	oldest := c.leastRecentlyUsedLocked(len(c.openFiles) - MaxOpenFiles)
 	c.openFilesMu.Unlock()
 
+	for _, path := range oldest {
+		_ = c.CloseFile(ctx, path)
+	}
 	return nil
+}
+
+// leastRecentlyUsedLocked names the n files used longest ago; none when n < 1.
+func (c *Client) leastRecentlyUsedLocked(n int) []string {
+	if n < 1 {
+		return nil
+	}
+	files := slices.SortedFunc(maps.Values(c.openFiles), func(a, b *OpenFileInfo) int { return cmp.Compare(a.used, b.used) })
+	paths := make([]string, 0, n)
+	for _, info := range files[:n] {
+		paths = append(paths, strings.TrimPrefix(string(info.URI), "file://"))
+	}
+	return paths
 }
 
 func (c *Client) NotifyChange(ctx context.Context, filepath string) error {
@@ -648,6 +683,8 @@ func (c *Client) NotifyChange(ctx context.Context, filepath string) error {
 	// Increment version
 	fileInfo.Version++
 	version := fileInfo.Version
+	c.openSeq++
+	fileInfo.used = c.openSeq
 	c.openFilesMu.Unlock()
 
 	params := protocol.DidChangeTextDocumentParams{
@@ -742,10 +779,16 @@ func (c *Client) GetFileDiagnostics(uri protocol.DocumentUri) []protocol.Diagnos
 	return c.diagnostics[uri]
 }
 
-// GetDiagnostics returns all diagnostics for all files
+// GetDiagnostics returns a copy of all diagnostics for all files: the server
+// keeps writing to the cache while the caller reads.
 func (c *Client) GetDiagnostics() map[protocol.DocumentUri][]protocol.Diagnostic {
-	return c.diagnostics
+	c.diagnosticsMu.RLock()
+	defer c.diagnosticsMu.RUnlock()
+	return maps.Clone(c.diagnostics)
 }
+
+// DiagnosticsVersion changes whenever the server publishes diagnostics.
+func (c *Client) DiagnosticsVersion() uint64 { return c.diagnosticsVersion.Load() }
 
 // OpenFileOnDemand opens a file only if it's not already open
 // This is used for lazy-loading files when they're actually needed

@@ -74,3 +74,26 @@ func TestDetectOffersInstalledServersForTheProjectOncePerLanguage(t *testing.T) 
 	require.Len(t, found, 1)
 	require.Equal(t, "pylsp", found[0].Name, "a configured server's language is not offered again")
 }
+
+// Reading a Python file is no news to gopls: only the servers for the file's
+// language hear of it, plus clients the configuration does not describe.
+func TestFilesOpenOnlyInTheServersOfTheirLanguage(t *testing.T) {
+	root := t.TempDir()
+	cfg := processTestConfig(t)
+	cfg.WorkingDir = root
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "pyproject.toml"), []byte("[project]\nname='x'"), 0600))
+	previous := cfg.LSP
+	t.Cleanup(func() { cfg.LSP = previous })
+	cfg.LSP = map[string]config.LSPConfig{"gopls": {Command: "gopls"}, "pyright": {Command: "pyright-langserver"}}
+	clients := map[string]*Client{"gopls": {}, "pyright": {}, "custom": {}}
+	names := func(path string) []string {
+		var out []string
+		for name := range ClientsFor(clients, path) {
+			out = append(out, name)
+		}
+		return out
+	}
+	require.ElementsMatch(t, []string{"pyright", "custom"}, names(filepath.Join(root, "a.py")))
+	require.ElementsMatch(t, []string{"gopls", "custom"}, names(filepath.Join(root, "a.go")))
+}

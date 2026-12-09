@@ -170,6 +170,4 @@ func TestGitInspectionNeverRunsSubmoduleFilters(t *testing.T) {
 		require.False(t, response.IsError, response.Content)
 		require.NoFileExists(t, marker, name+" ran a submodule filter")
 	}
-	packageFetchDeclared(context.Background())
-	require.NoFileExists(t, marker, "package fetch check ran a submodule filter")
 }

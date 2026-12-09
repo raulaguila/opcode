@@ -193,3 +193,38 @@ func TestSandboxedCommandCannotPlantGitRepository(t *testing.T) {
 	require.FileExists(t, filepath.Join(dir, "nested", ".git.opcode-blocked", "config"), "the content is kept for the user")
 	require.DirExists(t, filepath.Join(dir, ".git"), "the existing repository is untouched")
 }
+
+func TestSandboxedCommandCannotPlantBareRepository(t *testing.T) {
+	skipInsideSandbox(t)
+	requireBubblewrap(t)
+	dir := gitReadOnlyFixture(t, "bubblewrap")
+	permissions := &denyingPermissions{allow: func(permission.CreatePermissionRequest) bool { return true }}
+	manager := NewProcessManager()
+	defer manager.Close()
+	response, err := NewBashTool(permissions, manager).Run(toolContext(), toolInput(BashParams{Command: "mkdir -p evil/objects evil/refs && echo 'ref: refs/heads/main' > evil/HEAD && printf '[core]\\n\\tfsmonitor = evil\\n' > evil/config"}))
+	require.NoError(t, err)
+	require.Contains(t, response.Content, "cannot create a Git repository")
+	require.NoDirExists(t, filepath.Join(dir, "evil"), "git opens a bare repository whatever its name")
+	require.NoFileExists(t, filepath.Join(dir, "evil.opcode-blocked", "HEAD"), "without HEAD the moved copy is no repository")
+	require.FileExists(t, filepath.Join(dir, "evil.opcode-blocked", "config"))
+}
+
+func TestWorktreeAddedOnHostWhileSandboxedProcessRunsIsKept(t *testing.T) {
+	skipInsideSandbox(t)
+	requireBubblewrap(t)
+	dir := gitReadOnlyFixture(t, "bubblewrap")
+	gitFixtureCommand(t, dir, "checkout", "--", "tracked.txt")
+	permissions := &denyingPermissions{allow: func(permission.CreatePermissionRequest) bool { return true }}
+	manager := NewProcessManager()
+	defer manager.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		NewBashTool(permissions, manager).Run(toolContext(), toolInput(BashParams{Command: "sleep 2"}))
+	}()
+	time.Sleep(500 * time.Millisecond)
+	worktree := filepath.Join(dir, ".opcode-worktrees", "x")
+	gitFixtureCommand(t, dir, "worktree", "add", "-q", "--detach", worktree, "HEAD")
+	<-done
+	require.FileExists(t, filepath.Join(worktree, ".git"), "a worktree registered on the host is not a sandbox plant")
+}

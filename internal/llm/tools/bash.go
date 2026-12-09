@@ -140,15 +140,10 @@ func (b *bashTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error)
 			Description: "Allow network for this command only (including access to local services): " + params.Command,
 			Params:      BashPermissionsParams(params),
 		}
-		// A declared fetch needs no grant: the egress proxy already serves the
-		// allowed registries, while a granted network would also reach localhost,
-		// cloud metadata and any host an install script picks.
-		if !packageFetchCommand(params.Command) || !packageFetchDeclared(ctx) {
-			if !permission.RequestAtLevel(ctx, b.permissions, network, permission.ApprovalFull) {
-				return ToolResponse{}, permission.ErrorPermissionDenied
-			}
-			ctx = shell.WithApprovedNetwork(ctx)
+		if !permission.RequestAtLevel(ctx, b.permissions, network, permission.ApprovalFull) {
+			return ToolResponse{}, permission.ErrorPermissionDenied
 		}
+		ctx = shell.WithApprovedNetwork(ctx)
 	}
 	if permission.FullAccess(b.permissions, sessionID) {
 		ctx = shell.WithoutSandbox(ctx)
@@ -165,7 +160,7 @@ func WithRawCommandOutput(ctx context.Context) context.Context {
 }
 
 func commandNetworkParameter() map[string]any {
-	return map[string]any{"type": "boolean", "description": "Request network for this command only, e.g. dependency downloads. Requires separate approval when global command networking is disabled. Default false; never bypass a denial."}
+	return map[string]any{"type": "boolean", "description": "Request open network for this command only. Public package registries are already reachable without it; set it only for other hosts (git or private dependencies, local services). Requires separate approval when global command networking is disabled. Default false; never bypass a denial."}
 }
 
 func (b *bashTool) executeApprovedCommand(ctx context.Context, sessionID string, params BashParams) (ToolResponse, error) {

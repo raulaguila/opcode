@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -324,6 +325,9 @@ func (record *managedProcess) startPTY(ctx context.Context, readDone chan struct
 
 func (m *ProcessManager) reapProcess(ctx context.Context, record *managedProcess, readDone <-chan struct{}) {
 	record.cmd.Wait()
+	if record.gitDirs != nil {
+		trustRegisteredWorktrees(ctx, record.gitDirs)
+	}
 	for _, dir := range shell.BlockCreatedGitDirs(ctx, config.WorkingDirectory(), record.gitDirs) {
 		fmt.Fprintf(record.stderr, "\nopcode: a sandboxed command cannot create a Git repository; moved to %s\n", dir)
 	}
@@ -346,4 +350,22 @@ func (m *ProcessManager) reapProcess(ctx context.Context, record *managedProcess
 	m.mu.Unlock()
 	record.cancel()
 	close(record.done)
+}
+
+// trustRegisteredWorktrees keeps worktrees added on the host while the process
+// ran (manage_worktrees, the user): registering one writes the main .git,
+// which the sandbox cannot reach.
+// shortcut: a repository the user clones by hand meanwhile is still moved aside (the note says where); track host creations if that bites.
+func trustRegisteredWorktrees(ctx context.Context, dirs map[string]bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	listing, truncated, err := gitOutput(ctx, "worktree", "list", "--porcelain", "-z")
+	if err != nil || truncated {
+		return
+	}
+	for field := range strings.SplitSeq(listing, "\x00") {
+		if path, ok := strings.CutPrefix(field, "worktree "); ok {
+			dirs[filepath.Join(path, ".git")] = true
+		}
+	}
 }

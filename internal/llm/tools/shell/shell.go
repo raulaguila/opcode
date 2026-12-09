@@ -491,6 +491,13 @@ func (m *sandboxCredentialMasks) visit(name string, d os.DirEntry, err error) er
 	if err != nil {
 		return err
 	}
+	if parent := filepath.Dir(name); !d.IsDir() && d.Name() == "HEAD" && parent != m.cwd && bareRepository(parent) {
+		if m.destination != "" {
+			parent = filepath.Join(m.destination, filepath.Dir(relative))
+		}
+		m.args = append(m.args, "--tmpfs", parent)
+		return filepath.SkipDir // skips the rest of the repository
+	}
 	// Downloaded modules and build output hold no user secrets, but packages
 	// called credentials and test keys: masking them breaks builds.
 	if m.destination != m.cwd && (relative == "build" || relative == filepath.Join("path", "pkg", "mod")) {
@@ -605,11 +612,25 @@ func SandboxGitDirs(ctx context.Context, cwd string) map[string]bool {
 	}
 	dirs := map[string]bool{}
 	for i, arg := range args {
-		if (arg == "--tmpfs" || arg == os.DevNull) && i+1 < len(args) && strings.EqualFold(filepath.Base(args[i+1]), ".git") {
+		if (arg == "--tmpfs" || arg == os.DevNull) && i+1 < len(args) && (strings.EqualFold(filepath.Base(args[i+1]), ".git") || bareRepository(args[i+1])) {
 			dirs[args[i+1]] = true
 		}
 	}
 	return dirs
+}
+
+// bareRepository says dir holds HEAD, objects and refs: Git opens it as a
+// repository, with its config and hooks, whatever its name.
+func bareRepository(dir string) bool {
+	if info, err := os.Lstat(filepath.Join(dir, "HEAD")); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	for _, sub := range []string{"objects", "refs"} {
+		if info, err := os.Lstat(filepath.Join(dir, sub)); err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 // BlockCreatedGitDirs moves aside Git directories a sandboxed command created.
@@ -626,6 +647,10 @@ func BlockCreatedGitDirs(ctx context.Context, cwd string, before map[string]bool
 		}
 		target := dir + ".opcode-blocked"
 		if err := os.Rename(dir, target); err == nil {
+			// Without HEAD, Git no longer opens the renamed directory as a bare repository.
+			if bareRepository(target) {
+				os.Rename(filepath.Join(target, "HEAD"), filepath.Join(target, "HEAD.opcode-blocked"))
+			}
 			moved = append(moved, target)
 		}
 	}

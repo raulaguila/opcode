@@ -74,10 +74,16 @@ func (m *Model) screen(header string, transcript, below []string) string {
 		return rows
 	}
 	rows := fit(strings.Split(header, "\n"))
-	rows = append(rows, transcript...)
+	chat := m.chatWidth()
 	for range m.transcript.Height() - len(transcript) {
-		rows = append(rows, blank)
+		transcript = append(transcript, Line("", chat, P.Ground))
 	}
+	if chat < m.width {
+		for i, row := range m.panelRows(len(transcript)) {
+			transcript[i] += row
+		}
+	}
+	rows = append(rows, transcript...)
 	rows = append(rows, fit(strings.Split(strings.Join(below, "\n"), "\n"))...)
 	rows = rows[:min(len(rows), m.height)]
 	for len(rows) < m.height {

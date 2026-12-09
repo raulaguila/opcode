@@ -33,12 +33,18 @@ type Model struct {
 	session  session.Session
 	messages []message.Message
 
-	width, height  int
-	transcript     viewport.Model
-	composer       textarea.Model
-	follow         bool // keep the transcript pinned to its end
-	selection      *chatSelection
-	processes      []tools.ProcessSnapshot
+	width, height int
+	transcript    viewport.Model
+	composer      textarea.Model
+	follow        bool // keep the transcript pinned to its end
+	selection     *chatSelection
+	processes     []tools.ProcessSnapshot
+	queued        []string // messages waiting for the run, for the work panel
+	changes       struct { // changedFiles, summed once per transcript version
+		files          []changedFile
+		version, count int
+		session        string
+	}
 	processVersion int
 	shiftEnter     bool // the terminal tells Shift+Enter from Enter
 
@@ -606,7 +612,7 @@ func (m *Model) layout() {
 	if work := m.workView(); work != "" {
 		used += strings.Count(work, "\n") + 1
 	}
-	m.transcript.SetWidth(m.width)
+	m.transcript.SetWidth(m.chatWidth())
 	m.transcript.SetHeight(max(1, m.height-used))
 	m.refresh()
 }
@@ -633,7 +639,8 @@ func (m *Model) refresh() {
 	// through; rows painted last time are reused.
 	// Typing and resizing the composer change nothing the transcript shows,
 	// so it is built again only when one of those things changed.
-	key := paintKey{version: m.version, count: len(m.messages), width: m.width, failure: m.failure, showFailure: m.showFailure, waiting: m.approval != nil, model: m.hasModel()}
+	width := m.chatWidth()
+	key := paintKey{version: m.version, count: len(m.messages), width: width, failure: m.failure, showFailure: m.showFailure, waiting: m.approval != nil, model: m.hasModel()}
 	key.processVersion = m.processVersion
 	if m.busy || m.runningProcesses() {
 		key.second = time.Now().Unix()
@@ -644,7 +651,7 @@ func (m *Model) refresh() {
 	if cfg := config.Get(); cfg != nil {
 		key.prose, key.process = cfg.TUI.ProseWidth, cfg.Preferences.ProcessVisible()
 	}
-	if key == m.paintKey && m.transcript.Width() == m.width {
+	if key == m.paintKey && m.transcript.Width() == width {
 		if m.follow {
 			m.transcript.GotoBottom()
 		}
@@ -652,20 +659,20 @@ func (m *Model) refresh() {
 	}
 	m.paintKey = key
 	m.activity = m.doing() // read by every frame's footer; messages change only here
-	content := m.renderTranscript(m.width)
+	content := m.renderTranscript(width)
 	rows := strings.Split(content, "\n")
 	painted := make(map[string]string, len(rows))
 	for i, row := range rows {
 		line, ok := m.painted[row]
 		if !ok {
-			line = Line(row, m.width, P.Ground)
+			line = Line(row, width, P.Ground)
 		}
 		painted[row], rows[i] = line, line
 	}
-	if m.paintedWidth == m.width {
+	if m.paintedWidth == width {
 		m.painted = painted
 	} else {
-		m.painted, m.paintedWidth = nil, m.width
+		m.painted, m.paintedWidth = nil, width
 	}
 	m.holdSelection(rows)
 	m.rows = rows

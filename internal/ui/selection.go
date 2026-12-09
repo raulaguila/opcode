@@ -27,7 +27,7 @@ func (m *Model) selectionMouse(msg tea.MouseMsg) bool {
 	}
 	mouse := msg.Mouse()
 	if _, ok := msg.(tea.MouseClickMsg); ok && mouse.Button == tea.MouseLeft {
-		if mouse.Y < headerRows || mouse.Y >= headerRows+m.transcript.Height() {
+		if mouse.Y < headerRows || mouse.Y >= headerRows+m.transcript.Height() || mouse.X >= m.chatWidth() {
 			m.clearSelection()
 			return false
 		}
@@ -63,7 +63,7 @@ func (m *Model) selectionMouse(msg tea.MouseMsg) bool {
 
 func (m *Model) chatPoint(x, y int) chatPoint {
 	row := m.transcript.YOffset() + max(0, min(y-headerRows, m.transcript.Height()-1))
-	return chatPoint{max(0, min(x, m.width-1)), max(0, min(row, len(m.rows)-1))}
+	return chatPoint{max(0, min(x, m.chatWidth()-1)), max(0, min(row, len(m.rows)-1))}
 }
 
 func (m *Model) clearSelection() {

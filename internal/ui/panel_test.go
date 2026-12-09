@@ -1,0 +1,69 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/raulaguila/opcode/internal/message"
+	"github.com/raulaguila/opcode/internal/workflow"
+	"github.com/stretchr/testify/require"
+)
+
+func panelModel(width int) *Model {
+	m := New(nil)
+	m.width, m.height = width, 30
+	m.task = workflow.Task{Steps: []workflow.Step{
+		{Title: "Ler", Status: "completed"}, {Title: "Ligar", Status: "in_progress"}, {Title: "Testar", Status: "pending"},
+	}, Validation: []workflow.Receipt{{Name: "go vet ./...", Passed: true}, {Name: "go test ./...", Passed: false}}}
+	m.queued = []string{"também exporte o total"}
+	m.messages = []message.Message{
+		{ID: "a", Role: message.Assistant, Parts: []message.ContentPart{
+			message.ToolCall{ID: "e1", Name: "edit", Input: `{"file_path":"/x/report/csv.go"}`, Finished: true},
+			message.ToolCall{ID: "e2", Name: "edit", Input: `{"file_path":"/x/report/csv.go"}`, Finished: true},
+			message.ToolCall{ID: "e3", Name: "edit", Input: `{"file_path":"/x/handler.go"}`, Finished: true},
+		}},
+		{ID: "r", Role: message.Tool, Parts: []message.ContentPart{
+			message.ToolResult{ToolCallID: "e1", Metadata: `{"additions":10,"removals":1}`},
+			message.ToolResult{ToolCallID: "e2", Metadata: `{"additions":4}`},
+			message.ToolResult{ToolCallID: "e3", IsError: true, Metadata: `{"additions":99}`},
+		}},
+	}
+	m.version++
+	m.layout()
+	return m
+}
+
+func TestWidePanelShowsPlanChangesChecksAndQueueBesideTheChat(t *testing.T) {
+	m := panelModel(140)
+	require.True(t, m.panelShown())
+	require.Equal(t, 140-panelWidth, m.transcript.Width(), "the chat gives the panel its column")
+	screen := ansi.Strip(m.View().Content)
+	for _, want := range []string{"PLAN", "1/3", "✓ Ler", "● Ligar", "○ Testar", "CHANGES", "csv.go", "+14 −1", "✓ go vet ./...", "✗ go test ./...", "QUEUE", "1 também exporte o total"} {
+		require.Contains(t, screen, want)
+	}
+	panel := ansi.Strip(strings.Join(m.panelRows(m.transcript.Height()), "\n"))
+	require.NotContains(t, panel, "handler.go", "a failed edit changed nothing")
+	require.Contains(t, panel, "1 file")
+	require.NotContains(t, screen, "Plan 1/3", "the plan is not also drawn under the chat")
+	for i, row := range strings.Split(m.View().Content, "\n") {
+		require.Equal(t, m.width, ansi.StringWidth(row), "row %d paints edge to edge", i)
+	}
+}
+
+func TestNarrowScreenKeepsThePlanUnderTheChat(t *testing.T) {
+	m := panelModel(100)
+	require.False(t, m.panelShown())
+	require.Equal(t, 100, m.transcript.Width())
+	screen := ansi.Strip(m.View().Content)
+	require.NotContains(t, screen, "CHANGES")
+	require.Contains(t, screen, "Plan · 1 of 3 completed")
+}
+
+func TestClickInThePanelSelectsNoChatText(t *testing.T) {
+	m := panelModel(140)
+	require.False(t, m.selectionMouse(tea.MouseClickMsg{X: 130, Y: headerRows + 2, Button: tea.MouseLeft}))
+	require.Nil(t, m.selection)
+	require.True(t, m.selectionMouse(tea.MouseClickMsg{X: 10, Y: headerRows + 2, Button: tea.MouseLeft}))
+}

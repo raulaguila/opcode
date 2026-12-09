@@ -40,6 +40,7 @@ func (m *Model) poll() {
 	if m.app == nil || m.session.ID == "" {
 		return
 	}
+	m.pollQueue()
 	if m.app.Questions != nil {
 		if q, ok := m.app.Questions.Pending(m.session.ID); ok {
 			if m.question == nil || m.question.q.ID != q.ID {
@@ -379,7 +380,7 @@ func (m *Model) workView() string {
 	}
 	rows := make([]string, 0, 2)
 	switch {
-	case len(m.task.Steps) == 0 || m.width < 40:
+	case len(m.task.Steps) == 0 || m.width < 40 || m.panelShown(): // the panel shows the plan
 	case m.foldPlan:
 		rows = append(rows, m.planStrip())
 	default:

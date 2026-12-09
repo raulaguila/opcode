@@ -50,6 +50,11 @@ escolha o modelo com `Ctrl+O`.
 - **Pergunta do agente**: opções numeradas, com uma nota curta ao lado quando o
   agente a envia; a última opção é a sua própria resposta, escrita na linha.
 - **Plano**: barra de progresso, etapas com `✓ ● ○` e o resultado esperado.
+- **Painel de trabalho** (terminal com 120 colunas ou mais): coluna à direita
+  da conversa com Plano, Alterações (arquivos editados nesta conversa com
+  `+N −M`), Verificações, Fila e Processos em execução. Aparece quando há algo
+  a mostrar; em telas mais estreitas o plano continua acima do campo de
+  mensagem.
 - **Comandos** (`Ctrl+K`): busca, grupos e o atalho de cada comando.
 - **Escolher modelo** (`Ctrl+O`): abas por conexão, grupos Locais e Nuvem;
   `Ctrl+D` abre os detalhes (contexto, saída, onde o modelo está carregado,

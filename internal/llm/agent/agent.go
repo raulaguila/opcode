@@ -425,8 +425,26 @@ func (a *agent) SelectModel(agentName config.AgentName, model models.Model) (mod
 	if err != nil {
 		return models.Model{}, fmt.Errorf("failed to create provider for model %s: %w", model.ID, err)
 	}
+	before := map[config.AgentName]models.ModelID{}
+	for _, role := range []config.AgentName{config.AgentTitle, config.AgentSummarizer} {
+		before[role] = config.Get().Agents[role].Model
+	}
 	if err := config.UpdateAgentModelDefinition(agentName, model); err != nil {
 		return models.Model{}, err
+	}
+	// Title and summary that followed the main model run on it from now on,
+	// not on the connection they were built for.
+	for role, was := range before {
+		if config.Get().Agents[role].Model == was {
+			continue
+		}
+		if followed, err := createAgentProvider(role); err == nil {
+			if role == config.AgentTitle {
+				a.titleProvider = followed
+			} else {
+				a.summarizeProvider = followed
+			}
+		}
 	}
 	ownRole := a.agentName
 	if ownRole == "" {

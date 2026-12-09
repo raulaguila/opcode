@@ -346,6 +346,7 @@ func (p *configurableCoder) captureSelectedConnection(name config.AgentName, del
 	if name == config.AgentCoder {
 		p.connection, _ = config.ProviderForModel(delegate.Model())
 		p.hasConnection = true
+		p.captureAuxiliaryConnections() // title and summary may have followed it
 	}
 	if name == config.AgentTitle || name == config.AgentSummarizer {
 		if connection, e := config.ProviderForModel(selected); e == nil {

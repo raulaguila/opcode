@@ -432,6 +432,13 @@ func (p *modelPicker) choose(m *Model, item Item) tea.Cmd {
 	if p.role != config.AgentCoder {
 		m.info = fmt.Sprintf(textFor("Modelo de %s: %s", "Model for %s: %s"), roleName(p.role), modelLabel(selected))
 	}
+	if elsewhere := config.AuxiliaryElsewhere(); len(elsewhere) > 0 {
+		names := make([]string, len(elsewhere))
+		for i, role := range elsewhere {
+			names[i] = roleName(role)
+		}
+		m.info += fmt.Sprintf(textFor(" · %s seguem em outra conexão (Ctrl+A no seletor muda)", " · %s stay on another connection (Ctrl+A in the picker changes it)"), strings.Join(names, ", "))
+	}
 	return nil
 }
 

@@ -46,12 +46,13 @@ func UpdateAgentModelDefinition(name AgentName, model models.Model) error {
 		configured.ContextEstimated = false
 		configured.ContextAuto = false
 	}
+	previous := cfg.Agents[AgentCoder].Model
 	update := func(file *Config) {
 		ensureModelSelectionMaps(file)
 		file.Agents[name] = agent
 		file.Models[model.ID] = configured
 		file.Preferences.RecentModels = uniqueModels(append([]models.ModelID{model.ID}, cfg.Preferences.RecentModels...), 20)
-		inheritModelSelection(file, name, agent)
+		inheritModelSelection(file, name, agent, previous)
 	}
 	err = updateModelSelectionFile(name, update)
 	if err != nil {
@@ -60,7 +61,7 @@ func UpdateAgentModelDefinition(name AgentName, model models.Model) error {
 	ensureModelSelectionMaps(cfg)
 	cfg.Agents[name] = agent
 	cfg.Preferences.RecentModels = uniqueModels(append([]models.ModelID{model.ID}, cfg.Preferences.RecentModels...), 20)
-	inheritModelSelection(cfg, name, agent)
+	inheritModelSelection(cfg, name, agent, previous)
 	cfg.Models[model.ID] = configured
 	models.SupportedModels[model.ID] = model
 	return nil
@@ -158,10 +159,14 @@ func mergeChangedJSON(original, before, after json.RawMessage) json.RawMessage {
 	return result
 }
 
-func inheritModelSelection(target *Config, name AgentName, agent Agent) {
+// inheritModelSelection lets the auxiliary agents follow a new main model:
+// those with none, and those that ran on the previous main model (a copy of
+// it, not a choice of their own). One chosen for its role, with Ctrl+A,
+// stays; before, a switch of provider left them all on the old connection.
+func inheritModelSelection(target *Config, name AgentName, agent Agent, previous models.ModelID) {
 	if name == AgentCoder {
 		for _, auxiliary := range []AgentName{AgentTitle, AgentSummarizer, AgentTask} {
-			if cfg.Agents[auxiliary].Model == "" {
+			if current := cfg.Agents[auxiliary].Model; current == "" || current == previous {
 				inherited := agent
 				if auxiliary == AgentTitle {
 					inherited.MaxTokens = min(80, agent.MaxTokens)
@@ -179,4 +184,35 @@ func ensureModelSelectionMaps(file *Config) {
 	if file.Models == nil {
 		file.Models = map[models.ModelID]models.Model{}
 	}
+}
+
+// AuxiliaryElsewhere names the auxiliary agents whose model runs on another
+// connection than the main one: each new conversation's title, a summary or a
+// subtask then wakes that provider too, a local Ollama included.
+func AuxiliaryElsewhere() []AgentName {
+	if cfg == nil {
+		return nil
+	}
+	connection := func(id models.ModelID) (models.ModelProvider, string, bool) {
+		model, ok := models.SupportedModels[id]
+		if !ok {
+			model, ok = cfg.Models[id]
+		}
+		return model.Provider, model.ProviderProfile, ok
+	}
+	provider, profile, ok := connection(cfg.Agents[AgentCoder].Model)
+	if !ok {
+		return nil
+	}
+	var elsewhere []AgentName
+	for _, auxiliary := range []AgentName{AgentTitle, AgentSummarizer, AgentTask} {
+		id := cfg.Agents[auxiliary].Model
+		if id == "" || id == cfg.Agents[AgentCoder].Model {
+			continue
+		}
+		if p, pr, found := connection(id); found && (p != provider || pr != profile) {
+			elsewhere = append(elsewhere, auxiliary)
+		}
+	}
+	return elsewhere
 }

@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -117,4 +118,34 @@ func TestProfileValidationAndPersistenceFailureAreAtomic(t *testing.T) {
 	viper.SetConfigFile(filepath.Join(t.TempDir(), "missing", "config.json"))
 	require.Error(t, SaveProviderProfile("valid", profile))
 	require.Empty(t, cfg.ProviderProfiles)
+}
+
+func TestSwitchingTheMainModelMovesTheAuxiliariesThatCopiedIt(t *testing.T) {
+	isolateModelConfig(t)
+	root := t.TempDir()
+	path := filepath.Join(root, "settings.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{}`), 0600))
+	viper.SetConfigFile(path)
+	cfg = &Config{WorkingDir: root, Providers: map[models.ModelProvider]Provider{
+		models.ProviderLocal:  {BaseURL: "http://local.invalid/v1", API: "ollama"},
+		models.ProviderOpenAI: {APIKey: "test-key"},
+	}}
+	local := models.Model{ID: "local.first", Name: "First", Provider: models.ProviderLocal, APIModel: "first", ContextWindow: 16000, DefaultMaxTokens: 1024}
+	chosen := models.Model{ID: "local.small", Name: "Small", Provider: models.ProviderLocal, APIModel: "small", ContextWindow: 16000, DefaultMaxTokens: 1024}
+	remote := models.Model{ID: "openai.remote", Name: "Remote", Provider: models.ProviderOpenAI, APIModel: "remote", ContextWindow: 128000, DefaultMaxTokens: 4096}
+	require.NoError(t, UpdateAgentModelDefinition(AgentCoder, local))
+	require.NoError(t, UpdateAgentModelDefinition(AgentSummarizer, chosen), "a summary model chosen for its role")
+	require.NoError(t, UpdateAgentModelDefinition(AgentCoder, remote))
+
+	require.Equal(t, models.ModelID("openai.remote"), cfg.Agents[AgentTitle].Model, "a copy of the old main model follows the new one")
+	require.Equal(t, models.ModelID("openai.remote"), cfg.Agents[AgentTask].Model)
+	require.Equal(t, models.ModelID("local.small"), cfg.Agents[AgentSummarizer].Model, "a model chosen for the role stays")
+	require.Equal(t, []AgentName{AgentSummarizer}, AuxiliaryElsewhere(), "and the picker says it runs elsewhere")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var saved struct {
+		Agents map[AgentName]struct{ Model models.ModelID } `json:"agents"`
+	}
+	require.NoError(t, json.Unmarshal(data, &saved))
+	require.Equal(t, models.ModelID("openai.remote"), saved.Agents[AgentTitle].Model, "a restart keeps it")
 }

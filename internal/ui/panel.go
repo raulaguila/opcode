@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -39,7 +38,7 @@ func (m *Model) panelShown() bool {
 // checks show under CHECKS, background ones under PROCESSES, and a plain bash
 // command only in the chat.
 func (m *Model) panelProcesses() (checks, background []tools.ProcessSnapshot, names map[string]string) {
-	names = checkNames()
+	names = config.CheckNames()
 	for _, process := range m.processes {
 		if process.SessionID != m.session.ID || !process.Running {
 			continue
@@ -115,20 +114,6 @@ func editedName(input string) string {
 		}
 	}
 	return filepath.Base(call.Path)
-}
-
-// listening finds the port a server says it listens on, the last one named.
-var listening = regexp.MustCompile(`(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})\b`)
-
-// processPort reads a running process's port from its output, once per change
-// of the process list.
-func processPort(process tools.ProcessSnapshot) string {
-	for _, output := range []string{process.Stdout, process.Stderr, process.Screen} {
-		if found := listening.FindAllStringSubmatch(ansi.Strip(output), -1); len(found) > 0 {
-			return found[len(found)-1][1]
-		}
-	}
-	return ""
 }
 
 // pollQueue keeps the messages waiting for the run, shown in the panel.
@@ -331,18 +316,6 @@ func (m *Model) panelRows(height int) []string {
 		rows[i] = rule + Line(ansi.Truncate(text, inner, "…"), inner, bg) + edge
 	}
 	return rows
-}
-
-// checkNames maps each configured check's command to its name, so a running
-// check shows under VERIFICAÇÕES and not as a process.
-func checkNames() map[string]string {
-	names := map[string]string{}
-	if cfg := config.Get(); cfg != nil {
-		for name, check := range cfg.Checks {
-			names[strings.TrimSpace(check.Command)] = name
-		}
-	}
-	return names
 }
 
 // shortDuration reads like the proposal: "0,8s" under ten seconds, "12s", "1m5s".

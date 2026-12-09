@@ -130,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sessions/{id}", s.conversation)
 	mux.HandleFunc("POST /api/sessions/{id}/prompt", s.prompt)
 	mux.HandleFunc("POST /api/sessions/{id}/cancel", s.cancel)
+	mux.HandleFunc("POST /api/sessions/{id}/queue/{item}", s.takeQueued)
 	mux.HandleFunc("POST /api/sessions/{id}/permissions/{request}", s.decide)
 	mux.HandleFunc("GET /api/events", s.events)
 	s.routes(mux)
@@ -323,6 +324,64 @@ type Conversation struct {
 	Speed       float64       `json:"speed,omitempty"`      // tokens per second: live while streaming, else the last reply's
 	SpeedLive   bool          `json:"speed_live,omitempty"` // measured on the reply still streaming
 	Thinking    string        `json:"thinking,omitempty"`   // the reasoning streaming before the answer
+	// The side panel's live parts: messages waiting for the run, and the
+	// checks and background processes running now.
+	Queued    []Queued  `json:"queued"`
+	Processes []Running `json:"processes"`
+}
+
+// Queued is a message waiting for the run: its text, not its attachments.
+type Queued struct {
+	ID      string `json:"id"`
+	Content string `json:"content"`
+}
+
+// Running is a process the side panel lists: a configured check (Check is
+// its name) or a background process_start job.
+type Running struct {
+	Command string `json:"command"`
+	Check   string `json:"check,omitempty"`
+	Port    string `json:"port,omitempty"`
+	Host    bool   `json:"host,omitempty"` // outside the sandbox, under Full access
+	Seconds int64  `json:"seconds"`
+}
+
+// running lists the session's checks and background processes still running;
+// a plain bash command shows in the transcript only, as in the terminal.
+func (s *Server) running(id string) []Running {
+	out := []Running{}
+	if s.app.Processes == nil {
+		return out
+	}
+	checks := config.CheckNames()
+	for _, info := range s.app.Processes.List(id) {
+		check, isCheck := checks[strings.TrimSpace(info.Command)]
+		if !info.Running || !isCheck && !info.Background {
+			continue
+		}
+		item := Running{Command: info.Command, Check: check, Host: info.Host, Seconds: int64(time.Since(info.StartedAt).Seconds())}
+		if snapshot, err := s.app.Processes.Snapshot(id, info.ID); err == nil && !isCheck {
+			item.Port = snapshot.Port()
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// takeQueued takes a waiting message out of the queue and returns it, for the
+// page to edit or drop.
+func (s *Server) takeQueued(w http.ResponseWriter, r *http.Request) {
+	control, ok := s.app.CoderAgent.(agent.QueueControl)
+	if !ok {
+		fail(w, http.StatusNotFound, errors.New("no queue"))
+		return
+	}
+	taken, err := control.TakeInstruction(r.PathValue("id"), r.PathValue("item"))
+	if err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]string{"content": taken.Content})
 }
 
 // Approval is a pending permission with its diff or command, if any.
@@ -347,7 +406,12 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	view := Conversation{Session: brief(current), Busy: s.app.CoderAgent.IsSessionBusy(id), Messages: project(messages), Permissions: []Approval{}}
+	view := Conversation{Session: brief(current), Busy: s.app.CoderAgent.IsSessionBusy(id), Messages: project(messages), Permissions: []Approval{}, Queued: []Queued{}, Processes: s.running(id)}
+	if control, ok := s.app.CoderAgent.(agent.QueueControl); ok {
+		for _, item := range control.QueuedInstructions(id) {
+			view.Queued = append(view.Queued, Queued{item.ID, item.Content})
+		}
+	}
 	if view.Busy {
 		view.Thinking = message.LiveThought(messages, 2000)
 	}

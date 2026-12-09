@@ -38,9 +38,9 @@ function closeDialog() {
 }
 
 // A searchable list with groups, a selection bar and optional marks.
-function makeList({ items, grouped = true, onPick, onMove, cursor = "", chips = false, empty }) {
+function makeList({ items, grouped = true, onPick, onMove, cursor = "", chips = false, empty, selected = 0 }) {
   const node = el("div", { class: "list" });
-  const state = { query: "", selected: 0, items };
+  const state = { query: "", selected, items };
   const visible = () => {
     const q = state.query.trim().toLowerCase();
     if (!q) return state.items;
@@ -462,13 +462,15 @@ async function openSessions() {
 
 // ---- changes: undo and redo a turn's file edits ---------------------------------
 
-async function openChanges() {
+// openChanges lists the turns that changed files; with file, a base name,
+// it opens on the newest turn that changed it.
+async function openChanges(file = "") {
   if (!view.session) { flash(t("Nenhuma alteração nesta conversa", "No changes in this conversation")); return; }
   let all;
   try { all = await api(`/api/sessions/${view.session}/changes`); } catch (error) { view.error = error.message; renderFrame(); return; }
   if (!all.length) { flash(t("Nenhuma alteração de arquivo nesta conversa", "No file changes in this conversation")); return; }
   const pane = el("div", { class: "pane" });
-  const list = makeList({ items: all.map((c) => ({ id: c.id, title: new Date(c.at * 1000).toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), desc: c.files.map((f) => f.split("/").pop()).join(", "), right: c.undone ? t("desfeita", "undone") : t("aplicada", "applied"), faint: c.undone, change: c })), grouped: false, cursor: "◆", onPick: (item) => apply(item.change), onMove: () => drawPane() });
+  const list = makeList({ items: all.map((c) => ({ id: c.id, title: new Date(c.at * 1000).toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), desc: c.files.map((f) => f.split("/").pop()).join(", "), right: c.undone ? t("desfeita", "undone") : t("aplicada", "applied"), faint: c.undone, change: c })), grouped: false, cursor: "◆", selected: Math.max(0, file ? all.findIndex((c) => c.files.some((f) => f === file || f.endsWith("/" + file))) : 0), onPick: (item) => apply(item.change), onMove: () => drawPane() });
   openDialog({
     title: t("Alterações", "Changes"), meta: String(all.length), size: "wide", list,
     body: el("div", { class: "split sessions" }, el("div", { class: "col" }, list.node), pane),

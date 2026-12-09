@@ -687,6 +687,18 @@ func Get() *Config {
 	return cfg
 }
 
+// CheckNames maps each configured check's command to its name, so a running
+// check can be told from other processes.
+func CheckNames() map[string]string {
+	names := map[string]string{}
+	if cfg != nil {
+		for name, check := range cfg.Checks {
+			names[strings.TrimSpace(check.Command)] = name
+		}
+	}
+	return names
+}
+
 // WorkingDirectory returns the current working directory from the configuration.
 func WorkingDirectory() string {
 	if cfg == nil {

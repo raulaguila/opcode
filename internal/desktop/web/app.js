@@ -204,6 +204,127 @@ function renderTranscript() {
   if (follow) box.scrollTop = box.scrollHeight;
 }
 
+// changedFiles sums the conversation's successful edits per file, newest last.
+function changedFiles() {
+  const files = new Map();
+  for (const m of view.conversation?.messages || []) {
+    for (const step of m.steps || []) {
+      if (step.state !== "ok" || !/^(edit|write|patch|multiedit)/.test(step.name) || !step.target) continue;
+      const file = files.get(step.target) || { name: step.target, added: 0, removed: 0 };
+      file.added += step.added || 0;
+      file.removed += step.removed || 0;
+      files.delete(step.target);
+      files.set(step.target, file);
+    }
+  }
+  return [...files.values()];
+}
+
+// shortDuration reads like the proposal: "0,8s" under ten seconds, "12s", "1m5s".
+function shortDuration(ms) {
+  if (ms < 10000) return `${(ms / 1000).toFixed(1).replace(".", t(",", "."))}s`;
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${s % 60}s`;
+}
+
+const panelItems = 6;
+
+function sideShown() {
+  const c = view.conversation;
+  return window.innerWidth >= 1000 && !!c && ((c.task?.steps || []).length > 0 || (c.task?.validation || []).length > 0 ||
+    (c.queued || []).length > 0 || (c.processes || []).length > 0 || changedFiles().length > 0);
+}
+
+// renderSide draws the work panel as the terminal does: plan, changes,
+// checks, queue and processes; a click on a file opens its diff, one on a
+// queued message takes it back to edit.
+function renderSide() {
+  const side = $("side");
+  side.hidden = !sideShown();
+  if (side.hidden) { side.replaceChildren(); return; }
+  const c = view.conversation;
+  const sections = [];
+  const section = (title, meta, ...rows) => sections.push(el("section", {}, el("div", { class: "sh" }, el("b", {}, title), el("span", {}, meta)), ...rows));
+  const more = (total) => total > panelItems ? [el("div", { class: "key" }, `+${total - panelItems}`)] : [];
+  const mark = (text, color) => el("span", { class: "mark", style: `color:var(--${color})` }, text);
+
+  const steps = c.task?.steps || [];
+  if (steps.length) {
+    const done = steps.filter((s) => s.status === "completed").length;
+    let current = steps.findIndex((s) => s.status !== "completed" && s.status !== "blocked");
+    const rows = steps.map((s, i) => {
+      const [m, color] = s.status === "completed" ? ["✓", "ok"] : s.status === "blocked" ? ["■", "danger"] : i === current ? ["●", "plan"] : ["○", "faint"];
+      return el("div", { class: "row" + (i === current ? " now" : ""), style: m === "○" ? "color:var(--muted)" : "" }, el("span", {}, mark(m, color), s.title));
+    });
+    const bar = el("div", { class: "pbar" + (done === steps.length ? " done" : "") }, el("i", { style: `width:${Math.round(done / steps.length * 100)}%` }));
+    const criteria = (c.task.criteria || []).length ? [el("div", { class: "key" }, t("Resultado esperado: ", "Expected outcome: ") + c.task.criteria.join(", "))] : [];
+    section(t("PLANO", "PLAN"), `${done} ${t("de", "of")} ${steps.length}`, bar, ...rows, ...criteria);
+  }
+
+  const files = changedFiles();
+  if (files.length) {
+    const rows = files.slice(-panelItems).map((f) => el("div", { class: "row click", title: t("ver diff", "see diff"), onclick: () => openChanges(f.name) },
+      el("span", {}, f.name), el("span", {}, el("span", { class: "plus" }, "+" + f.added), " ", el("span", { class: "minus" }, "−" + f.removed))));
+    section(t("ALTERAÇÕES", "CHANGES"), `${files.length} ${files.length === 1 ? t("arquivo", "file") : t("arquivos", "files")}`, ...rows, ...more(files.length),
+      el("div", { class: "key" }, t("Enter ver diff · /undo desfaz a última", "Enter see diff · /undo undoes the last")));
+  }
+
+  const receipts = c.task?.validation || [];
+  const checks = (c.processes || []).filter((p) => p.check);
+  if (receipts.length + checks.length) {
+    const rows = receipts.slice(-Math.max(0, panelItems - checks.length)).map((r) => el("div", { class: "row" },
+      el("span", {}, r.passed ? mark("✓", "ok") : mark("✗", "danger"), r.name),
+      el("span", {}, r.duration_ms ? shortDuration(r.duration_ms) : new Date(r.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))));
+    for (const p of checks.slice(0, panelItems)) rows.push(el("div", { class: "row" }, el("span", {}, mark("●", "execute"), p.check), el("span", {}, shortDuration(p.seconds * 1000))));
+    section(t("VERIFICAÇÕES", "CHECKS"), String(receipts.length + checks.length), ...rows, ...more(receipts.length + checks.length));
+  }
+
+  const queued = c.queued || [];
+  if (queued.length) {
+    const rows = queued.slice(0, panelItems).map((q, i) => el("div", { class: "row click", title: t("editar", "edit"), onclick: () => takeQueued(q, true) },
+      el("span", {}, el("span", { class: "mark", style: "color:var(--muted)" }, String(i + 1)), q.content.split(/\s+/).join(" "))));
+    section(t("FILA", "QUEUE"), String(queued.length), ...rows, ...more(queued.length), el("div", { class: "key" }, t("↑ editar · Del remover", "↑ edit · Del remove")));
+  }
+
+  const background = (c.processes || []).filter((p) => !p.check);
+  if (background.length) {
+    const rows = background.slice(0, panelItems).map((p) => el("div", { class: "row" }, el("span", {}, mark("●", "ok"), p.command),
+      el("span", {}, [p.port && ":" + p.port, p.host ? "host" : "sandbox"].filter(Boolean).join(" · "))));
+    section(t("PROCESSOS", "PROCESSES"), String(background.length), ...rows, ...more(background.length));
+  }
+  side.replaceChildren(...sections);
+}
+
+// takeQueued takes a waiting message out of the queue: into the empty
+// composer to edit it, or away.
+async function takeQueued(item, edit) {
+  if (edit && $("input").value.trim()) { flash(t("Envie ou apague o rascunho para editar a fila", "Send or clear the draft to edit the queue")); return; }
+  try {
+    const taken = await api(`/api/sessions/${view.session}/queue/${encodeURIComponent(item.id)}`, {});
+    if (edit) { $("input").value = taken.content; grow(); $("input").focus(); }
+    else flash(t("Mensagem removida da fila", "Message removed from the queue"));
+  } catch (error) { view.error = error.message; }
+  await loadConversation();
+}
+
+// panelKey: from an empty composer, ↑ takes the newest queued message back to
+// edit and Delete drops it; Enter opens the diff the panel lists.
+function panelKey(event) {
+  if ($("input").value !== "" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+  const queued = view.conversation?.queued || [];
+  if ((event.key === "ArrowUp" || event.key === "Delete") && queued.length && recall.at === 0) {
+    event.preventDefault();
+    takeQueued(queued[queued.length - 1], event.key === "ArrowUp");
+    return true;
+  }
+  if (event.key === "Enter" && !view.conversation?.permissions?.length && !view.conversation?.question && sideShown() && changedFiles().length) {
+    event.preventDefault();
+    openChanges();
+    return true;
+  }
+  return false;
+}
+
 function renderWork() {
   const work = $("work");
   work.replaceChildren();
@@ -214,7 +335,7 @@ function renderWork() {
   if (conversation?.question && view.laterQuestion !== conversation.question.id) { work.append(questionCard(conversation.question)); return; }
   const steps = conversation?.task?.steps || [];
   if (steps.length && view.showPlan) { work.append(planCard(conversation.task)); return; }
-  if (steps.length) {
+  if (steps.length && !sideShown()) { // with the panel, the plan lives there
     const done = steps.filter((s) => s.status === "completed").length;
     const index = steps.findIndex((s) => s.status !== "completed");
     const current = index >= 0 ? `→ ${index + 1}. ${steps[index].title}` : t("concluído", "done");
@@ -312,6 +433,7 @@ function renderFrame() {
   const busy = view.conversation?.busy;
   $("hint").innerHTML = "";
   if (busy) $("hint").append(t("Mensagens entram na fila · ", "Messages queue up · "), el("b", {}, "Esc"), t(" cancela", " cancels"));
+  if (view.conversation?.queued?.length) $("hint").append(" · ", el("b", {}, "↑"), t(" editar fila", " edit queue"));
   else $("hint").append(el("b", {}, "Shift+Tab"), t(" modo · ", " mode · "), el("b", {}, "/"), t(" comandos · ", " commands · "), el("b", {}, "@"), t(" arquivos · ", " files · "), el("b", {}, "Shift+Enter"), t(" nova linha", " new line"));
   $("input").placeholder = deciding ? t("Rascunho preservado enquanto você decide", "Draft kept while you decide") : busy ? t("Mensagem entra na fila", "Message joins the queue") : "";
   const narrow = window.innerWidth < 760; // the proposal's compact screen abbreviates
@@ -355,6 +477,7 @@ function render() {
   renderFrame();
   renderTranscript();
   renderWork();
+  renderSide();
 }
 
 async function loadState() {
@@ -513,6 +636,7 @@ $("input").addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "/" && $("input").value === "") { event.preventDefault(); openPalette(); return; }
+  if (panelKey(event)) return;
   if (recallKey(event)) return;
   if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.isComposing) { event.preventDefault(); send(); }
 });
@@ -521,7 +645,7 @@ $("input").addEventListener("input", grow);
 $("input").addEventListener("input", mentionUpdate);
 $("input").addEventListener("blur", () => setTimeout(mentionClose, 150));
 $("activity").addEventListener("click", () => { if (view.conversation?.question && view.laterQuestion) { view.laterQuestion = ""; render(); } });
-window.addEventListener("resize", renderFrame);
+window.addEventListener("resize", () => { renderFrame(); renderSide(); renderWork(); });
 $("mode").addEventListener("click", cycleMode);
 $("policy").addEventListener("click", () => openSettings(3));
 $("model").addEventListener("click", () => openModels());

@@ -60,7 +60,7 @@ func (m *Model) pollProcesses() {
 		m.processPorts = map[string]string{}
 		for _, snapshot := range snapshots {
 			if snapshot.Running {
-				m.processPorts[snapshot.ID] = processPort(snapshot)
+				m.processPorts[snapshot.ID] = snapshot.Port()
 			}
 		}
 	}

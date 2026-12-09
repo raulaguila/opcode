@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -9,6 +10,20 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/hinshun/vt10x"
 )
+
+// listening finds the port a server says it listens on.
+var listening = regexp.MustCompile(`(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})\b`)
+
+// Port is the port a running process announced in its output, the last one
+// named; "" if none.
+func (s ProcessSnapshot) Port() string {
+	for _, output := range []string{s.Stdout, s.Stderr, s.Screen} {
+		if found := listening.FindAllStringSubmatch(ansi.Strip(output), -1); len(found) > 0 {
+			return found[len(found)-1][1]
+		}
+	}
+	return ""
+}
 
 // ProcessInfo contains only bounded, sanitized data safe to send to the UI.
 type ProcessInfo struct {

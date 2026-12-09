@@ -15,7 +15,8 @@ por resultado (`✓ editou store.go +14 −1`, `● go test ./... executando · 
 campo de mensagem com a cor do modo (Perguntar azul, Planejar âmbar, Executar
 laranja), um cabeçalho com pasta, branch, conversa, modelo, raciocínio,
 contexto e custo, e um rodapé com a política de aprovação, a atividade e a
-fila. No terminal com 120 colunas ou mais, um painel à direita reúne plano,
+fila. No terminal com 120 colunas ou mais (no app, com 1000 px ou mais), um
+painel à direita reúne plano,
 alterações, verificações (com a duração de cada uma), fila e processos;
 `Enter` com o campo vazio abre o diff das alterações listadas. Perguntas e
 aprovações ficam acima do campo de mensagem.

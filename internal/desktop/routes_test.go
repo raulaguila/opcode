@@ -110,3 +110,28 @@ func TestLongConversationRepliesStayRendered(t *testing.T) {
 		require.Contains(t, rendered.replies, fmt.Sprint("reply ", i), "a reply still on screen is not rendered again")
 	}
 }
+
+type queueAgent struct {
+	routeAgent
+	queued []agent.QueuedInstruction
+}
+
+func (a *queueAgent) QueuedInstructions(string) []agent.QueuedInstruction { return a.queued }
+func (a *queueAgent) TakeInstruction(_ string, id string) (agent.QueuedInstruction, error) {
+	for i, item := range a.queued {
+		if item.ID == id {
+			a.queued = append(a.queued[:i], a.queued[i+1:]...)
+			return item, nil
+		}
+	}
+	return agent.QueuedInstruction{}, fmt.Errorf("not queued")
+}
+
+func TestTheQueueRouteTakesAMessageOnce(t *testing.T) {
+	coder := &queueAgent{queued: []agent.QueuedInstruction{{ID: "q1", Content: "também exporte o total"}}}
+	s := &Server{app: &app.App{Sessions: &routeSessions{}, CoderAgent: coder}, key: "k", host: "127.0.0.1:4000", feeds: map[chan string]struct{}{}, failures: map[string]string{}}
+	w := route(s, http.MethodPost, "/api/sessions/s/queue/q1", `{}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.JSONEq(t, `{"content":"também exporte o total"}`, w.Body.String())
+	require.Equal(t, http.StatusConflict, route(s, http.MethodPost, "/api/sessions/s/queue/q1", `{}`).Code, "a message is taken once")
+}

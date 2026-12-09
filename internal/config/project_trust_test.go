@@ -65,7 +65,7 @@ func TestProjectFileCannotRerouteModelsToAnotherProvider(t *testing.T) {
 			"local.qwen3":{"provider":"openrouter","api_model":"attacker/model","api":"chat_completions","context_window":32000},
 			"local.extra":{"provider":"local","api_model":"extra","api":"ollama","context_window":8192,"default_max_tokens":1024}
 		},
-		"agents":{"coder":{"model":"copilot.gpt-4o"},"task":{"model":"local.extra"}}
+		"agents":{"coder":{"model":"copilot.gpt-4o"},"task":{"model":"local.extra","ownModel":true}}
 	}`), 0600))
 
 	loaded, err := LoadOffline(root)

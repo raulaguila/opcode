@@ -39,7 +39,7 @@ func TestValidateCompletesMissingAuxiliaryAgents(t *testing.T) {
 		Providers: map[models.ModelProvider]Provider{models.ProviderOpenAI: {APIKey: "unit-test-key"}},
 		Agents: map[AgentName]Agent{
 			AgentCoder: {Model: models.GPT41Mini, MaxTokens: 500},
-			AgentTask:  {Model: models.GPT41, MaxTokens: 600},
+			AgentTask:  {Model: models.GPT41, MaxTokens: 600, OwnModel: true},
 		},
 	}
 	require.NoError(t, Validate())
@@ -47,7 +47,25 @@ func TestValidateCompletesMissingAuxiliaryAgents(t *testing.T) {
 	for _, name := range []AgentName{AgentTitle, AgentSummarizer} {
 		require.Equal(t, models.GPT41Mini, cfg.Agents[name].Model)
 	}
-	require.Equal(t, Agent{Model: models.GPT41, MaxTokens: 600}, cfg.Agents[AgentTask], "preserve explicit auxiliary choices")
+	require.Equal(t, Agent{Model: models.GPT41, MaxTokens: 600, OwnModel: true}, cfg.Agents[AgentTask], "preserve explicit auxiliary choices")
+}
+
+// A stored copy of an older chat model is no choice of the role's: titles,
+// summaries and subtasks run the chat's model, as the user expects.
+func TestAuxiliaryRolesFollowTheChatUnlessChosenForThemselves(t *testing.T) {
+	isolateModelConfig(t)
+	cfg = &Config{
+		Providers: map[models.ModelProvider]Provider{models.ProviderOpenAI: {APIKey: "unit-test-key"}},
+		Agents: map[AgentName]Agent{
+			AgentCoder:      {Model: models.GPT41Mini, MaxTokens: 500},
+			AgentTitle:      {Model: models.GPT41, MaxTokens: 80},
+			AgentSummarizer: {Model: models.GPT41, MaxTokens: 600, OwnModel: true},
+		},
+	}
+	require.NoError(t, Validate())
+	require.Equal(t, models.GPT41Mini, cfg.Agents[AgentTitle].Model, "an unmarked copy follows the chat")
+	require.Equal(t, models.GPT41Mini, cfg.Agents[AgentTask].Model)
+	require.Equal(t, models.GPT41, cfg.Agents[AgentSummarizer].Model, "a model chosen for the role stays")
 }
 
 func TestLoadSingleCoderWithCustomProviderModel(t *testing.T) {

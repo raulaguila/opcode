@@ -148,4 +148,8 @@ func TestSwitchingTheMainModelMovesTheAuxiliariesThatCopiedIt(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(data, &saved))
 	require.Equal(t, models.ModelID("openai.remote"), saved.Agents[AgentTitle].Model, "a restart keeps it")
+
+	require.NoError(t, UpdateAgentModelDefinition(AgentSummarizer, remote), "the chat's own model, chosen for the role")
+	require.False(t, cfg.Agents[AgentSummarizer].OwnModel, "the role follows the chat again")
+	require.Empty(t, AuxiliaryElsewhere())
 }

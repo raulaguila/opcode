@@ -25,6 +25,10 @@ func ModelSelection(name AgentName, model models.Model) (models.Model, Agent, er
 	}
 	agent := cfg.Agents[name]
 	agent.Model = normalized.ID
+	if name != AgentCoder {
+		// The chat's own model is no choice of the role's: it follows the chat again.
+		agent.OwnModel = normalized.ID != cfg.Agents[AgentCoder].Model
+	}
 	agent.MaxTokens = min(normalized.DefaultMaxTokens, normalized.ContextWindow/2)
 	if !normalized.CanReason {
 		agent.ReasoningEffort = ""
@@ -46,13 +50,12 @@ func UpdateAgentModelDefinition(name AgentName, model models.Model) error {
 		configured.ContextEstimated = false
 		configured.ContextAuto = false
 	}
-	previous := cfg.Agents[AgentCoder].Model
 	update := func(file *Config) {
 		ensureModelSelectionMaps(file)
 		file.Agents[name] = agent
 		file.Models[model.ID] = configured
 		file.Preferences.RecentModels = uniqueModels(append([]models.ModelID{model.ID}, cfg.Preferences.RecentModels...), 20)
-		inheritModelSelection(file, name, agent, previous)
+		inheritModelSelection(file, name, agent)
 	}
 	err = updateModelSelectionFile(name, update)
 	if err != nil {
@@ -61,7 +64,7 @@ func UpdateAgentModelDefinition(name AgentName, model models.Model) error {
 	ensureModelSelectionMaps(cfg)
 	cfg.Agents[name] = agent
 	cfg.Preferences.RecentModels = uniqueModels(append([]models.ModelID{model.ID}, cfg.Preferences.RecentModels...), 20)
-	inheritModelSelection(cfg, name, agent, previous)
+	inheritModelSelection(cfg, name, agent)
 	cfg.Models[model.ID] = configured
 	models.SupportedModels[model.ID] = model
 	return nil
@@ -159,14 +162,12 @@ func mergeChangedJSON(original, before, after json.RawMessage) json.RawMessage {
 	return result
 }
 
-// inheritModelSelection lets the auxiliary agents follow a new main model:
-// those with none, and those that ran on the previous main model (a copy of
-// it, not a choice of their own). One chosen for its role, with Ctrl+A,
-// stays; before, a switch of provider left them all on the old connection.
-func inheritModelSelection(target *Config, name AgentName, agent Agent, previous models.ModelID) {
+// inheritModelSelection gives a new chat model to every auxiliary role that
+// follows the chat; one chosen for its role (OwnModel, with Ctrl+A) stays.
+func inheritModelSelection(target *Config, name AgentName, agent Agent) {
 	if name == AgentCoder {
 		for _, auxiliary := range []AgentName{AgentTitle, AgentSummarizer, AgentTask} {
-			if current := cfg.Agents[auxiliary].Model; current == "" || current == previous {
+			if !cfg.Agents[auxiliary].OwnModel {
 				inherited := agent
 				if auxiliary == AgentTitle {
 					inherited.MaxTokens = min(80, agent.MaxTokens)

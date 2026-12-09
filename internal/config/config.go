@@ -56,6 +56,9 @@ type Agent struct {
 	Model           models.ModelID `json:"model"`
 	MaxTokens       int64          `json:"maxTokens"`
 	ReasoningEffort string         `json:"reasoningEffort"` // For openai models low,medium,heigh
+	// OwnModel marks an auxiliary role (title, summarizer, task) that runs a
+	// model chosen for it; without it the role always runs the chat's model.
+	OwnModel bool `json:"ownModel,omitempty"`
 }
 
 // Provider defines configuration for an LLM provider.
@@ -527,7 +530,7 @@ func Validate() error {
 		return fmt.Errorf("config not loaded")
 	}
 
-	inheritUnspecifiedAgents()
+	followCoder()
 	// Validate agent models
 	for name, agent := range cfg.Agents {
 		if err := validateAgent(cfg, name, agent); err != nil {
@@ -777,17 +780,20 @@ func copilotConfigDirectory() string {
 	return configDir
 }
 
-func inheritUnspecifiedAgents() {
-	// A single coder configuration is sufficient. Keep explicit auxiliary
-	// agents and inherit the coder's model for any roles left unspecified.
-	if coder, ok := cfg.Agents[AgentCoder]; ok && coder.Model != "" {
-		for _, name := range []AgentName{AgentTitle, AgentSummarizer, AgentTask} {
-			if _, exists := cfg.Agents[name]; !exists {
-				cfg.Agents[name] = coder
-			}
+// followCoder gives the auxiliary roles the chat's model, unless one was
+// chosen for the role (OwnModel). A stored copy of an older chat model is
+// not a choice: it follows too, so switching provider never leaves titles,
+// summaries or subtasks on the old connection.
+func followCoder() {
+	coder, ok := cfg.Agents[AgentCoder]
+	if !ok || coder.Model == "" {
+		return
+	}
+	for _, name := range []AgentName{AgentTitle, AgentSummarizer, AgentTask} {
+		if !cfg.Agents[name].OwnModel {
+			cfg.Agents[name] = coder
 		}
 	}
-
 }
 
 func seedProviderDefaultCredentials() {

@@ -431,6 +431,9 @@ func (p *modelPicker) choose(m *Model, item Item) tea.Cmd {
 	m.info = fmt.Sprintf(textFor("Modelo: %s", "Model: %s"), modelLabel(selected))
 	if p.role != config.AgentCoder {
 		m.info = fmt.Sprintf(textFor("Modelo de %s: %s", "Model for %s: %s"), roleName(p.role), modelLabel(selected))
+		if !config.Get().Agents[p.role].OwnModel {
+			m.info = fmt.Sprintf(textFor("%s seguem o modelo do chat", "%s follow the chat's model"), roleName(p.role))
+		}
 	}
 	if elsewhere := config.AuxiliaryElsewhere(); len(elsewhere) > 0 {
 		names := make([]string, len(elsewhere))

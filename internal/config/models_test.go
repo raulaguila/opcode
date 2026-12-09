@@ -33,7 +33,7 @@ func TestLoadCustomModelsWithoutChangingLegacyIDs(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(`{
   "providers":{"openai":{"apiKey":"unit-test-key"}},
   "models":{"custom-model":{"provider":"openai","api_model":"provider-model-id","api":"responses","context_window":128000,"default_max_tokens":4096,"can_reason":true,"supports_attachments":true,"cost_per_1m_in":1.25}},
-  "agents":{"coder":{"model":"custom-model","reasoningEffort":"xhigh"},"title":{"model":"gpt-4.1-mini"}}
+  "agents":{"coder":{"model":"custom-model","reasoningEffort":"xhigh"},"title":{"model":"gpt-4.1-mini","ownModel":true}}
 }`), 0o600))
 	viper.SetConfigFile(path)
 	loaded, err := Load(dir, false)

@@ -115,8 +115,9 @@ Provedores sem API de catálogo exibem o catálogo configurado, identificado com
 A mudança do modelo ativo é recusada enquanto o agente trabalha; aguarde terminar
 ou cancele a execução antes de tentar novamente.
 
-A escolha altera o agente `coder`. As configurações dos agentes auxiliares
-permanecem independentes. O ID e a referência do modelo são salvos para reconhecê-lo na próxima
+A escolha altera o agente `coder`. Os agentes auxiliares (títulos, resumos e
+tarefas) usam sempre o modelo do chat, a menos que um modelo tenha sido
+escolhido para a função (`"ownModel": true` no agente). O ID e a referência do modelo são salvos para reconhecê-lo na próxima
 inicialização. O contexto automático é consultado no provedor e fica em memória.
 Se o projeto já define `agents.coder.model`, a escolha vai para esse
 `.opcode/config.json` (ou o formato anterior em uso); caso contrário, vai para
@@ -256,14 +257,14 @@ sobrescreve apenas a conexão legada `local`, sem alterar perfis nomeados.
 No seletor, `Ctrl+F` marca/desmarca um favorito e os modelos usados recentemente
 aparecem antes dos demais. `Ctrl+A` alterna a função configurada: principal
 (`coder`), tarefas (`task`), títulos (`title`) e resumos (`summarizer`). Escolher
-um auxiliar não altera o modelo principal. Os limites de contexto, saída,
+um auxiliar não altera o modelo principal e marca a função com `ownModel`;
+escolher para ela o próprio modelo do chat faz a função voltar a segui-lo. Os limites de contexto, saída,
 protocolo e capacidades declaradas aparecem abaixo da lista. Quando o servidor
 não fornece contexto, o seletor identifica o limite como **fallback estimate**;
 configure um limite adequado em vez de presumir a capacidade máxima do modelo.
 
 A primeira abertura sem modelo inicia a configuração. Após salvar uma conexão,
-escolha um modelo para começar; os agentes auxiliares ainda não configurados
-herdam essa escolha. Preferências permitem definir modo inicial, retomada da
+escolha um modelo para começar; os agentes auxiliares seguem essa escolha. Preferências permitem definir modo inicial, retomada da
 última conversa, visibilidade do processo e os limites existentes do runtime.
 
 IDs de perfis usam letras minúsculas, números, `_` ou `-` (até 64 caracteres).

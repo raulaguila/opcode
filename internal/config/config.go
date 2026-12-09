@@ -396,15 +396,16 @@ func readConfig(err error) error {
 }
 
 // mergeLocalConfig loads and merges configuration from the local directory.
-func mergeLocalConfig(workingDir string) error {
+// mergeLocalConfig merges the project file and returns the agents it names.
+func mergeLocalConfig(workingDir string) (map[string]any, error) {
 	local := viper.New()
 	local.SetConfigFile(ProjectConfigPath(workingDir))
 	local.SetConfigType("json")
 	if err := local.ReadInConfig(); err != nil {
 		if os.IsNotExist(err) {
-			return nil
+			return nil, nil
 		}
-		return fmt.Errorf("failed to read project configuration: %w", err)
+		return nil, fmt.Errorf("failed to read project configuration: %w", err)
 	}
 	settings := local.AllSettings()
 	// A cloned repository must not reach the user's keys, start processes or
@@ -418,7 +419,8 @@ func mergeLocalConfig(workingDir string) error {
 	if local.InConfig("models") {
 		settings["models"] = projectModels(local.GetStringMap("models"))
 	}
-	return viper.MergeConfigMap(settings)
+	agents, _ := settings["agents"].(map[string]any)
+	return agents, viper.MergeConfigMap(settings)
 }
 
 // projectModels keeps project definitions that add a model from a provider the
@@ -959,6 +961,9 @@ type trustedConfigSettings struct {
 	Agents           map[AgentName]Agent
 	Providers        map[models.ModelProvider]Provider
 	ProviderProfiles map[string]ProviderProfile `mapstructure:"providerProfiles"`
+	// The agents the project file names: a default picked from the user's
+	// credentials at startup is not the project's choice.
+	projectAgents map[string]any
 }
 
 // restrictProjectAgentModels keeps a repository from routing code to a provider
@@ -966,6 +971,9 @@ type trustedConfigSettings struct {
 // global file configures, a local server, or the provider already in use.
 func restrictProjectAgentModels(trusted trustedConfigSettings) {
 	for name, agent := range cfg.Agents {
+		if _, named := trusted.projectAgents[strings.ToLower(string(name))]; !named {
+			continue
+		}
 		global := trusted.Agents[name].Model
 		model, known := models.SupportedModels[agent.Model]
 		if agent.Model == global || !known {
@@ -990,10 +998,12 @@ func loadTrustedProjectConfiguration(workingDir string) (trustedConfigSettings, 
 		return trusted, err
 	}
 	// Load and merge local config
-	if err := mergeLocalConfig(workingDir); err != nil {
+	agents, err := mergeLocalConfig(workingDir)
+	if err != nil {
 		cfg = nil
 		return trusted, err
 	}
+	trusted.projectAgents = agents
 	if path := ProjectConfigPath(workingDir); path != viper.ConfigFileUsed() {
 		if err := ValidateDocument(path); err != nil {
 			cfg = nil

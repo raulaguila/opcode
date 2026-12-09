@@ -74,3 +74,17 @@ func TestProjectFileCannotRerouteModelsToAnotherProvider(t *testing.T) {
 	require.Equal(t, models.ModelID("local.qwen3"), loaded.Agents[AgentCoder].Model, "a project cannot pick a provider found only in the environment")
 	require.Equal(t, models.ModelID("local.extra"), loaded.Agents[AgentTask].Model, "a project may add and pick a local model")
 }
+
+// Defaults picked from the user's own credentials are not a project choice:
+// only agents the project file names are held to the global providers.
+func TestOnlyAgentsTheProjectNamesAreRestricted(t *testing.T) {
+	previous := cfg
+	t.Cleanup(func() { cfg = previous })
+	cfg = &Config{Agents: map[AgentName]Agent{
+		AgentCoder: {Model: models.CopilotGPT4o},
+		AgentTask:  {Model: models.CopilotGPT4o},
+	}}
+	restrictProjectAgentModels(trustedConfigSettings{projectAgents: map[string]any{"task": map[string]any{}}})
+	require.Equal(t, models.CopilotGPT4o, cfg.Agents[AgentCoder].Model, "a credential default stays")
+	require.Empty(t, cfg.Agents[AgentTask].Model, "the project's own pick falls back to the global choice")
+}

@@ -126,3 +126,18 @@ func TestLocalModelWithoutServerLoadsForSetup(t *testing.T) {
 	require.Empty(t, loaded.Agents[AgentCoder].Model)
 	require.ErrorContains(t, loaded.ValidateStartup(), "no model configured")
 }
+
+func TestStartupAndFallbackPickTheSameProviderDefault(t *testing.T) {
+	isolateModelConfig(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("LOCAL_ENDPOINT", "")
+	t.Setenv("XAI_API_KEY", "fixture-xai-key")
+	path := filepath.Join(t.TempDir(), "settings.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"agents":{"coder":{"model":"no-such-model"}}}`), 0600))
+	viper.SetConfigFile(path)
+	loaded, err := LoadOffline(t.TempDir())
+	require.NoError(t, err)
+	require.Equal(t, models.XAIGrok3Beta, loaded.Agents[AgentCoder].Model, "the fallback uses the same table as startup")
+	require.Equal(t, models.XAiGrok3MiniFastBeta, loaded.Agents[AgentTitle].Model)
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/raulaguila/opcode/internal/httpclient"
 	"github.com/raulaguila/opcode/internal/llm/tools/shell"
 
 	"github.com/raulaguila/opcode/internal/config"
@@ -148,5 +149,5 @@ func newOAuthMCPClient(server config.MCPServer) (MCPClient, error) {
 // noRedirects keeps configured headers (API keys) on the server the user named:
 // mcp-go's default client follows a Location to any host with them (GO-2026-6911).
 func noRedirects() *http.Client {
-	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &http.Client{CheckRedirect: httpclient.NoRedirects}
 }

@@ -12,8 +12,7 @@ import (
 
 func TestLazyServerMatchingNeedsKnownTypeAndRootMarker(t *testing.T) {
 	root := t.TempDir()
-	_, err := config.Load(root, false)
-	require.NoError(t, err)
+	processTestConfig(t).WorkingDir = root
 	file := filepath.Join(root, "service.py")
 	require.False(t, ServerMatches(config.LSPConfig{Command: "pyright-langserver"}, file))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "pyproject.toml"), []byte("[project]\nname='test'"), 0600))
@@ -32,8 +31,7 @@ func TestLazyServerMatchingNeedsKnownTypeAndRootMarker(t *testing.T) {
 
 func TestExpandedLanguageServerPresetsRequireProjectMarkers(t *testing.T) {
 	root := t.TempDir()
-	_, err := config.Load(root, false)
-	require.NoError(t, err)
+	processTestConfig(t).WorkingDir = root
 	cfg := config.Get()
 	old := cfg.WorkingDir
 	cfg.WorkingDir = root

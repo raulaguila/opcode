@@ -22,6 +22,7 @@ import (
 
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/raulaguila/opcode/internal/config"
+	"github.com/raulaguila/opcode/internal/httpclient"
 	"github.com/raulaguila/opcode/internal/localstate"
 )
 
@@ -192,7 +193,7 @@ func (b *oauthLimitedBody) Read(p []byte) (int, error) {
 func oauthHTTPClient() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = nil
-	return &http.Client{Transport: oauthRoundTripper{t}, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &http.Client{Transport: oauthRoundTripper{t}, Timeout: 20 * time.Second, CheckRedirect: httpclient.NoRedirects}
 }
 func oauthClientConfig(server config.MCPServer, redirect string) (transport.OAuthConfig, *oauthTokenStore, error) {
 	store, err := newOAuthTokenStore(server)

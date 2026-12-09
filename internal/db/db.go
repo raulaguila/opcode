@@ -87,7 +87,6 @@ type Queries struct {
 	createSessionStmt         *sql.Stmt
 	deleteMessageStmt         *sql.Stmt
 	deleteSessionStmt         *sql.Stmt
-	deleteSessionMessagesStmt *sql.Stmt
 	getMessageStmt            *sql.Stmt
 	getSessionByIDStmt        *sql.Stmt
 	listMessagesBySessionStmt *sql.Stmt
@@ -106,7 +105,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		createSessionStmt:         q.createSessionStmt,
 		deleteMessageStmt:         q.deleteMessageStmt,
 		deleteSessionStmt:         q.deleteSessionStmt,
-		deleteSessionMessagesStmt: q.deleteSessionMessagesStmt,
 		getMessageStmt:            q.getMessageStmt,
 		getSessionByIDStmt:        q.getSessionByIDStmt,
 		listMessagesBySessionStmt: q.listMessagesBySessionStmt,
@@ -124,14 +122,13 @@ type preparedStatement struct {
 	query       string
 }
 
-func (q *Queries) preparedStatements() [13]preparedStatement {
-	return [13]preparedStatement{
+func (q *Queries) preparedStatements() [12]preparedStatement {
+	return [12]preparedStatement{
 		{"AddSessionUsage", "addSessionUsageStmt", &q.addSessionUsageStmt, addSessionUsage},
 		{"CreateMessage", "createMessageStmt", &q.createMessageStmt, createMessage},
 		{"CreateSession", "createSessionStmt", &q.createSessionStmt, createSession},
 		{"DeleteMessage", "deleteMessageStmt", &q.deleteMessageStmt, deleteMessage},
 		{"DeleteSession", "deleteSessionStmt", &q.deleteSessionStmt, deleteSession},
-		{"DeleteSessionMessages", "deleteSessionMessagesStmt", &q.deleteSessionMessagesStmt, deleteSessionMessages},
 		{"GetMessage", "getMessageStmt", &q.getMessageStmt, getMessage},
 		{"GetSessionByID", "getSessionByIDStmt", &q.getSessionByIDStmt, getSessionByID},
 		{"ListMessagesBySession", "listMessagesBySessionStmt", &q.listMessagesBySessionStmt, listMessagesBySession},

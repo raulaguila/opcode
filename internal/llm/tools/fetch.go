@@ -19,12 +19,6 @@ type FetchParams struct {
 	Timeout int    `json:"timeout,omitempty"`
 }
 
-type FetchPermissionsParams struct {
-	URL     string `json:"url"`
-	Format  string `json:"format"`
-	Timeout int    `json:"timeout,omitempty"`
-}
-
 type fetchTool struct {
 	permissions permission.Service
 }

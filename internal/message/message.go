@@ -29,7 +29,6 @@ type Service interface {
 	Get(ctx context.Context, id string) (Message, error)
 	List(ctx context.Context, sessionID string) ([]Message, error)
 	Delete(ctx context.Context, id string) error
-	DeleteSessionMessages(ctx context.Context, sessionID string) error
 }
 
 type service struct {
@@ -97,22 +96,6 @@ func (s *service) Create(ctx context.Context, sessionID string, params CreateMes
 	s.projectMessage(ctx, message)
 	s.Publish(pubsub.CreatedEvent, snapshotMessage(message))
 	return message, nil
-}
-
-func (s *service) DeleteSessionMessages(ctx context.Context, sessionID string) error {
-	messages, err := s.List(ctx, sessionID)
-	if err != nil {
-		return err
-	}
-	for _, message := range messages {
-		if message.SessionID == sessionID {
-			err = s.Delete(ctx, message.ID)
-			if err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 func (s *service) Update(ctx context.Context, message Message) error {

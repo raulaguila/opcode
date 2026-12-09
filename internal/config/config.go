@@ -327,15 +327,6 @@ func setDefaults(debug bool) {
 // setProviderDefaults configures LLM provider defaults based on provider provided by
 // environment variables and configuration file.
 func setProviderDefaults() {
-	// Resolve a named credential for default selection without installing a Viper
-	// nested override. An override of providers.<id>.apiKey hides sibling fields
-	// during Unmarshal. configureProviders resolves the actual secret after decode.
-	providerKey := func(id string) string {
-		if name := viper.GetString("providers." + id + ".apiKeyEnv"); name != "" {
-			return Environment(name)
-		}
-		return viper.GetString("providers." + id + ".apiKey")
-	}
 	seedProviderDefaultCredentials()
 	// An explicitly selected local endpoint must not pick a remote provider's
 	// defaults just because credentials for that provider happen to exist.
@@ -343,105 +334,11 @@ func setProviderDefaults() {
 		return
 	}
 
-	// Use this order to set the default models
-	// 1. Copilot
-	// 2. Anthropic
-	// 3. OpenAI
-	// 4. Google Gemini
-	// 5. Groq
-	// 6. OpenRouter
-	// 7. AWS Bedrock
-	// 8. Azure
-	// 9. Google Cloud VertexAI
-
-	// copilot configuration
-	if key := providerKey("copilot"); strings.TrimSpace(key) != "" {
-		viper.SetDefault("agents.coder.model", models.CopilotGPT4o)
-		viper.SetDefault("agents.summarizer.model", models.CopilotGPT4o)
-		viper.SetDefault("agents.task.model", models.CopilotGPT4o)
-		viper.SetDefault("agents.title.model", models.CopilotGPT4o)
-		return
-	}
-
-	// Anthropic configuration
-	if key := providerKey("anthropic"); strings.TrimSpace(key) != "" {
-		viper.SetDefault("agents.coder.model", models.Claude4Sonnet)
-		viper.SetDefault("agents.summarizer.model", models.Claude4Sonnet)
-		viper.SetDefault("agents.task.model", models.Claude4Sonnet)
-		viper.SetDefault("agents.title.model", models.Claude4Sonnet)
-		return
-	}
-
-	// OpenAI configuration
-	if key := providerKey("openai"); strings.TrimSpace(key) != "" {
-		viper.SetDefault("agents.coder.model", models.GPT41)
-		viper.SetDefault("agents.summarizer.model", models.GPT41)
-		viper.SetDefault("agents.task.model", models.GPT41Mini)
-		viper.SetDefault("agents.title.model", models.GPT41Mini)
-		return
-	}
-
-	// Google Gemini configuration
-	if key := providerKey("gemini"); strings.TrimSpace(key) != "" {
-		viper.SetDefault("agents.coder.model", models.Gemini25)
-		viper.SetDefault("agents.summarizer.model", models.Gemini25)
-		viper.SetDefault("agents.task.model", models.Gemini25Flash)
-		viper.SetDefault("agents.title.model", models.Gemini25Flash)
-		return
-	}
-
-	// Groq configuration
-	if key := providerKey("groq"); strings.TrimSpace(key) != "" {
-		viper.SetDefault("agents.coder.model", models.QWENQwq)
-		viper.SetDefault("agents.summarizer.model", models.QWENQwq)
-		viper.SetDefault("agents.task.model", models.QWENQwq)
-		viper.SetDefault("agents.title.model", models.QWENQwq)
-		return
-	}
-
-	// OpenRouter configuration
-	if key := providerKey("openrouter"); strings.TrimSpace(key) != "" {
-		viper.SetDefault("agents.coder.model", models.OpenRouterClaude37Sonnet)
-		viper.SetDefault("agents.summarizer.model", models.OpenRouterClaude37Sonnet)
-		viper.SetDefault("agents.task.model", models.OpenRouterClaude37Sonnet)
-		viper.SetDefault("agents.title.model", models.OpenRouterClaude35Haiku)
-		return
-	}
-
-	// XAI configuration
-	if key := providerKey("xai"); strings.TrimSpace(key) != "" {
-		viper.SetDefault("agents.coder.model", models.XAIGrok3Beta)
-		viper.SetDefault("agents.summarizer.model", models.XAIGrok3Beta)
-		viper.SetDefault("agents.task.model", models.XAIGrok3Beta)
-		viper.SetDefault("agents.title.model", models.XAiGrok3MiniFastBeta)
-		return
-	}
-
-	// AWS Bedrock configuration
-	if hasAWSCredentials() {
-		viper.SetDefault("agents.coder.model", models.BedrockClaude37Sonnet)
-		viper.SetDefault("agents.summarizer.model", models.BedrockClaude37Sonnet)
-		viper.SetDefault("agents.task.model", models.BedrockClaude37Sonnet)
-		viper.SetDefault("agents.title.model", models.BedrockClaude37Sonnet)
-		return
-	}
-
-	// Azure OpenAI configuration
-	if os.Getenv("AZURE_OPENAI_ENDPOINT") != "" {
-		viper.SetDefault("agents.coder.model", models.AzureGPT41)
-		viper.SetDefault("agents.summarizer.model", models.AzureGPT41)
-		viper.SetDefault("agents.task.model", models.AzureGPT41Mini)
-		viper.SetDefault("agents.title.model", models.AzureGPT41Mini)
-		return
-	}
-
-	// Google Cloud VertexAI configuration
-	if hasVertexAICredentials() {
-		viper.SetDefault("agents.coder.model", models.VertexAIGemini25)
-		viper.SetDefault("agents.summarizer.model", models.VertexAIGemini25)
-		viper.SetDefault("agents.task.model", models.VertexAIGemini25Flash)
-		viper.SetDefault("agents.title.model", models.VertexAIGemini25Flash)
-		return
+	if entry, ok := availableProviderDefault(providerKey); ok {
+		viper.SetDefault("agents.coder.model", entry.main)
+		viper.SetDefault("agents.summarizer.model", entry.main)
+		viper.SetDefault("agents.task.model", entry.task)
+		viper.SetDefault("agents.title.model", entry.title)
 	}
 }
 
@@ -479,14 +376,6 @@ func hasVertexAICredentials() bool {
 	}
 	// Check for Google Cloud project and location
 	if os.Getenv("GOOGLE_CLOUD_PROJECT") != "" && (os.Getenv("GOOGLE_CLOUD_REGION") != "" || os.Getenv("GOOGLE_CLOUD_LOCATION") != "") {
-		return true
-	}
-	return false
-}
-
-func hasCopilotCredentials() bool {
-	// Check for explicit Copilot parameters
-	if token, _ := LoadGitHubToken(); token != "" {
 		return true
 	}
 	return false
@@ -694,39 +583,64 @@ func getProviderAPIKey(provider models.ModelProvider) string {
 
 // setDefaultModelForAgent sets a default model for an agent based on available providers
 func setDefaultModelForAgent(agent AgentName) bool {
-	if hasCopilotCredentials() {
-		cfg.Agents[agent] = fallbackAgentDefinition(agent, models.CopilotGPT4o, models.CopilotGPT4o, "")
-		return true
+	entry, ok := availableProviderDefault(providerKey)
+	if !ok {
+		return false
 	}
-	if os.Getenv("ANTHROPIC_API_KEY") != "" {
-		cfg.Agents[agent] = fallbackAgentDefinition(agent, models.Claude37Sonnet, models.Claude37Sonnet, "")
-		return true
+	definition := Agent{Model: entry.main, MaxTokens: 5000}
+	switch agent {
+	case AgentTitle:
+		definition.Model, definition.MaxTokens = entry.title, 80
+	case AgentTask:
+		definition.Model = entry.task
 	}
-	if os.Getenv("OPENAI_API_KEY") != "" {
-		cfg.Agents[agent] = defaultOpenAIAgent(agent)
-		return true
+	if model, known := models.SupportedModels[definition.Model]; known && model.CanReason {
+		definition.ReasoningEffort = "medium"
 	}
-	if os.Getenv("OPENROUTER_API_KEY") != "" {
-		cfg.Agents[agent] = defaultOpenRouterAgent(agent)
-		return true
+	cfg.Agents[agent] = definition
+	return true
+}
+
+// providerDefault is the model each agent gets when only a provider's
+// credentials are known; the first available entry wins, at startup and when
+// a configured model's provider turns out unusable.
+type providerDefault struct {
+	provider          string      // configuration ID whose key makes it available
+	ready             func() bool // availability without a key, when provider is empty
+	main, task, title models.ModelID
+}
+
+var providerDefaults = []providerDefault{
+	{provider: "copilot", main: models.CopilotGPT4o, task: models.CopilotGPT4o, title: models.CopilotGPT4o},
+	{provider: "anthropic", main: models.Claude4Sonnet, task: models.Claude4Sonnet, title: models.Claude4Sonnet},
+	{provider: "openai", main: models.GPT41, task: models.GPT41Mini, title: models.GPT41Mini},
+	{provider: "gemini", main: models.Gemini25, task: models.Gemini25Flash, title: models.Gemini25Flash},
+	{provider: "groq", main: models.QWENQwq, task: models.QWENQwq, title: models.QWENQwq},
+	{provider: "openrouter", main: models.OpenRouterClaude37Sonnet, task: models.OpenRouterClaude37Sonnet, title: models.OpenRouterClaude35Haiku},
+	{provider: "xai", main: models.XAIGrok3Beta, task: models.XAIGrok3Beta, title: models.XAiGrok3MiniFastBeta},
+	{ready: hasAWSCredentials, main: models.BedrockClaude37Sonnet, task: models.BedrockClaude37Sonnet, title: models.BedrockClaude37Sonnet},
+	{ready: func() bool { return os.Getenv("AZURE_OPENAI_ENDPOINT") != "" }, main: models.AzureGPT41, task: models.AzureGPT41Mini, title: models.AzureGPT41Mini},
+	{ready: hasVertexAICredentials, main: models.VertexAIGemini25, task: models.VertexAIGemini25Flash, title: models.VertexAIGemini25Flash},
+}
+
+// providerKey resolves a named credential for default selection without
+// installing a Viper nested override: an override of providers.<id>.apiKey
+// hides sibling fields during Unmarshal. configureProviders resolves the
+// actual secret after decode.
+func providerKey(id string) string {
+	if name := viper.GetString("providers." + id + ".apiKeyEnv"); name != "" {
+		return Environment(name)
 	}
-	if os.Getenv("GEMINI_API_KEY") != "" {
-		cfg.Agents[agent] = fallbackAgentDefinition(agent, models.Gemini25, models.Gemini25Flash, "")
-		return true
+	return viper.GetString("providers." + id + ".apiKey")
+}
+
+func availableProviderDefault(key func(string) string) (providerDefault, bool) {
+	for _, entry := range providerDefaults {
+		if entry.provider != "" && strings.TrimSpace(key(entry.provider)) != "" || entry.ready != nil && entry.ready() {
+			return entry, true
+		}
 	}
-	if os.Getenv("GROQ_API_KEY") != "" {
-		cfg.Agents[agent] = fallbackAgentDefinition(agent, models.QWENQwq, models.QWENQwq, "")
-		return true
-	}
-	if hasAWSCredentials() {
-		cfg.Agents[agent] = fallbackAgentDefinition(agent, models.BedrockClaude37Sonnet, models.BedrockClaude37Sonnet, "medium")
-		return true
-	}
-	if hasVertexAICredentials() {
-		cfg.Agents[agent] = fallbackAgentDefinition(agent, models.VertexAIGemini25, models.VertexAIGemini25Flash, "")
-		return true
-	}
-	return false
+	return providerDefault{}, false
 }
 
 func updateCfgFile(updateCfg func(config *Config)) error {
@@ -898,64 +812,6 @@ func seedProviderDefaultCredentials() {
 	}
 }
 
-func defaultOpenAIAgent(agent AgentName) Agent {
-
-	var model models.ModelID
-	maxTokens := int64(5000)
-	reasoningEffort := ""
-
-	switch agent {
-	case AgentTitle:
-		model = models.GPT41Mini
-		maxTokens = 80
-	case AgentTask:
-		model = models.GPT41Mini
-	default:
-		model = models.GPT41
-	}
-
-	// Check if model supports reasoning
-	if modelInfo, ok := models.SupportedModels[model]; ok && modelInfo.CanReason {
-		reasoningEffort = "medium"
-	}
-
-	return Agent{
-		Model:           model,
-		MaxTokens:       maxTokens,
-		ReasoningEffort: reasoningEffort,
-	}
-
-}
-
-func defaultOpenRouterAgent(agent AgentName) Agent {
-
-	var model models.ModelID
-	maxTokens := int64(5000)
-	reasoningEffort := ""
-
-	switch agent {
-	case AgentTitle:
-		model = models.OpenRouterClaude35Haiku
-		maxTokens = 80
-	case AgentTask:
-		model = models.OpenRouterClaude37Sonnet
-	default:
-		model = models.OpenRouterClaude37Sonnet
-	}
-
-	// Check if model supports reasoning
-	if modelInfo, ok := models.SupportedModels[model]; ok && modelInfo.CanReason {
-		reasoningEffort = "medium"
-	}
-
-	return Agent{
-		Model:           model,
-		MaxTokens:       maxTokens,
-		ReasoningEffort: reasoningEffort,
-	}
-
-}
-
 func validateAgentTokenBudget(cfg *Config, name AgentName, agent Agent, model models.Model) {
 	// Validate max tokens
 	if agent.MaxTokens <= 0 {
@@ -1034,15 +890,6 @@ func validateAgentReasoning(cfg *Config, name AgentName, agent Agent, model mode
 	}
 
 	return nil
-}
-
-func fallbackAgentDefinition(name AgentName, model, title models.ModelID, effort string) Agent {
-	maxTokens := int64(5000)
-	if name == AgentTitle {
-		model = title
-		maxTokens = 80
-	}
-	return Agent{Model: model, MaxTokens: maxTokens, ReasoningEffort: effort}
 }
 
 // localModel reports a model served by a local server, known or not yet discovered.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/raulaguila/opcode/internal/config"
+	"github.com/raulaguila/opcode/internal/httpclient"
 )
 
 // Local embedding requests are explicit global configuration, loopback only,
@@ -43,7 +44,7 @@ func localEmbeddings(ctx context.Context, c config.EmbeddingConfig, texts []stri
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: 5 * time.Second, CheckRedirect: httpclient.NoRedirects}
 	response, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("local embedding service unavailable")

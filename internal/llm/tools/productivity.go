@@ -194,13 +194,6 @@ func checkWorktreeFilters(ctx context.Context) error {
 	return nil
 }
 
-type Worktree struct {
-	Path     string `json:"path"`
-	Branch   string `json:"branch"`
-	HEAD     string `json:"HEAD"`
-	Detached bool   `json:"detached"`
-}
-
 func worktreeListing(listing string) ToolResponse {
 	entries := []map[string]any{}
 	for field := range strings.SplitSeq(listing, "\x00") {

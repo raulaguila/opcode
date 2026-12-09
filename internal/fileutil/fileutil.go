@@ -4,15 +4,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/raulaguila/opcode/internal/logging"
 )
 
-var (
-	rgPath  string
-	fzfPath string
-)
+var rgPath string
 
 func init() {
 	var err error
@@ -20,11 +16,6 @@ func init() {
 	if err != nil {
 		logging.Warn("Ripgrep (rg) not found in $PATH. Some features might be limited or slower.")
 		rgPath = ""
-	}
-	fzfPath, err = exec.LookPath("fzf")
-	if err != nil {
-		logging.Warn("FZF not found in $PATH. Some features might be limited or slower.")
-		fzfPath = ""
 	}
 }
 
@@ -46,15 +37,4 @@ func GetRgCmd(globPattern string) *exec.Cmd {
 	cmd := exec.Command(rgPath, rgArgs...)
 	cmd.Dir = "."
 	return cmd
-}
-
-type FileInfo struct {
-	Path    string
-	ModTime time.Time
-}
-
-type globCollector struct {
-	searchPath string
-	limit      int
-	matches    []FileInfo
 }

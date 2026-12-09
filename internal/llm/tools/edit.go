@@ -201,7 +201,6 @@ func (e *editTool) createNewFile(ctx context.Context, filePath, content string) 
 		return ToolResponse{}, err
 	}
 
-	recordFileWrite(filePath)
 	recordFileRead(filePath)
 
 	return WithResponseMetadata(
@@ -294,7 +293,6 @@ func (e *editTool) deleteContent(ctx context.Context, filePath, oldString string
 		return ToolResponse{}, fmt.Errorf("failed to write file: %w", err)
 	}
 
-	recordFileWrite(filePath)
 	recordFileRead(filePath)
 
 	return WithResponseMetadata(
@@ -388,7 +386,6 @@ func (e *editTool) replaceContent(ctx context.Context, filePath, oldString, newS
 		return ToolResponse{}, fmt.Errorf("failed to write file: %w", err)
 	}
 
-	recordFileWrite(filePath)
 	recordFileRead(filePath)
 
 	return WithResponseMetadata(

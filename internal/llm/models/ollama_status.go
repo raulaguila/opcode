@@ -48,7 +48,7 @@ func InspectOllama(ctx context.Context, endpoint, key string) ([]OllamaRuntime, 
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
-	client := http.Client{Transport: httpclient.Transport(ctx, http.DefaultTransport), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: httpclient.Transport(ctx, http.DefaultTransport), CheckRedirect: httpclient.NoRedirects}
 	response, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("provider Ollama status unavailable")

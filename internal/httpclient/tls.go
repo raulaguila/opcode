@@ -71,3 +71,6 @@ func Transport(ctx context.Context, base http.RoundTripper) http.RoundTripper {
 	clone.TLSClientConfig.InsecureSkipVerify = true // Explicit per-connection opt-in; never mutates the default transport.
 	return scopedTransport{base: clone, origin: scope.origin}
 }
+
+// NoRedirects is a CheckRedirect that returns redirects to the caller instead of following them, so credentials never leave the configured host.
+func NoRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

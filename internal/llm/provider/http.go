@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/raulaguila/opcode/internal/config"
+	"github.com/raulaguila/opcode/internal/httpclient"
 	"github.com/raulaguila/opcode/internal/llm/tools"
 	"github.com/raulaguila/opcode/internal/logging"
 	"github.com/raulaguila/opcode/internal/message"
@@ -57,7 +58,7 @@ func newAPITransport(baseURL string) *apiTransport {
 	return &apiTransport{baseURL: strings.TrimRight(baseURL, "/"), client: &http.Client{
 		Transport: transport,
 		// Never forward provider credentials to a redirected host.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		CheckRedirect: httpclient.NoRedirects,
 	}, headers: make(http.Header)}
 }
 

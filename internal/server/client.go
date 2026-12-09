@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/raulaguila/opcode/internal/httpclient"
 )
 
 // Client uses a loopback HTTP connection and headers only. It deliberately
@@ -30,7 +32,7 @@ func NewClient(base, token string) (*Client, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	return &Client{strings.TrimRight(base, "/"), token, &http.Client{Transport: transport, Timeout: 32 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &Client{strings.TrimRight(base, "/"), token, &http.Client{Transport: transport, Timeout: 32 * time.Second, CheckRedirect: httpclient.NoRedirects}}, nil
 }
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 func (c *Client) Do(ctx context.Context, method, path string, body, result any) error {

@@ -374,9 +374,6 @@ func applyNavigationChanges(ctx context.Context, kind string, changes []FileChan
 	if err := ApplyFileChanges(ctx, changes); err != nil {
 		return ToolResponse{}, fmt.Errorf("commit: %w", err)
 	}
-	for _, change := range changes {
-		recordFileWrite(change.Path)
-	}
 	return jsonToolResult(map[string]any{"changed_files": len(changes), "files": proposals}), nil
 }
 

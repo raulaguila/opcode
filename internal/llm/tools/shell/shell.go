@@ -525,7 +525,7 @@ func (m *sandboxCredentialMasks) bindGit(name string, d os.DirEntry) error {
 func authStorageContains(path string) bool {
 	if directory, err := config.AuthDirectory(); err == nil {
 		candidate, _ := filepath.Abs(path)
-		if relative, err := filepath.Rel(directory, candidate); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
+		if pathWithin(directory, candidate) {
 			return true
 		}
 	}
@@ -542,7 +542,7 @@ func privateDataContains(cfg *config.Config, path string) bool {
 		if !filepath.IsAbs(candidate) {
 			candidate = filepath.Join(config.WorkingDirectory(), candidate)
 		}
-		if relative, err := filepath.Rel(filepath.Clean(directory), filepath.Clean(candidate)); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
+		if pathWithin(directory, candidate) {
 			return true
 		}
 	}

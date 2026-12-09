@@ -5,49 +5,20 @@ import (
 	"time"
 )
 
-// File record to track when files were read/written
-type fileRecord struct {
-	path      string
-	readTime  time.Time
-	writeTime time.Time
-}
-
+// lastReads holds when each file was last read, for edits that require a read first.
 var (
-	fileRecords     = make(map[string]fileRecord)
-	fileRecordMutex sync.RWMutex
+	lastReads     = map[string]time.Time{}
+	lastReadMutex sync.RWMutex
 )
 
 func recordFileRead(path string) {
-	fileRecordMutex.Lock()
-	defer fileRecordMutex.Unlock()
-
-	record, exists := fileRecords[path]
-	if !exists {
-		record = fileRecord{path: path}
-	}
-	record.readTime = time.Now()
-	fileRecords[path] = record
+	lastReadMutex.Lock()
+	defer lastReadMutex.Unlock()
+	lastReads[path] = time.Now()
 }
 
 func getLastReadTime(path string) time.Time {
-	fileRecordMutex.RLock()
-	defer fileRecordMutex.RUnlock()
-
-	record, exists := fileRecords[path]
-	if !exists {
-		return time.Time{}
-	}
-	return record.readTime
-}
-
-func recordFileWrite(path string) {
-	fileRecordMutex.Lock()
-	defer fileRecordMutex.Unlock()
-
-	record, exists := fileRecords[path]
-	if !exists {
-		record = fileRecord{path: path}
-	}
-	record.writeTime = time.Now()
-	fileRecords[path] = record
+	lastReadMutex.RLock()
+	defer lastReadMutex.RUnlock()
+	return lastReads[path]
 }

@@ -158,7 +158,7 @@ func canonicalPath(path string) (string, error) {
 }
 func inside(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
-	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative)
+	return err == nil && filepath.IsLocal(relative)
 }
 func authorizeFile(ctx context.Context, path, action string) (string, error) {
 	resolved, err := canonicalPath(path)

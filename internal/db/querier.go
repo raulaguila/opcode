@@ -14,7 +14,6 @@ type Querier interface {
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	DeleteMessage(ctx context.Context, id string) error
 	DeleteSession(ctx context.Context, id string) error
-	DeleteSessionMessages(ctx context.Context, sessionID string) error
 	GetMessage(ctx context.Context, id string) (Message, error)
 	GetSessionByID(ctx context.Context, id string) (Session, error)
 	ListMessagesBySession(ctx context.Context, sessionID string) ([]Message, error)

@@ -469,7 +469,6 @@ func recordAppliedPatch(changes map[string]fileChange) patchSummary {
 		_, additions, removals := diff.GenerateDiff(oldContent, newContent, path)
 		summary.additions += additions
 		summary.removals += removals
-		recordFileWrite(path)
 		recordFileRead(path)
 	}
 	return summary

@@ -74,7 +74,7 @@ func DiscoverProviderModels(ctx context.Context, provider ModelProvider, endpoin
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	client := &http.Client{Transport: httpclient.Transport(ctx, http.DefaultTransport), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: httpclient.Transport(ctx, http.DefaultTransport), CheckRedirect: httpclient.NoRedirects}
 	d := providerCatalogDiscovery{ctx: ctx, client: client, provider: provider, apiKey: apiKey, u: u, q: q, found: []Model{}, seen: map[string]bool{}}
 	for range 10 {
 		result, err := d.readPage()

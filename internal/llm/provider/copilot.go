@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/raulaguila/opcode/internal/config"
+	"github.com/raulaguila/opcode/internal/httpclient"
 )
 
 type copilotOptions struct {
@@ -49,7 +50,7 @@ func newCopilotClient(opts providerClientOptions) (*copilotClient, error) {
 		return nil, fmt.Errorf("provider GitHub token is required for Copilot")
 	}
 	opts.openaiOptions = append(opts.openaiOptions, WithOpenAIBaseURL("https://api.githubcopilot.com"), WithReasoningEffort(options.reasoningEffort))
-	c := &copilotClient{openaiClient: newOpenAIClient(opts), options: options, githubToken: githubToken, token: options.bearerToken, httpClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	c := &copilotClient{openaiClient: newOpenAIClient(opts), options: options, githubToken: githubToken, token: options.bearerToken, httpClient: &http.Client{Timeout: 30 * time.Second, CheckRedirect: httpclient.NoRedirects}}
 	c.transport.headers.Del("Authorization")
 	for k, v := range map[string]string{"Editor-Version": "Opcode/1.0", "Editor-Plugin-Version": "Opcode/1.0", "Copilot-Integration-Id": "vscode-chat"} {
 		c.transport.headers.Set(k, v)

@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raulaguila/opcode/internal/config"
-	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,18 +15,7 @@ import (
 // open-files lock across that call deadlocked every TypeScript server start.
 func TestTypeScriptPingDoesNotDeadlockOnOpenFiles(t *testing.T) {
 	root := t.TempDir()
-	settings := filepath.Join(t.TempDir(), "config.json")
-	require.NoError(t, os.WriteFile(settings, []byte(`{}`), 0600))
-	viper.SetConfigFile(settings)
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if config.Get() == nil {
-		_, err := config.Load(root, false)
-		require.NoError(t, err)
-	}
-	previous := config.Get().WorkingDir
-	config.Get().WorkingDir = root
-	t.Cleanup(func() { config.Get().WorkingDir = previous })
+	processTestConfig(t).WorkingDir = root
 	file := filepath.Join(root, "index.ts")
 	require.NoError(t, os.WriteFile(file, []byte("export {}\n"), 0600))
 

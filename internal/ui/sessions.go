@@ -312,7 +312,7 @@ func (d *sessionsDialog) rename(m *Model, item Item) {
 		m.notice = textFor("Use um título entre 1 e 200 caracteres", "Use a title between 1 and 200 characters")
 		return
 	}
-	saved, err := m.app.Sessions.Save(context.Background(), s)
+	saved, err := m.app.Sessions.Rename(context.Background(), s.ID, s.Title)
 	if err != nil {
 		m.notice = err.Error()
 		return

@@ -389,7 +389,7 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New(config.Text("use um título entre 1 e 200 caracteres", "use a title between 1 and 200 characters")))
 		return
 	}
-	saved, err := s.app.Sessions.Save(r.Context(), current)
+	saved, err := s.app.Sessions.Rename(r.Context(), current.ID, current.Title)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return

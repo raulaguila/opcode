@@ -229,18 +229,14 @@ func (a *agent) generateTitle(ctx context.Context, sessionID string, content str
 	if titleProvider == nil {
 		return nil
 	}
-	session, err := a.sessions.Get(ctx, sessionID)
-	if err != nil {
-		return err
-	}
 	// Avoid queueing a second inference on the same local model merely to name
 	// the conversation. A separately selected title model keeps its old behavior.
 	if mainModel.Provider == models.ProviderLocal && mainModel.ID != "" && titleProvider.Model().ID == mainModel.ID {
-		session.Title = localConversationTitle(content)
-		if session.Title == "" {
+		title := localConversationTitle(content)
+		if title == "" {
 			return nil
 		}
-		_, err := a.sessions.Save(ctx, session)
+		_, err := a.sessions.Rename(ctx, sessionID, title)
 		if err == nil {
 			a.observeLocalTitle(sessionID)
 		}
@@ -258,8 +254,7 @@ func (a *agent) generateTitle(ctx context.Context, sessionID string, content str
 		return nil
 	}
 
-	session.Title = title
-	_, err = a.sessions.Save(ctx, session)
+	_, err = a.sessions.Rename(ctx, sessionID, title)
 	return err
 }
 
@@ -395,25 +390,18 @@ func (a *agent) processEvent(ctx context.Context, sessionID string, assistantMsg
 
 func (a *agent) TrackUsage(ctx context.Context, sessionID string, model models.Model, usage provider.TokenUsage) error {
 	a.observeUsage(sessionID, usage, model.ID)
-	sess, err := a.sessions.Get(ctx, sessionID)
-	if err != nil {
-		return fmt.Errorf("failed to get session: %w", err)
-	}
-
-	cost := model.CostPer1MInCached/1e6*float64(usage.CacheCreationTokens) +
-		model.CostPer1MOutCached/1e6*float64(usage.CacheReadTokens) +
-		model.CostPer1MIn/1e6*float64(usage.InputTokens) +
-		model.CostPer1MOut/1e6*float64(usage.OutputTokens)
-
-	sess.Cost += cost
-	sess.CompletionTokens = usage.OutputTokens
-	sess.PromptTokens = usage.InputTokens + usage.CacheCreationTokens + usage.CacheReadTokens
-
-	_, err = a.sessions.Save(ctx, sess)
-	if err != nil {
+	prompt := usage.InputTokens + usage.CacheCreationTokens + usage.CacheReadTokens
+	if _, err := a.sessions.AddUsage(ctx, sessionID, usageCost(model, usage), prompt, usage.OutputTokens); err != nil {
 		return fmt.Errorf("failed to save session: %w", err)
 	}
 	return nil
+}
+
+func usageCost(model models.Model, usage provider.TokenUsage) float64 {
+	return model.CostPer1MInCached/1e6*float64(usage.CacheCreationTokens) +
+		model.CostPer1MOutCached/1e6*float64(usage.CacheReadTokens) +
+		model.CostPer1MIn/1e6*float64(usage.InputTokens) +
+		model.CostPer1MOut/1e6*float64(usage.OutputTokens)
 }
 
 func (a *agent) Update(agentName config.AgentName, modelID models.ModelID) (models.Model, error) {
@@ -619,6 +607,10 @@ func (a *agent) summarizeSession(ctx context.Context, sessionID string, cancel c
 		return
 	}
 	ctx = context.WithValue(ctx, tools.SessionIDContextKey, sessionID)
+	// An earlier summary already stands for what came before it.
+	if current, err := a.sessions.Get(ctx, sessionID); err == nil {
+		msgs = generationSummaryHistory(msgs, current.SummaryMessageID)
+	}
 
 	if len(msgs) == 0 {
 		event = AgentEvent{
@@ -716,17 +708,10 @@ func (a *agent) summarizeSession(ctx context.Context, sessionID string, cancel c
 		a.Publish(pubsub.CreatedEvent, event)
 		return
 	}
-	oldSession.SummaryMessageID = msg.ID
-	oldSession.CompletionTokens = response.Usage.OutputTokens
-	oldSession.PromptTokens = 0
-	model := a.summarizeProvider.Model()
-	usage := response.Usage
-	cost := model.CostPer1MInCached/1e6*float64(usage.CacheCreationTokens) +
-		model.CostPer1MOutCached/1e6*float64(usage.CacheReadTokens) +
-		model.CostPer1MIn/1e6*float64(usage.InputTokens) +
-		model.CostPer1MOut/1e6*float64(usage.OutputTokens)
-	oldSession.Cost += cost
-	_, err = a.sessions.Save(ctx, oldSession)
+	_, err = a.sessions.SetSummary(ctx, oldSession.ID, msg.ID)
+	if err == nil {
+		_, err = a.sessions.AddUsage(ctx, oldSession.ID, usageCost(a.summarizeProvider.Model(), response.Usage), 0, response.Usage.OutputTokens)
+	}
 	if err != nil {
 		event = AgentEvent{
 			Type:  AgentEventTypeError,
@@ -734,6 +719,7 @@ func (a *agent) summarizeSession(ctx context.Context, sessionID string, cancel c
 			Done:  true,
 		}
 		a.Publish(pubsub.CreatedEvent, event)
+		return
 	}
 
 	event = AgentEvent{

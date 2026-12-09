@@ -22,7 +22,8 @@ type routeSessions struct {
 func (s *routeSessions) Get(_ context.Context, id string) (session.Session, error) {
 	return session.Session{ID: id, Title: "old"}, nil
 }
-func (s *routeSessions) Save(_ context.Context, current session.Session) (session.Session, error) {
+func (s *routeSessions) Rename(_ context.Context, id, title string) (session.Session, error) {
+	current := session.Session{ID: id, Title: title}
 	s.saved = append(s.saved, current)
 	return current, nil
 }

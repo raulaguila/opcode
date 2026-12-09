@@ -29,7 +29,10 @@ type Service interface {
 	CreateTaskSession(ctx context.Context, toolCallID, parentSessionID, title string) (Session, error)
 	Get(ctx context.Context, id string) (Session, error)
 	List(ctx context.Context) ([]Session, error)
-	Save(ctx context.Context, session Session) (Session, error)
+	Rename(ctx context.Context, id, title string) (Session, error)
+	// AddUsage adds cost and replaces the last request's token counts.
+	AddUsage(ctx context.Context, id string, cost float64, promptTokens, completionTokens int64) (Session, error)
+	SetSummary(ctx context.Context, id, summaryMessageID string) (Session, error)
 	Delete(ctx context.Context, id string) error
 }
 
@@ -100,22 +103,23 @@ func (s *service) Get(ctx context.Context, id string) (Session, error) {
 	return s.fromDBItem(dbSession), nil
 }
 
-func (s *service) Save(ctx context.Context, session Session) (Session, error) {
-	dbSession, err := s.q.UpdateSession(ctx, db.UpdateSessionParams{
-		ID:               session.ID,
-		Title:            session.Title,
-		PromptTokens:     session.PromptTokens,
-		CompletionTokens: session.CompletionTokens,
-		SummaryMessageID: sql.NullString{
-			String: session.SummaryMessageID,
-			Valid:  session.SummaryMessageID != "",
-		},
-		Cost: session.Cost,
-	})
+func (s *service) Rename(ctx context.Context, id, title string) (Session, error) {
+	return s.updated(s.q.RenameSession(ctx, db.RenameSessionParams{ID: id, Title: title}))
+}
+
+func (s *service) AddUsage(ctx context.Context, id string, cost float64, promptTokens, completionTokens int64) (Session, error) {
+	return s.updated(s.q.AddSessionUsage(ctx, db.AddSessionUsageParams{ID: id, Cost: cost, PromptTokens: promptTokens, CompletionTokens: completionTokens}))
+}
+
+func (s *service) SetSummary(ctx context.Context, id, summaryMessageID string) (Session, error) {
+	return s.updated(s.q.SetSessionSummary(ctx, db.SetSessionSummaryParams{ID: id, SummaryMessageID: sql.NullString{String: summaryMessageID, Valid: summaryMessageID != ""}}))
+}
+
+func (s *service) updated(row db.Session, err error) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	session = s.fromDBItem(dbSession)
+	session := s.fromDBItem(row)
 	s.Publish(pubsub.UpdatedEvent, session)
 	return session, nil
 }

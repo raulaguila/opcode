@@ -65,8 +65,14 @@ type memorySessions struct{ session.Service }
 func (*memorySessions) Get(_ context.Context, id string) (session.Session, error) {
 	return session.Session{ID: id}, nil
 }
-func (*memorySessions) Save(_ context.Context, s session.Session) (session.Session, error) {
-	return s, nil
+func (*memorySessions) Rename(_ context.Context, id, title string) (session.Session, error) {
+	return session.Session{ID: id, Title: title}, nil
+}
+func (*memorySessions) AddUsage(_ context.Context, id string, _ float64, _, _ int64) (session.Session, error) {
+	return session.Session{ID: id}, nil
+}
+func (*memorySessions) SetSummary(_ context.Context, id, summary string) (session.Session, error) {
+	return session.Session{ID: id, SummaryMessageID: summary}, nil
 }
 
 type generationCall struct {

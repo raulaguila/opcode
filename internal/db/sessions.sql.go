@@ -10,6 +10,46 @@ import (
 	"database/sql"
 )
 
+const addSessionUsage = `-- name: AddSessionUsage :one
+UPDATE sessions
+SET
+    cost = cost + ?1,
+    prompt_tokens = ?2,
+    completion_tokens = ?3
+WHERE id = ?4
+RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id
+`
+
+type AddSessionUsageParams struct {
+	Cost             float64 `json:"cost"`
+	PromptTokens     int64   `json:"prompt_tokens"`
+	CompletionTokens int64   `json:"completion_tokens"`
+	ID               string  `json:"id"`
+}
+
+func (q *Queries) AddSessionUsage(ctx context.Context, arg AddSessionUsageParams) (Session, error) {
+	row := q.queryRow(ctx, q.addSessionUsageStmt, addSessionUsage,
+		arg.Cost,
+		arg.PromptTokens,
+		arg.CompletionTokens,
+		arg.ID,
+	)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.ParentSessionID,
+		&i.Title,
+		&i.MessageCount,
+		&i.PromptTokens,
+		&i.CompletionTokens,
+		&i.Cost,
+		&i.UpdatedAt,
+		&i.CreatedAt,
+		&i.SummaryMessageID,
+	)
+	return i, err
+}
+
 const createSession = `-- name: CreateSession :one
 INSERT INTO sessions (
     id,
@@ -147,36 +187,53 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 	return items, nil
 }
 
-const updateSession = `-- name: UpdateSession :one
+const renameSession = `-- name: RenameSession :one
+
 UPDATE sessions
-SET
-    title = ?,
-    prompt_tokens = ?,
-    completion_tokens = ?,
-    summary_message_id = ?,
-    cost = ?
+SET title = ?
 WHERE id = ?
 RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id
 `
 
-type UpdateSessionParams struct {
-	Title            string         `json:"title"`
-	PromptTokens     int64          `json:"prompt_tokens"`
-	CompletionTokens int64          `json:"completion_tokens"`
+type RenameSessionParams struct {
+	Title string `json:"title"`
+	ID    string `json:"id"`
+}
+
+// Each writer changes only its own columns, so a slow title or summary reply
+// cannot overwrite usage recorded meanwhile from a stale copy of the row.
+func (q *Queries) RenameSession(ctx context.Context, arg RenameSessionParams) (Session, error) {
+	row := q.queryRow(ctx, q.renameSessionStmt, renameSession, arg.Title, arg.ID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.ParentSessionID,
+		&i.Title,
+		&i.MessageCount,
+		&i.PromptTokens,
+		&i.CompletionTokens,
+		&i.Cost,
+		&i.UpdatedAt,
+		&i.CreatedAt,
+		&i.SummaryMessageID,
+	)
+	return i, err
+}
+
+const setSessionSummary = `-- name: SetSessionSummary :one
+UPDATE sessions
+SET summary_message_id = ?
+WHERE id = ?
+RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id
+`
+
+type SetSessionSummaryParams struct {
 	SummaryMessageID sql.NullString `json:"summary_message_id"`
-	Cost             float64        `json:"cost"`
 	ID               string         `json:"id"`
 }
 
-func (q *Queries) UpdateSession(ctx context.Context, arg UpdateSessionParams) (Session, error) {
-	row := q.queryRow(ctx, q.updateSessionStmt, updateSession,
-		arg.Title,
-		arg.PromptTokens,
-		arg.CompletionTokens,
-		arg.SummaryMessageID,
-		arg.Cost,
-		arg.ID,
-	)
+func (q *Queries) SetSessionSummary(ctx context.Context, arg SetSessionSummaryParams) (Session, error) {
+	row := q.queryRow(ctx, q.setSessionSummaryStmt, setSessionSummary, arg.SummaryMessageID, arg.ID)
 	var i Session
 	err := row.Scan(
 		&i.ID,

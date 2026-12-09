@@ -50,8 +50,12 @@ func TestConversationSurvivesRestartAndDeletesWhole(t *testing.T) {
 		_, err := messages.Create(ctx, created.ID, message.CreateMessageParams{Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: text}}})
 		require.NoError(t, err)
 	}
-	created.Title, created.PromptTokens = "Renamed", 42
-	_, err = sessions.Save(ctx, created)
+	_, err = sessions.AddUsage(ctx, created.ID, 0.04, 42, 7)
+	require.NoError(t, err)
+	// A title that replies after the turn must not erase the turn's usage.
+	_, err = sessions.Rename(ctx, created.ID, "Renamed")
+	require.NoError(t, err)
+	_, err = sessions.AddUsage(ctx, created.ID, 0.01, 42, 7)
 	require.NoError(t, err)
 	require.NoError(t, connection.Close())
 
@@ -62,6 +66,7 @@ func TestConversationSurvivesRestartAndDeletesWhole(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Renamed", reopened.Title)
 	require.EqualValues(t, 42, reopened.PromptTokens)
+	require.InDelta(t, 0.05, reopened.Cost, 1e-9, "usage adds up across writers")
 	require.EqualValues(t, 3, reopened.MessageCount)
 	saved, err := messages.List(ctx, created.ID)
 	require.NoError(t, err)

@@ -32,9 +32,9 @@ type titleSessions struct {
 	saved session.Session
 }
 
-func (s *titleSessions) Save(_ context.Context, value session.Session) (session.Session, error) {
-	s.saved = value
-	return value, nil
+func (s *titleSessions) Rename(_ context.Context, id, title string) (session.Session, error) {
+	s.saved = session.Session{ID: id, Title: title}
+	return s.saved, nil
 }
 func TestLocalTitleAvoidsSameModelInferenceAndBoundsText(t *testing.T) {
 	p := &titleProbe{model: models.Model{ID: "local.llama", Provider: models.ProviderLocal}}

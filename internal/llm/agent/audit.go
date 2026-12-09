@@ -121,10 +121,7 @@ func (a *agent) Audit(ctx context.Context, session string) (<-chan AgentEvent, e
 		return nil, errors.New(config.Text("nenhum código-fonte encontrado neste projeto", "no source code found in this project"))
 	}
 	if earlier, err := a.messages.List(ctx, session); err == nil && len(earlier) == 0 {
-		if conversation, err := a.sessions.Get(ctx, session); err == nil {
-			conversation.Title = config.Text("Auditoria do projeto", "Project audit")
-			_, _ = a.sessions.Save(ctx, conversation)
-		}
+		_, _ = a.sessions.Rename(ctx, session, config.Text("Auditoria do projeto", "Project audit"))
 	}
 	if _, err := a.messages.Create(ctx, session, message.CreateMessageParams{Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "/auditoria"}}}); err != nil {
 		return nil, err

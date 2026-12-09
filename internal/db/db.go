@@ -82,6 +82,7 @@ func (q *Queries) queryRow(ctx context.Context, stmt *sql.Stmt, query string, ar
 type Queries struct {
 	db                        DBTX
 	tx                        *sql.Tx
+	addSessionUsageStmt       *sql.Stmt
 	createMessageStmt         *sql.Stmt
 	createSessionStmt         *sql.Stmt
 	deleteMessageStmt         *sql.Stmt
@@ -91,14 +92,16 @@ type Queries struct {
 	getSessionByIDStmt        *sql.Stmt
 	listMessagesBySessionStmt *sql.Stmt
 	listSessionsStmt          *sql.Stmt
+	renameSessionStmt         *sql.Stmt
+	setSessionSummaryStmt     *sql.Stmt
 	updateMessageStmt         *sql.Stmt
-	updateSessionStmt         *sql.Stmt
 }
 
 func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 	return &Queries{
 		db:                        tx,
 		tx:                        tx,
+		addSessionUsageStmt:       q.addSessionUsageStmt,
 		createMessageStmt:         q.createMessageStmt,
 		createSessionStmt:         q.createSessionStmt,
 		deleteMessageStmt:         q.deleteMessageStmt,
@@ -108,8 +111,9 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getSessionByIDStmt:        q.getSessionByIDStmt,
 		listMessagesBySessionStmt: q.listMessagesBySessionStmt,
 		listSessionsStmt:          q.listSessionsStmt,
+		renameSessionStmt:         q.renameSessionStmt,
+		setSessionSummaryStmt:     q.setSessionSummaryStmt,
 		updateMessageStmt:         q.updateMessageStmt,
-		updateSessionStmt:         q.updateSessionStmt,
 	}
 }
 
@@ -120,8 +124,9 @@ type preparedStatement struct {
 	query       string
 }
 
-func (q *Queries) preparedStatements() [21]preparedStatement {
-	return [21]preparedStatement{
+func (q *Queries) preparedStatements() [13]preparedStatement {
+	return [13]preparedStatement{
+		{"AddSessionUsage", "addSessionUsageStmt", &q.addSessionUsageStmt, addSessionUsage},
 		{"CreateMessage", "createMessageStmt", &q.createMessageStmt, createMessage},
 		{"CreateSession", "createSessionStmt", &q.createSessionStmt, createSession},
 		{"DeleteMessage", "deleteMessageStmt", &q.deleteMessageStmt, deleteMessage},
@@ -131,7 +136,8 @@ func (q *Queries) preparedStatements() [21]preparedStatement {
 		{"GetSessionByID", "getSessionByIDStmt", &q.getSessionByIDStmt, getSessionByID},
 		{"ListMessagesBySession", "listMessagesBySessionStmt", &q.listMessagesBySessionStmt, listMessagesBySession},
 		{"ListSessions", "listSessionsStmt", &q.listSessionsStmt, listSessions},
+		{"RenameSession", "renameSessionStmt", &q.renameSessionStmt, renameSession},
+		{"SetSessionSummary", "setSessionSummaryStmt", &q.setSessionSummaryStmt, setSessionSummary},
 		{"UpdateMessage", "updateMessageStmt", &q.updateMessageStmt, updateMessage},
-		{"UpdateSession", "updateSessionStmt", &q.updateSessionStmt, updateSession},
 	}
 }

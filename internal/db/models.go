@@ -8,6 +8,12 @@ import (
 	"database/sql"
 )
 
+type AgentWorkflow struct {
+	SessionID string `json:"session_id"`
+	Root      string `json:"root"`
+	State     string `json:"state"`
+}
+
 type File struct {
 	ID        string `json:"id"`
 	SessionID string `json:"session_id"`

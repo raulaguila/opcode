@@ -9,6 +9,7 @@ import (
 )
 
 type Querier interface {
+	AddSessionUsage(ctx context.Context, arg AddSessionUsageParams) (Session, error)
 	CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	DeleteMessage(ctx context.Context, id string) error
@@ -18,8 +19,11 @@ type Querier interface {
 	GetSessionByID(ctx context.Context, id string) (Session, error)
 	ListMessagesBySession(ctx context.Context, sessionID string) ([]Message, error)
 	ListSessions(ctx context.Context) ([]Session, error)
+	// Each writer changes only its own columns, so a slow title or summary reply
+	// cannot overwrite usage recorded meanwhile from a stale copy of the row.
+	RenameSession(ctx context.Context, arg RenameSessionParams) (Session, error)
+	SetSessionSummary(ctx context.Context, arg SetSessionSummaryParams) (Session, error)
 	UpdateMessage(ctx context.Context, arg UpdateMessageParams) error
-	UpdateSession(ctx context.Context, arg UpdateSessionParams) (Session, error)
 }
 
 var _ Querier = (*Queries)(nil)

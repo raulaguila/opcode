@@ -336,7 +336,12 @@ func (c *Client) WaitForServerReady(ctx context.Context) error {
 	serverType := c.detectServerType()
 
 	// For TypeScript-like servers, we need to open some key files first
-	waitForServerReadyServerTypeServerTypeTypeScript(c, ctx, cnf, serverType)
+	if serverType == ServerTypeTypeScript {
+		if cnf.DebugLSP {
+			logging.Debug("TypeScript-like server detected, opening key configuration files")
+		}
+		c.openKeyConfigFiles(ctx)
+	}
 
 	for {
 		select {
@@ -466,13 +471,10 @@ func (c *Client) pingTypeScriptServer(ctx context.Context) error {
 		return nil
 	}
 
-	// If that fails, try to find an open file and request document symbols
-	c.openFilesMu.RLock()
-	defer c.openFilesMu.RUnlock()
-
-	// If we have any open files, try to get document symbols for one
-	if result0, handled := pingTypeScriptServerOpenFiles(c, ctx); handled {
-		return result0
+	// If that fails, try document symbols on an open file. OpenFile below takes
+	// openFilesMu, so the lock must not be held past collecting the URIs.
+	if c.pingOpenTypeScriptFile(ctx) {
+		return nil
 	}
 
 	// If we have no open TypeScript files, try to find and open one
@@ -482,18 +484,14 @@ func (c *Client) pingTypeScriptServer(ctx context.Context) error {
 			return err
 		}
 
-		// Skip directories and non-TypeScript files
 		if d.IsDir() {
+			if shouldSkipDir(path) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
-
-		ext := filepath.Ext(path)
-		if ext == ".ts" || ext == ".js" || ext == ".tsx" || ext == ".jsx" {
-			// Found a TypeScript file, try to open it
-			if err := c.OpenFile(ctx, path); err == nil {
-				// Successfully opened, stop walking
-				return filepath.SkipAll
-			}
+		if isTypeScriptFile(path) && c.OpenFile(ctx, path) == nil {
+			return filepath.SkipAll
 		}
 
 		return nil
@@ -533,8 +531,12 @@ func (c *Client) openTypeScriptFiles(ctx context.Context, workDir string) {
 		}
 
 		// Check file extension
-		ext := filepath.Ext(path)
-		openTypeScriptFilesTs(c, ctx, cnf, &filesOpened, path, ext)
+		if isTypeScriptFile(path) && c.OpenFile(ctx, path) == nil {
+			filesOpened++
+			if cnf.DebugLSP {
+				logging.Debug("Opened TypeScript file for initialization", "file", path)
+			}
+		}
 
 		return nil
 	})
@@ -806,42 +808,30 @@ func readDocument(path string) ([]byte, error) {
 	return root.ReadFile(relative)
 }
 
-func openTypeScriptFilesTs(c *Client, ctx context.Context, cnf *config.Config, filesOpened *int, path string, ext string) {
-	if ext == ".ts" || ext == ".tsx" || ext == ".js" || ext == ".jsx" {
-		// Try to open the file
-		if err := c.OpenFile(ctx, path); err == nil {
-			(*filesOpened)++
-			if cnf.DebugLSP {
-				logging.Debug("Opened TypeScript file for initialization", "file", path)
-			}
-		}
+func isTypeScriptFile(path string) bool {
+	switch filepath.Ext(path) {
+	case ".ts", ".tsx", ".js", ".jsx":
+		return true
 	}
+	return false
 }
 
-func pingTypeScriptServerOpenFiles(c *Client, ctx context.Context) (extractedResult0 error, handled bool) {
+func (c *Client) pingOpenTypeScriptFile(ctx context.Context) bool {
+	c.openFilesMu.RLock()
+	var uris []string
 	for uri := range c.openFiles {
-		filePath := strings.TrimPrefix(uri, "file://")
-		if strings.HasSuffix(filePath, ".ts") || strings.HasSuffix(filePath, ".js") ||
-			strings.HasSuffix(filePath, ".tsx") || strings.HasSuffix(filePath, ".jsx") {
-			var symbols []protocol.DocumentSymbol
-			err := c.Call(ctx, "textDocument/documentSymbol", protocol.DocumentSymbolParams{
-				TextDocument: protocol.TextDocumentIdentifier{
-					URI: protocol.DocumentUri(uri),
-				},
-			}, &symbols)
-			if err == nil {
-				return nil, true
-			}
+		if isTypeScriptFile(strings.TrimPrefix(uri, "file://")) {
+			uris = append(uris, uri)
 		}
 	}
-	return extractedResult0, false
-}
-
-func waitForServerReadyServerTypeServerTypeTypeScript(c *Client, ctx context.Context, cnf *config.Config, serverType ServerType) {
-	if serverType == ServerTypeTypeScript {
-		if cnf.DebugLSP {
-			logging.Debug("TypeScript-like server detected, opening key configuration files")
+	c.openFilesMu.RUnlock()
+	for _, uri := range uris {
+		var symbols []protocol.DocumentSymbol
+		if c.Call(ctx, "textDocument/documentSymbol", protocol.DocumentSymbolParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: protocol.DocumentUri(uri)},
+		}, &symbols) == nil {
+			return true
 		}
-		c.openKeyConfigFiles(ctx)
 	}
+	return false
 }

@@ -34,14 +34,27 @@ FROM sessions
 WHERE parent_session_id is NULL
 ORDER BY created_at DESC;
 
--- name: UpdateSession :one
+-- Each writer changes only its own columns, so a slow title or summary reply
+-- cannot overwrite usage recorded meanwhile from a stale copy of the row.
+
+-- name: RenameSession :one
+UPDATE sessions
+SET title = ?
+WHERE id = ?
+RETURNING *;
+
+-- name: AddSessionUsage :one
 UPDATE sessions
 SET
-    title = ?,
-    prompt_tokens = ?,
-    completion_tokens = ?,
-    summary_message_id = ?,
-    cost = ?
+    cost = cost + sqlc.arg(cost),
+    prompt_tokens = sqlc.arg(prompt_tokens),
+    completion_tokens = sqlc.arg(completion_tokens)
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
+-- name: SetSessionSummary :one
+UPDATE sessions
+SET summary_message_id = ?
 WHERE id = ?
 RETURNING *;
 

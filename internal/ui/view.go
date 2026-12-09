@@ -184,18 +184,44 @@ func (m *Model) renderTranscript(width int) string {
 	if thought := message.LiveThought(m.messages, 4000); m.busy && thought != "" {
 		rows := strings.Split(ansi.Wrap(thought, inner-1, ""), "\n")
 		rows = append([]string{textFor("Pensando…", "Thinking…")}, rows[max(0, len(rows)-6):]...)
-		p.blocks = append(p.blocks, barred(strings.Join(rows, "\n"), "┊", P.Faint, P.Muted, inner, p.indent))
+		p.add(barred(strings.Join(rows, "\n"), "┊", P.Faint, P.Muted, inner, p.indent), false)
 	}
 	if m.failure != nil {
 		if p.failureAt < 0 {
 			p.failureAt = len(p.blocks)
 		}
 		p.blocks = slices.Insert(p.blocks, p.failureAt, m.failureView())
+		p.bars = slices.Insert(p.bars, p.failureAt, false)
 	}
 	if len(p.blocks) == 0 {
 		return m.emptyState(inner, p.indent)
 	}
-	return "\n" + strings.Join(p.blocks, "\n\n") + "\n"
+	return p.joined()
+}
+
+// joined separates blocks by a blank row; inside an answer the row keeps the
+// reply's bar, so its text and steps read as one turn.
+func (p *transcriptPaint) joined() string {
+	var out strings.Builder
+	out.WriteString("\n")
+	gap := "\n" + p.indent + on(P.Ground, P.Ask).Render("│") + "\n"
+	for i, block := range p.blocks {
+		switch {
+		case i == 0:
+		case p.bars[i-1] && p.bars[i]:
+			out.WriteString(gap)
+		default:
+			out.WriteString("\n\n")
+		}
+		out.WriteString(block)
+	}
+	out.WriteString("\n")
+	return out.String()
+}
+
+func (p *transcriptPaint) add(block string, bar bool) {
+	p.blocks = append(p.blocks, block)
+	p.bars = append(p.bars, bar)
 }
 
 // toolTimeline pairs each tool call with its result and the moment it started:
@@ -241,6 +267,7 @@ type transcriptPaint struct {
 	commandByID     map[string]commandEntry
 	fresh           map[string]renderedBlock
 	blocks          []string
+	bars            []bool // blocks drawn inside the reply's bar
 	steps, turnCall []message.ToolCall
 	failureAt       int // the recovery card follows the last steps of the conversation
 }
@@ -256,9 +283,9 @@ func (p *transcriptPaint) conversation() {
 			turn++
 			p.turnCall = nil
 			p.flushSteps()
-			p.blocks = append(p.blocks, p.m.cached(msg.ID, text, p.inner, p.fresh, func() string {
+			p.add(p.m.cached(msg.ID, text, p.inner, p.fresh, func() string {
 				return barred(text, "┃", P.User, P.Strong, p.inner, p.indent)
-			}))
+			}), false)
 			continue
 		}
 		if text != "" && latest[turn] == msg.ID {
@@ -276,7 +303,7 @@ func (p *transcriptPaint) reply(msg message.Message, text string) {
 	if msg.IsFinished() {
 		key += "\x00" + string(msg.Model) + "\x00" + read // the meta line appears when it finishes
 	}
-	p.blocks = append(p.blocks, p.m.cached(msg.ID, key, p.inner, p.fresh, func() string {
+	p.add(p.m.cached(msg.ID, key, p.inner, p.fresh, func() string {
 		var body string
 		if msg.IsFinished() {
 			body = styles.RenderMarkdownBlocks(text, p.inner, p.inner)
@@ -289,7 +316,7 @@ func (p *transcriptPaint) reply(msg message.Message, text string) {
 			body += "\n" + on(P.Ground, P.Faint).Render(replyMeta(msg, finish, text, read))
 		}
 		return barredRendered(body, "│", P.Ask, p.indent)
-	}))
+	}), true)
 }
 
 // replyMeta is the faint line under a finished reply.
@@ -315,7 +342,7 @@ func (p *transcriptPaint) calls(msg message.Message) {
 		p.flushSteps()
 		for _, decision := range decisions {
 			text := textFor("Pergunta: ", "Question: ") + decision.Question + "\n" + textFor("Sua resposta: ", "Your answer: ") + decision.Answer
-			p.blocks = append(p.blocks, barred(safeCommandText(text), "│", P.Ask, P.Text, p.inner, p.indent))
+			p.add(barred(safeCommandText(text), "│", P.Ask, P.Text, p.inner, p.indent), true)
 		}
 	}
 	p.turnCall = append(p.turnCall, msg.ToolCalls()...)
@@ -345,9 +372,9 @@ func (p *transcriptPaint) flushSteps() {
 		return
 	}
 	run := p.steps
-	p.blocks = append(p.blocks, p.m.cached("steps:"+run[0].ID, p.stepsKey(), p.inner, p.fresh, func() string {
+	p.add(p.m.cached("steps:"+run[0].ID, p.stepsKey(), p.inner, p.fresh, func() string {
 		return p.stepRows(run)
-	}))
+	}), true)
 	p.failureAt = len(p.blocks)
 	p.steps = nil
 }
@@ -370,6 +397,10 @@ func (p *transcriptPaint) stepRows(run []message.ToolCall) string {
 		}
 	}
 	flushRegular()
+	bar := on(P.Ground, P.Ask).Render("│") + on(P.Ground, P.Ground).Render(" ")
+	for i := range rows {
+		rows[i] = bar + rows[i] // steps sit inside the reply's bar
+	}
 	return p.indented(rows)
 }
 
@@ -384,7 +415,7 @@ func (p *transcriptPaint) indented(rows []string) string {
 func (p *transcriptPaint) managedCommands() {
 	for _, entry := range p.commands {
 		if strings.HasPrefix(entry.id, "process:") {
-			p.blocks = append(p.blocks, p.indented(commandRows(entry, p.inner, false)))
+			p.add(p.indented(commandRows(entry, p.inner, false)), false)
 		}
 	}
 }

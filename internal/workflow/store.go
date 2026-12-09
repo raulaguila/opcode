@@ -36,6 +36,7 @@ type Receipt struct {
 	Digest   string `json:"digest"`
 	Passed   bool   `json:"passed"`
 	At       int64  `json:"at"`
+	Duration int64  `json:"duration_ms,omitempty"` // how long the command ran
 }
 type Task struct {
 	Contract          *Contract     `json:"contract,omitempty"`

@@ -377,9 +377,11 @@ func (a *agent) recordChecks(ctx context.Context, session, before string, respon
 			Name     string
 			IsError  bool `json:"is_error"`
 			Metadata struct {
-				ExitCode  *int `json:"exit_code"`
-				TimedOut  bool `json:"timed_out"`
-				Cancelled bool `json:"cancelled"`
+				ExitCode  *int  `json:"exit_code"`
+				TimedOut  bool  `json:"timed_out"`
+				Cancelled bool  `json:"cancelled"`
+				Start     int64 `json:"start_time"`
+				End       int64 `json:"end_time"`
 			}
 		}
 	}
@@ -388,7 +390,7 @@ func (a *agent) recordChecks(ctx context.Context, session, before string, respon
 	}
 	for _, item := range report.Checks {
 		passed := !item.IsError && item.Metadata.ExitCode != nil && *item.Metadata.ExitCode == 0 && !item.Metadata.TimedOut && !item.Metadata.Cancelled && before != "" && before == task.Digest
-		if err := a.workflow.RecordCheck(ctx, session, workflow.Receipt{Name: item.Name, Command: checkCommands()[item.Name], Digest: before, Passed: passed}); err != nil {
+		if err := a.workflow.RecordCheck(ctx, session, workflow.Receipt{Name: item.Name, Command: checkCommands()[item.Name], Digest: before, Passed: passed, Duration: max(0, item.Metadata.End-item.Metadata.Start)}); err != nil {
 			return err
 		}
 	}

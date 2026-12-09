@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -67,4 +68,23 @@ func TestClickInThePanelSelectsNoChatText(t *testing.T) {
 	require.False(t, m.selectionMouse(tea.MouseClickMsg{X: 130, Y: headerRows + 2, Button: tea.MouseLeft}))
 	require.Nil(t, m.selection)
 	require.True(t, m.selectionMouse(tea.MouseClickMsg{X: 10, Y: headerRows + 2, Button: tea.MouseLeft}))
+}
+
+func TestChecksShowHowLongTheyRanAndWhichAreUnderway(t *testing.T) {
+	m := panelModel(140)
+	m.task.Validation = []workflow.Receipt{{Name: "go vet ./...", Passed: true, Duration: 800}, {Name: "go test ./...", Passed: true, Duration: 12_400}}
+	panel := ansi.Strip(strings.Join(m.panelRows(m.transcript.Height()), "\n"))
+	require.Contains(t, panel, "0.8s")
+	require.Contains(t, panel, "12s")
+	require.Equal(t, "1m5s", shortDuration(65*time.Second))
+}
+
+func TestEnterWithAnEmptyComposerOpensTheChangesThePanelLists(t *testing.T) {
+	m := panelModel(140)
+	m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Equal(t, "No changes in this conversation", m.info, "Enter went to /changes, not to the composer")
+	m.info = ""
+	m.composer.SetValue("draft")
+	m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Empty(t, m.info, "with a draft, Enter sends it")
 }

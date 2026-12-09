@@ -25,7 +25,7 @@ func TestTranscriptShowsTurnStepsAndOnlyTheLatestReply(t *testing.T) {
 	}
 	view := ansi.Strip(m.renderTranscript(100))
 	require.Contains(t, view, "┃ O que faz?")
-	require.Contains(t, view, "✓ read README.md\n  ● editing store.go", "one line per outcome; a step without a result is still running")
+	require.Contains(t, view, "│ ✓ read README.md\n  │ ● editing store.go\n  │\n  │ REVISED_REPLY", "the steps and the reply share one bar; a step without a result is still running")
 	require.NotContains(t, view, "FIRST_DRAFT", "a revised reply replaces the draft")
 	require.Contains(t, view, "REVISED_REPLY")
 	m.messages = append(m.messages, message.Message{ID: "r2", Role: message.Tool, Parts: []message.ContentPart{message.ToolResult{ToolCallID: "c2", Content: "no match", IsError: true}}})

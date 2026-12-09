@@ -423,6 +423,9 @@ func (m *Model) overlayKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.layout()
 		return nil, true
 	}
+	if msg.String() == "enter" && m.approval == nil && strings.TrimSpace(m.composer.Value()) == "" && m.panelShown() && len(m.changedFiles()) > 0 {
+		return m.openChanges(), true // the panel's hint: Enter shows the diff
+	}
 	if m.failure != nil {
 		if cmd, ok := m.failureKey(msg.String()); ok {
 			return cmd, true

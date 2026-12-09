@@ -205,29 +205,44 @@ func (m *Model) panelRows(height int) []string {
 		}
 		section(textFor("ALTERAÇÕES", "CHANGES"), fmt.Sprintf("%d %s", len(files), unit))
 		for _, file := range files[max(0, len(files)-panelItems):] { // the latest edits
-			size := ""
-			if file.added > 0 {
-				size = on(bg, P.AddedText).Render(fmt.Sprintf("+%d", file.added))
-			}
-			if file.removed > 0 {
-				size += on(bg, P.RemovedText).Render(fmt.Sprintf(" −%d", file.removed))
-			}
+			size := on(bg, P.AddedText).Render(fmt.Sprintf("+%d", file.added))
+			size += on(bg, P.RemovedText).Render(fmt.Sprintf(" −%d", file.removed))
 			body = append(body, Spread(on(bg, P.Text).Render(file.name), size, inner, bg))
 		}
 		more(len(files))
-		hint(textFor("/changes ver diff · /undo desfaz a última", "/changes see diff · /undo undoes the last"))
+		hint(textFor("Enter ver diff · /undo desfaz a última", "Enter see diff · /undo undoes the last"))
 	}
 
-	if receipts := m.task.Validation; len(receipts) > 0 {
-		section(textFor("VERIFICAÇÕES", "CHECKS"), fmt.Sprint(len(receipts)))
-		for _, receipt := range receipts[max(0, len(receipts)-panelItems):] {
+	checks := checkNames()
+	var running, underway []tools.ProcessSnapshot
+	for _, process := range m.processes {
+		if process.SessionID != m.session.ID || !process.Running {
+			continue
+		}
+		if _, check := checks[strings.TrimSpace(process.Command)]; check {
+			underway = append(underway, process)
+		} else {
+			running = append(running, process)
+		}
+	}
+	if receipts := m.task.Validation; len(receipts)+len(underway) > 0 {
+		section(textFor("VERIFICAÇÕES", "CHECKS"), fmt.Sprint(len(receipts)+len(underway)))
+		shown := receipts[max(0, len(receipts)-max(0, panelItems-len(underway))):]
+		for _, receipt := range shown {
 			mark, tint := "✓", P.Success
 			if !receipt.Passed {
 				mark, tint = "✗", P.Danger
 			}
-			body = append(body, Spread(on(bg, tint).Render(mark)+on(bg, P.Text).Render(" "+receipt.Name), on(bg, P.Muted).Render(time.Unix(receipt.At, 0).Format("15:04")), inner, bg))
+			when := time.Unix(receipt.At, 0).Format("15:04") // receipts from before durations were kept
+			if receipt.Duration > 0 {
+				when = shortDuration(time.Duration(receipt.Duration) * time.Millisecond)
+			}
+			body = append(body, Spread(on(bg, tint).Render(mark)+on(bg, P.Text).Render(" "+receipt.Name), on(bg, P.Muted).Render(when), inner, bg))
 		}
-		more(len(receipts))
+		for _, process := range underway[:min(len(underway), panelItems)] {
+			body = append(body, Spread(on(bg, P.Execute).Render("●")+on(bg, P.Text).Render(" "+checks[strings.TrimSpace(process.Command)]), on(bg, P.Muted).Render(shortDuration(time.Since(process.StartedAt))), inner, bg))
+		}
+		more(len(receipts) + len(underway))
 	}
 
 	if len(m.queued) > 0 {
@@ -239,12 +254,6 @@ func (m *Model) panelRows(height int) []string {
 		hint(textFor("↑ editar · Del remover", "↑ edit · Del remove"))
 	}
 
-	var running []tools.ProcessSnapshot
-	for _, process := range m.processes {
-		if process.SessionID == m.session.ID && process.Running {
-			running = append(running, process)
-		}
-	}
 	if len(running) > 0 {
 		section(textFor("PROCESSOS", "PROCESSES"), fmt.Sprint(len(running)))
 		for _, process := range running[:min(len(running), panelItems)] {
@@ -271,4 +280,24 @@ func (m *Model) panelRows(height int) []string {
 		rows[i] = rule + Line(ansi.Truncate(text, inner, "…"), inner, bg) + edge
 	}
 	return rows
+}
+
+// checkNames maps each configured check's command to its name, so a running
+// check shows under VERIFICAÇÕES and not as a process.
+func checkNames() map[string]string {
+	names := map[string]string{}
+	if cfg := config.Get(); cfg != nil {
+		for name, check := range cfg.Checks {
+			names[strings.TrimSpace(check.Command)] = name
+		}
+	}
+	return names
+}
+
+// shortDuration reads like the proposal: "0,8s" under ten seconds, "12s", "1m5s".
+func shortDuration(d time.Duration) string {
+	if d < 10*time.Second {
+		return strings.Replace(fmt.Sprintf("%.1fs", d.Seconds()), ".", textFor(",", "."), 1)
+	}
+	return d.Round(time.Second).String()
 }

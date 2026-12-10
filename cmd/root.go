@@ -144,7 +144,7 @@ conversations also have a window: opcode app.`,
 		if prompt == "" {
 			// opcode runs a request; a screen of its own is another program's job.
 			if reset, _ := cmd.Flags().GetBool("reset"); !reset {
-				fmt.Fprintln(cmd.ErrOrStderr(), config.Text(`Diga o que fazer: opcode "pedido" · opcode continue "pedido" · opcode app para conexões e modelos · opcode --help`, `Say what to do: opcode "task" · opcode continue "task" · opcode app to set up connections and models · opcode --help`))
+				fmt.Fprintln(cmd.ErrOrStderr(), config.Text(`Diga o que fazer: opcode "pedido" · opcode continue "pedido" · opcode provider add / opcode model use para configurar · opcode --help`, `Say what to do: opcode "task" · opcode continue "task" · opcode provider add / opcode model use to set up · opcode --help`))
 				return &app.ExitError{Code: 1}
 			}
 			return nil

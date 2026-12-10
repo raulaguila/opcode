@@ -161,7 +161,29 @@ recupera um JSON inválido. Encerre outras instâncias antes de usar. Configura�
 do projeto e variáveis de ambiente continuam valendo; conversas e dados não são
 apagados.
 
-Conexões e modelo são configurados no app ou no JSON. Sem modelo configurado,
+Conexões e modelo são configurados pelo comando, no app ou no JSON:
+
+```sh
+opcode provider add ollama --preset ollama
+opcode provider add nvidia --preset openai-compatible \
+  --url https://integrate.api.nvidia.com/v1 --key-env NVIDIA_API_KEY
+opcode provider add lab --preset openai-compatible \
+  --url https://llm.lab.interno/v1 --tls-insecure   # certificado autoassinado
+echo "$CHAVE" | opcode provider add nvidia --key-stdin  # chave no cofre do sistema
+opcode provider list          # nunca mostra chaves
+opcode provider test nvidia   # consulta o catálogo, sem inferência
+opcode model list
+opcode model use profile.ollama.llama3.1:8b
+```
+
+`provider add` testa o catálogo antes de salvar (`--no-test` pula) e, numa
+conexão existente, muda só as flags informadas. A chave nunca vai na linha de
+comando: use o nome de uma variável (`--key-env`) ou a entrada padrão
+(`--key-stdin`, guardada no cofre do sistema, ou no arquivo 0600 com
+`--key-in-file`). `--tls-insecure` aceita certificado não verificado só em
+servidores HTTPS compatíveis com OpenAI; desfaça com `--tls-insecure=false`.
+
+Sem modelo configurado,
 `opcode app` abre em **Nova conexão**: escolha um ponto de partida, teste o
 catálogo, salve e escolha o modelo. A autenticação aceita chave direta em campo
 mascarado, variável de ambiente, o cofre do sistema ou nenhuma chave;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/charmbracelet/x/term"
 	"io"
 	"os"
 	"path/filepath"
@@ -41,10 +42,9 @@ Modes, approvals, the JSON report, exit codes and every flag: opcode help run`,
   git diff | opcode "review this diff"
   opcode -f json "list the TODOs" | jq -r .response`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// If the help flag is set, show the help message
-		if cmd.Flag("help").Changed {
-			cmd.Help()
-			return nil
+		// Help, also for a bare "opcode" at a terminal; a pipe may carry the task.
+		if cmd.Flag("help").Changed || (cmd.Flags().NFlag() == 0 && len(args) == 0 && term.IsTerminal(os.Stdin.Fd())) {
+			return cmd.Help()
 		}
 		if cmd.Flag("version").Changed {
 			fmt.Println(version.Version)

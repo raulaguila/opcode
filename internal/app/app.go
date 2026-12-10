@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -149,6 +150,7 @@ func (app *App) initTheme() {
 // RunNonInteractive handles the execution flow when a prompt is provided via CLI flag.
 func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat string, quiet, autoApprove bool, resumeIDs ...string) error {
 	logging.Info("Running in non-interactive mode")
+	started := time.Now()
 
 	// Start spinner if not in quiet mode
 	var spinner *format.Spinner
@@ -190,49 +192,67 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	}
 
 	result := <-done
-	if overBudget.Load() {
-		return &ExitError{Code: 3, Err: fmt.Errorf("cost limit of $%.2f reached; session %s kept", a.MaxCost, sess.ID)}
-	}
-	if result.Error != nil {
-		if errors.Is(result.Error, context.Canceled) || errors.Is(result.Error, agent.ErrRequestCancelled) {
-			logging.Info("Agent processing cancelled", "session_id", sess.ID)
-			return &ExitError{Code: 130, Err: errors.New("cancelled")}
-		}
-		return fmt.Errorf("agent processing failed: %w", result.Error)
-	}
-
 	// Stop spinner before printing output
 	if !quiet && spinner != nil {
 		spinner.Stop()
 	}
-
-	report := finalReport(result, sess.ID)
+	report, exit := finalReport(result, sess.ID), error(nil)
+	switch {
+	case overBudget.Load():
+		report.Outcome, report.Error = "cost_limit", fmt.Sprintf("cost limit of $%.2f reached; session %s kept", a.MaxCost, sess.ID)
+		exit = &ExitError{Code: 3, Err: errors.New(report.Error)}
+	case errors.Is(result.Error, context.Canceled) || errors.Is(result.Error, agent.ErrRequestCancelled):
+		logging.Info("Agent processing cancelled", "session_id", sess.ID)
+		report.Outcome, report.Error = "cancelled", "cancelled"
+		exit = &ExitError{Code: 130, Err: errors.New("cancelled")}
+	case result.Error != nil:
+		report.Outcome, report.Error = "error", result.Error.Error()
+		exit = fmt.Errorf("agent processing failed: %w", result.Error)
+	case report.Outcome == "partial" || report.Outcome == "blocked":
+		exit = &ExitError{Code: 2} // the reply printed; the task did not finish
+	}
 	if a.Workflows != nil {
 		if task, err := a.Workflows.Get(ctx, sess.ID); err == nil {
+			report.Summary = task.Summary
 			for _, file := range task.FileChanges {
 				report.FilesChanged = append(report.FilesChanged, file.Path)
 			}
-			for _, receipt := range task.Validation {
-				report.Checks = append(report.Checks, format.Check{Name: receipt.Name, Passed: receipt.Passed})
-			}
+			report.Checks = latestChecks(task.Validation)
 		}
 	}
 	a.recordAutonomy(ctx, sess.ID, &report)
-	fmt.Println(format.FormatOutput(report, outputFormat))
+	report.DurationMS = time.Since(started).Milliseconds()
+	// A failed run says why on stderr; automation reading JSON gets the report too.
+	if json, _ := format.Parse(outputFormat); json == format.JSON || report.Error == "" {
+		fmt.Println(format.FormatOutput(report, outputFormat))
+	}
 	if !quiet && (report.Resumes > 0 || report.Compactions > 0) {
 		fmt.Fprintf(os.Stderr, "opcode: %d automatic resume(s), %d compaction(s), $%.2f spent; session %s\n", report.Resumes, report.Compactions, report.Cost, sess.ID)
 	}
-
 	logging.Info("Non-interactive run completed", "session_id", sess.ID, "outcome", report.Outcome)
-	if report.Outcome == "partial" || report.Outcome == "blocked" {
-		return &ExitError{Code: 2} // the reply printed; the task did not finish
+	return exit
+}
+
+// latestChecks is each check's last result, in the order checks first ran.
+func latestChecks(receipts []workflow.Receipt) []format.Check {
+	var checks []format.Check
+	for _, receipt := range receipts {
+		i := slices.IndexFunc(checks, func(c format.Check) bool { return c.Name == receipt.Name })
+		if i < 0 {
+			checks = append(checks, format.Check{Name: receipt.Name})
+			i = len(checks) - 1
+		}
+		checks[i].Passed = receipt.Passed
 	}
-	return nil
+	return checks
 }
 
 // recordAutonomy adds what kept the run going on its own: the notes the agent
 // left when it resumed or compacted, and what the session spent.
 func (a *App) recordAutonomy(ctx context.Context, session string, report *format.Result) {
+	if a.Messages == nil {
+		return
+	}
 	if msgs, err := a.Messages.List(ctx, session); err == nil {
 		for _, msg := range msgs {
 			text := msg.Content().String()

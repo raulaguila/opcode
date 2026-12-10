@@ -15,4 +15,6 @@ func TestJSONCarriesTheOutcomeForAutomation(t *testing.T) {
 	require.Equal(t, "s", got["session_id"])
 	require.Equal(t, []any{}, got["files_changed"], "an empty list, not null")
 	require.Equal(t, []any{}, got["checks"])
+	require.EqualValues(t, ResultVersion, got["version"], "automation can tell the format it reads")
+	require.NotContains(t, got, "error", "no error field on a run that ended normally")
 }

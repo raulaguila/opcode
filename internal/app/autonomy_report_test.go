@@ -10,6 +10,7 @@ import (
 	"github.com/raulaguila/opcode/internal/format"
 	"github.com/raulaguila/opcode/internal/message"
 	"github.com/raulaguila/opcode/internal/session"
+	"github.com/raulaguila/opcode/internal/workflow"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,4 +45,9 @@ func TestHeadlessReportCountsResumesCompactionsAndCost(t *testing.T) {
 	require.Equal(t, 2, report.Resumes)
 	require.Equal(t, 1, report.Compactions)
 	require.InDelta(t, 0.42, report.Cost, 1e-9)
+}
+
+func TestReportShowsEachChecksLatestResult(t *testing.T) {
+	checks := latestChecks([]workflow.Receipt{{Name: "test", Passed: false}, {Name: "lint", Passed: true}, {Name: "test", Passed: true}})
+	require.Equal(t, []format.Check{{Name: "test", Passed: true}, {Name: "lint", Passed: true}}, checks)
 }

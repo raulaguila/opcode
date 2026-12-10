@@ -90,8 +90,21 @@ só mostrar o endereço.
 
 `opcode -p "pedido"` roda um pedido sem interface. O pedido também pode vir pela
 entrada padrão (`git diff | opcode -p "revise"` ou `opcode < pedido.txt`, até
-1 MiB). Com `-f json`, a saída traz `response`, `outcome`, `session_id`,
-`files_changed` e `checks`.
+1 MiB). Com `-f json`, a saída é um relatório impresso em todo desfecho,
+inclusive erro, para quem automatiza ler sempre o mesmo formato:
+
+| Campo | Conteúdo |
+| --- | --- |
+| `version` | versão do formato (`1`); muda só se um campo mudar de sentido ou sair |
+| `outcome` | `completed`, `planned`, `partial`, `blocked`, `cost_limit`, `cancelled` ou `error` |
+| `error` | por que parou antes, nos três últimos desfechos |
+| `response` | a resposta final |
+| `summary` | o resumo com que a tarefa foi fechada |
+| `session_id` | a conversa, para continuar com `--resume` |
+| `files_changed` | arquivos alterados |
+| `checks` | último resultado de cada check (`name`, `passed`) |
+| `resumes`, `compactions` | retomadas e compactações automáticas |
+| `cost`, `duration_ms` | gasto em dólares e duração |
 
 | Saída | Significado |
 | --- | --- |

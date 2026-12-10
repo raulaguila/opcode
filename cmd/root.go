@@ -156,7 +156,8 @@ to assist developers in writing, debugging, and understanding code directly from
 		}{{"max-steps", &loadedConfig.Runtime.MaxSteps}, {"max-seconds", &loadedConfig.Runtime.MaxSeconds}, {"tool-budget", &loadedConfig.Runtime.ToolBudget}, {"first-token-timeout", &loadedConfig.Runtime.FirstTokenTimeout}, {"idle-timeout", &loadedConfig.Runtime.IdleTimeout}} {
 			if cmd.Flags().Changed(entry.flag) {
 				value, _ := cmd.Flags().GetInt(entry.flag)
-				if value < 1 {
+				// 0 lifts the step and time caps, as in the configuration.
+				if value < 0 || value == 0 && entry.flag != "max-steps" && entry.flag != "max-seconds" {
 					return fmt.Errorf("--%s must be positive", entry.flag)
 				}
 				*entry.target = value
@@ -462,8 +463,8 @@ func init() {
 	rootCmd.Flags().BoolP("quiet", "q", false, "Hide spinner in non-interactive mode")
 	rootCmd.Flags().String("mode", "", "Initial mode: ask, plan or execute")
 	addResumeFlag(rootCmd)
-	rootCmd.Flags().Int("max-steps", 0, "Maximum model requests per turn (1–200)")
-	rootCmd.Flags().Int("max-seconds", 0, "Maximum turn duration including user waits (seconds, 1–7200)")
+	rootCmd.Flags().Int("max-steps", 0, "Maximum model requests per turn (0–500; 0: no cap)")
+	rootCmd.Flags().Int("max-seconds", 0, "Maximum turn duration including user waits (seconds, 0–86400; 0: no cap)")
 	rootCmd.Flags().Int("tool-budget", 0, "Maximum bytes of tool results per turn (4096–1048576)")
 	rootCmd.Flags().Int("first-token-timeout", 0, "Maximum wait for initial model output (seconds, 1–1800)")
 	rootCmd.Flags().Int("idle-timeout", 0, "Maximum model streaming inactivity (seconds, 1–600)")

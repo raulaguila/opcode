@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"os"
 	"testing"
 
 	"github.com/raulaguila/opcode/internal/llm/agent"
@@ -89,4 +92,24 @@ func TestRefusedOperationIsNotReportedAsSuccess(t *testing.T) {
 	report := finalReport(agent.AgentEvent{Message: reply, Outcome: "completed"}, "s")
 	require.Equal(t, "blocked", report.Outcome)
 	require.Contains(t, report.Response, "Permission denied")
+}
+
+func TestJSONReportIsPrintedWhenTheRunStopsEarly(t *testing.T) {
+	events := make(chan pubsub.Event[session.Session])
+	coder := &costlyAgent{sessions: events, cancelled: make(chan struct{})}
+	app := &App{Sessions: costSessions{events: events}, Permissions: permission.NewPermissionService(), CoderAgent: coder, MaxCost: 0.5}
+	read, write, err := os.Pipe()
+	require.NoError(t, err)
+	stdout := os.Stdout
+	os.Stdout = write
+	runErr := app.RunNonInteractive(context.Background(), "test", "json", true, false)
+	os.Stdout = stdout
+	write.Close()
+	raw, _ := io.ReadAll(read)
+	require.Error(t, runErr)
+	var report map[string]any
+	require.NoError(t, json.Unmarshal(raw, &report), string(raw))
+	require.Equal(t, "cost_limit", report["outcome"])
+	require.Contains(t, report["error"], "cost limit of $0.50")
+	require.EqualValues(t, 1, report["version"])
 }

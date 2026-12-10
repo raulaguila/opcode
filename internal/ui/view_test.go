@@ -145,3 +145,22 @@ func TestACommandWithoutItsOwnCallShowsInTheTurnItRanIn(t *testing.T) {
 	view = ansi.Strip(m.renderTranscript(100))
 	require.Greater(t, strings.Index(view, "make lint"), strings.Index(view, "FINAL_ANSWER"), "one started after the answer follows it")
 }
+
+func TestTranscriptKeepsOnlyWhatItDraws(t *testing.T) {
+	call := func(id, name string) message.ToolCall {
+		return message.ToolCall{ID: id, Name: name, Input: `{"command":"go test"}`, Finished: true}
+	}
+	messages := shownAll([]message.Message{
+		{Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "veja"}, message.BinaryContent{Path: "a.png", MIMEType: "image/png", Data: make([]byte, 1<<20)}}},
+		{Role: message.Assistant, Parts: []message.ContentPart{call("1", "view"), call("2", "bash")}},
+		{Role: message.Tool, Parts: []message.ContentPart{
+			message.ToolResult{ToolCallID: "1", Content: strings.Repeat("x", 30000), Metadata: `{"additions":1}`},
+			message.ToolResult{ToolCallID: "2", Content: "FAIL", IsError: true},
+		}},
+	})
+	require.Nil(t, messages[0].BinaryContent()[0].Data, "image bytes stay in the database")
+	results := messages[2].ToolResults()
+	require.Empty(t, results[0].Content, "a file read is not drawn")
+	require.Equal(t, `{"additions":1}`, results[0].Metadata)
+	require.Equal(t, "FAIL", results[1].Content, "command output is drawn")
+}

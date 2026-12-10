@@ -136,6 +136,7 @@ func New(a *app.App, initial ...session.Session) *Model {
 			if m.messages, err = a.Messages.List(context.Background(), m.session.ID); err != nil {
 				m.notice = textFor("Não foi possível ler a conversa: ", "Could not read the conversation: ") + err.Error()
 			}
+			m.messages = shownAll(m.messages)
 			m.setApproval(m.policy)
 			m.poll()
 		}
@@ -606,9 +607,55 @@ func (m *Model) tick() tea.Cmd {
 	return tea.Tick(delay, func(time.Time) tea.Msg { return tickMsg{} })
 }
 
+// shown keeps of a message what the screen draws, for the whole session:
+// no image bytes or provider state, and tool output only where the
+// transcript shows it (commands and answered questions); the rest stays in
+// the database, where export and the agent read it. tool names a call ID
+// (results rarely carry their tool's name).
+func shown(msg message.Message, tool func(id string) string) message.Message {
+	msg = message.HistorySnapshot(msg)
+	for i, part := range msg.Parts {
+		result, ok := part.(message.ToolResult)
+		if !ok || result.Content == "" {
+			continue
+		}
+		switch cmp.Or(result.Name, tool(result.ToolCallID)) {
+		case "", "bash", "process_start", "ask_user_question", "ask_user_questions":
+		default:
+			result.Content = ""
+			msg.Parts[i] = result
+		}
+	}
+	return msg
+}
+
+// callNames maps each tool call in messages to its tool.
+func callNames(messages []message.Message) func(string) string {
+	names := map[string]string{}
+	for _, msg := range messages {
+		for _, call := range msg.ToolCalls() {
+			names[call.ID] = call.Name
+		}
+	}
+	return func(id string) string { return names[id] }
+}
+
+func shownAll(messages []message.Message) []message.Message {
+	tool := callNames(messages)
+	for i := range messages {
+		messages[i] = shown(messages[i], tool)
+	}
+	return messages
+}
+
 // upsert keeps this conversation's messages in order as they stream.
 func (m *Model) upsert(event pubsub.Event[message.Message]) {
 	msg := event.Payload
+	if len(msg.ToolResults()) > 0 { // the calls answered sit in earlier messages
+		msg = shown(msg, callNames(m.messages))
+	} else {
+		msg = message.HistorySnapshot(msg)
+	}
 	if msg.SessionID != m.session.ID || m.session.ID == "" {
 		return
 	}

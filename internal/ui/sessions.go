@@ -494,7 +494,7 @@ func (m *Model) openSession(s session.Session) {
 		// An empty screen would look like a lost conversation.
 		m.notice = textFor("Não foi possível ler a conversa: ", "Could not read the conversation: ") + err.Error()
 	} else {
-		m.messages = messages
+		m.messages = shownAll(messages)
 	}
 	m.busy = m.app.CoderAgent != nil && m.app.CoderAgent.IsSessionBusy(s.ID)
 	m.follow = true

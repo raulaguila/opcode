@@ -204,7 +204,7 @@ async function openModels(provider = "") {
   const roles = ["coder", "task", "title", "summarizer"];
   const roleName = (r) => ({ task: t("tarefas", "tasks"), title: t("títulos", "titles"), summarizer: t("resumos", "summaries") })[r] || "";
   let role = "coder";
-  const tabs = el("div", { class: "tabs" });
+  const tabs = el("div", { class: "tabs", "data-title": t("Provedores", "Providers") });
   const status = el("div", { class: "nothing" }, t("Carregando…", "Loading…"));
   const pane = el("div", { class: "pane" });
   const list = makeList({ items: [], onPick: (item) => use(item.model), onMove: () => drawPane() });
@@ -302,6 +302,7 @@ async function openModels(provider = "") {
       ? [["Enter", t("usar", "use")], ["Ctrl+D", t("ocultar detalhes", "hide details")], ["Tab", t("provedor", "provider")], ["Esc", t("fechar", "close"), true]]
       : [["Enter", t("usar", "use")], ["Tab", t("provedor", "provider")], ["Ctrl+A", t("função", "role")], ["Ctrl+D", t("detalhes", "details")], ["Ctrl+P", t("conexão", "connection")], ["Esc", t("fechar", "close"), true]]);
     wrap.replaceChildren();
+    wrap.className = details ? "" : "pick";
     if (details) { wrap.append(el("div", { class: "split" }, el("div", { class: "col" }, list.node), pane)); drawPane(); }
     else {
       wrap.append(tabs, search.node);
@@ -1059,7 +1060,8 @@ function handleShortcut(event) {
   if (buttonArrows(event)) return true;
   if (dialog) {
     if (event.key === "Enter" && document.activeElement?.tagName === "BUTTON") return false; // the button presses itself
-    if (dialog.key && dialog.key(event)) return true;
+    // A taken Enter must not also land in the composer the dialog hands focus back to.
+    if (dialog.key && dialog.key(event)) { if (event.key === "Enter") event.preventDefault(); return true; }
     if (dialog.list && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); dialog.list.move(event.key === "ArrowDown" ? 1 : -1); return true; }
     if (event.key === "Escape") { event.preventDefault(); closeDialog(); return true; }
     return true; // a dialog keeps the keyboard

@@ -138,9 +138,13 @@ function failureCard(reason) {
 // shows. A redraw keeps the blocks that did not change and rebuilds from the
 // first that did, so a streaming reply leaves the rest of the page (and any
 // text selected in it) alone.
-function renderTranscript() {
+function atBottom() {
   const box = $("transcript");
-  const follow = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+}
+
+function renderTranscript(follow = atBottom()) {
+  const box = $("transcript");
   const blocks = [];
   const conversation = view.conversation;
   if (!conversation || conversation.messages.length === 0) {
@@ -245,6 +249,7 @@ function renderSide() {
   const c = view.conversation;
   const sections = [];
   const section = (title, meta, ...rows) => sections.push(el("section", {}, el("div", { class: "sh" }, el("b", {}, title), el("span", {}, meta)), ...rows));
+  const planSection = (goal, meta, ...rows) => sections.push(el("section", { class: "plan" }, el("div", { class: "sh" }, el("b", {}, t("Plano", "Plan")), el("span", { class: "goal" }, goal), el("span", {}, meta)), ...rows));
   const more = (total) => total > panelItems ? [el("div", { class: "key" }, `+${total - panelItems}`)] : [];
   const mark = (text, color) => el("span", { class: "mark", style: `color:var(--${color})` }, text);
 
@@ -258,14 +263,14 @@ function renderSide() {
     });
     const bar = el("div", { class: "pbar" + (done === steps.length ? " done" : "") }, el("i", { style: `width:${Math.round(done / steps.length * 100)}%` }));
     const criteria = (c.task.criteria || []).length ? [el("div", { class: "key" }, t("Resultado esperado: ", "Expected outcome: ") + c.task.criteria.join(", "))] : [];
-    section(t("PLANO", "PLAN"), `${done} ${t("de", "of")} ${steps.length}`, bar, ...rows, ...criteria);
+    planSection(c.task.objective || "", `${done}/${steps.length}`, bar, ...rows, ...criteria);
   }
 
   const files = changedFiles();
   if (files.length) {
     const rows = files.slice(-panelItems).map((f) => el("div", { class: "row click", title: t("ver diff", "see diff"), onclick: () => openChanges(f.name) },
       el("span", {}, f.name), el("span", {}, el("span", { class: "plus" }, "+" + f.added), " ", el("span", { class: "minus" }, "−" + f.removed))));
-    section(t("ALTERAÇÕES", "CHANGES"), `${files.length} ${files.length === 1 ? t("arquivo", "file") : t("arquivos", "files")}`, ...rows, ...more(files.length),
+    section(t("Alterações", "Changes"), `${files.length} ${files.length === 1 ? t("arquivo", "file") : t("arquivos", "files")}`, ...rows, ...more(files.length),
       el("div", { class: "key" }, t("Enter ver diff · /undo desfaz a última", "Enter see diff · /undo undoes the last")));
   }
 
@@ -276,21 +281,21 @@ function renderSide() {
       el("span", {}, r.passed ? mark("✓", "ok") : mark("✗", "danger"), r.name),
       el("span", {}, r.duration_ms ? shortDuration(r.duration_ms) : new Date(r.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))));
     for (const p of checks.slice(0, panelItems)) rows.push(el("div", { class: "row" }, el("span", {}, mark("●", "execute"), p.check), el("span", {}, shortDuration(p.seconds * 1000))));
-    section(t("VERIFICAÇÕES", "CHECKS"), String(receipts.length + checks.length), ...rows, ...more(receipts.length + checks.length));
+    section(t("Verificações", "Checks"), String(receipts.length + checks.length), ...rows, ...more(receipts.length + checks.length));
   }
 
   const queued = c.queued || [];
   if (queued.length) {
     const rows = queued.slice(0, panelItems).map((q, i) => el("div", { class: "row click", title: t("editar", "edit"), onclick: () => takeQueued(q, true) },
       el("span", {}, el("span", { class: "mark", style: "color:var(--muted)" }, String(i + 1)), q.content.split(/\s+/).join(" "))));
-    section(t("FILA", "QUEUE"), String(queued.length), ...rows, ...more(queued.length), el("div", { class: "key" }, t("↑ editar · Del remover", "↑ edit · Del remove")));
+    section(t("Fila", "Queue"), String(queued.length), ...rows, ...more(queued.length), el("div", { class: "key" }, t("↑ editar · Del remover", "↑ edit · Del remove")));
   }
 
   const background = (c.processes || []).filter((p) => !p.check);
   if (background.length) {
     const rows = background.slice(0, panelItems).map((p) => el("div", { class: "row" }, el("span", {}, mark("●", "ok"), p.command),
       el("span", {}, [p.port && ":" + p.port, p.host ? "host" : "sandbox"].filter(Boolean).join(" · "))));
-    section(t("PROCESSOS", "PROCESSES"), String(background.length), ...rows, ...more(background.length));
+    section(t("Processos", "Processes"), String(background.length), ...rows, ...more(background.length));
   }
   side.replaceChildren(...sections);
 }
@@ -434,7 +439,7 @@ function renderFrame() {
   $("hint").innerHTML = "";
   if (busy) $("hint").append(t("Mensagens entram na fila · ", "Messages queue up · "), el("b", {}, "Esc"), t(" cancela", " cancels"));
   if (view.conversation?.queued?.length) $("hint").append(" · ", el("b", {}, "↑"), t(" editar fila", " edit queue"));
-  else $("hint").append(el("b", {}, "Shift+Tab"), t(" modo · ", " mode · "), el("b", {}, "/"), t(" comandos · ", " commands · "), el("b", {}, "@"), t(" arquivos · ", " files · "), el("b", {}, "Shift+Enter"), t(" nova linha", " new line"));
+  else if (!busy) $("hint").append(el("b", {}, "Shift+Tab"), t(" modo · ", " mode · "), el("b", {}, "/"), t(" comandos · ", " commands · "), el("b", {}, "@"), t(" arquivos · ", " files · "), el("b", {}, "Shift+Enter"), t(" nova linha", " new line"));
   $("input").placeholder = deciding ? t("Rascunho preservado enquanto você decide", "Draft kept while you decide") : busy ? t("Mensagem entra na fila", "Message joins the queue") : "";
   const narrow = window.innerWidth < 760; // the proposal's compact screen abbreviates
   const policy = view.policy === "auto" ? "Auto" : "Sandbox";
@@ -474,10 +479,12 @@ function renderFrame() {
 }
 
 function render() {
+  // The panel and cards change the transcript's size: ask before, scroll after.
+  const follow = atBottom();
   renderFrame();
-  renderTranscript();
   renderWork();
   renderSide();
+  renderTranscript(follow);
 }
 
 async function loadState() {

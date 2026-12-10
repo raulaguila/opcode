@@ -9,8 +9,8 @@
 <body>
 <div class="term" id="app">
   <header class="top">
-    <span><b>opcode</b> · <span id="workspace"></span><span id="branch-wrap"> · <span id="branch" class="ok"></span></span> · <button type="button" class="plain" id="title-wrap"><span id="title-label">conversa</span> <b id="title"></b></button></span>
-    <span class="chips"><button type="button" class="plain" id="model"></button><span id="meter"></span></span>
+    <span><b class="brand">◆ opcode</b> <span id="workspace"></span><span id="branch-wrap"> · <span id="branch"></span></span> · <button type="button" class="plain" id="title-wrap"><span id="title-label">conversa</span> <b id="title"></b></button></span>
+    <span class="chips"><button type="button" class="plain" id="model"></button><span id="meter"></span><button type="button" class="badge" id="mode" title="Shift+Tab"></button></span>
   </header>
 
   <div class="body">
@@ -21,13 +21,12 @@
 
   <div class="composer-wrap">
     <div class="composer" id="composer">
-      <button type="button" class="lbl" id="mode" title="Shift+Tab"></button>
       <div class="input-row">
-        <span class="prompt" aria-hidden="true">❯</span>
+        <span class="prompt" aria-hidden="true">›</span>
         <textarea id="input" rows="1" aria-label="Mensagem" autofocus></textarea>
       </div>
-      <span class="hint" id="hint"></span>
     </div>
+    <span class="hint" id="hint"></span>
   </div>
 
   <footer class="foot">

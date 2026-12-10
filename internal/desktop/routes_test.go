@@ -92,6 +92,13 @@ func TestStreamingRepliesAreNotCached(t *testing.T) {
 	require.Contains(t, rendered.replies, "whole reply")
 }
 
+func TestRepliesRenderTablesButNoRawHTML(t *testing.T) {
+	html, _ := renderReply("| a | b |\n|---|---|\n| 1 | ~~2~~ |\n\n<script>alert(1)</script>", false)
+	require.Contains(t, html, "<table>")
+	require.Contains(t, html, "<del>2</del>")
+	require.NotContains(t, html, "<script>")
+}
+
 func TestLongConversationRepliesStayRendered(t *testing.T) {
 	rendered.Lock()
 	clear(rendered.replies)

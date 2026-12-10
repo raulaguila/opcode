@@ -40,6 +40,7 @@ import (
 	"github.com/raulaguila/opcode/internal/session"
 	"github.com/raulaguila/opcode/internal/workflow"
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
 )
 
 //go:embed web
@@ -561,7 +562,8 @@ func beginRenderPass() {
 	rendered.Unlock()
 }
 
-var markdown = goldmark.New()
+// GFM, as models write it: tables, strikethrough, task lists and bare links.
+var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
 
 // renderReply is a reply's HTML and its first citation ("store.go:45").
 // Only finished replies are kept: each streamed prefix would evict them.

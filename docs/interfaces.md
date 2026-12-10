@@ -15,14 +15,17 @@ são respondidas ali mesmo quando há uma pessoa nele (`[s/N]`, escolhas
 numeradas ou texto livre). O resultado sai em stdout, como texto ou, com
 `-f json`, como relatório versionado; veja [Automação](../README.md#automação).
 
-O app segue a proposta visual dos protótipos: transcrição com a sua mensagem
-numa barra violeta e a resposta numa barra azul, passos das ferramentas
-agrupados por resultado (`✓ editou store.go +14 −1`, `● go test ./...
-executando · 12s`), campo de mensagem com a cor do modo (Perguntar azul,
-Planejar âmbar, Executar laranja), um cabeçalho com pasta, branch, conversa,
-modelo, raciocínio, contexto e custo, e um rodapé com a política de aprovação,
-a atividade e a fila. Com 1000 px ou mais, um painel à direita reúne plano,
-alterações, verificações (com a duração de cada uma), fila e processos.
+O app segue a proposta visual dos protótipos: um cabeçalho com `◆ opcode`,
+pasta, branch, conversa, modelo, contexto e o modo num selo colorido
+(Perguntar azul, Planejar âmbar, Executar laranja); a sua mensagem com `›`
+violeta, os passos das ferramentas recuados e agrupados por resultado
+(`✓ editou store.go +14 −1`, `● go test ./... executando · 12s`); o campo de
+mensagem com a borda na cor do modo e as teclas logo abaixo; e um rodapé com a
+política de aprovação, a atividade e a fila. Com 1000 px ou mais, um painel à
+direita (440 px a partir de 1200 px) reúne o plano com o objetivo, alterações,
+verificações (com a duração de cada uma), fila e processos. Os diálogos têm
+título no topo e teclas no rodapé; o seletor de modelos lista os provedores à
+esquerda.
 Perguntas e aprovações ficam acima do campo de mensagem.
 
 Os protótipos estão em [docs/prototipos](prototipos/README.md).

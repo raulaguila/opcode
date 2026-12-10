@@ -249,7 +249,11 @@ func (s *Store) RecordCheck(ctx context.Context, id string, r Receipt) error {
 func (t Task) ValidationProblem(commands map[string]string) string {
 	required := t.requiredValidationNames()
 	if len(required) == 0 && t.Changed && !(t.HasFileChanges() && !t.WorkspaceRequired && len(commands) == 0) {
-		return "Changes require checks for the current revision; configure checks and run run_checks"
+		if len(commands) == 0 {
+			// The model cannot add checks itself; without this it retries completed until the repair limit.
+			return "Changes require checks, but this project configures none and only the user can add them; bash results do not count. Do not retry completed: call finish_task with status partial and say validation is pending until checks are configured"
+		}
+		return "Changes require checks for the current revision; run run_checks"
 	}
 
 	for _, name := range required {

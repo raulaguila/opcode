@@ -128,3 +128,20 @@ func TestFileReceiptBoundsRejectInvalidOrOversizedStateAtomically(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, files, task.FileChanges)
 }
+
+func TestValidationProblemWithoutConfiguredChecksAsksForPartial(t *testing.T) {
+	ctx := context.Background()
+	s := workflow.New(nil, t.TempDir(), workflow.Execute)
+	_, err := s.BeginTurn(ctx, "s", true)
+	require.NoError(t, err)
+	_, err = s.Observe(ctx, "s", "before")
+	require.NoError(t, err)
+	_, err = s.Observe(ctx, "s", "after")
+	require.NoError(t, err)
+	task, err := s.Get(ctx, "s")
+	require.NoError(t, err)
+	require.Contains(t, task.ValidationProblem(nil), "status partial")
+	require.NotContains(t, task.ValidationProblem(map[string]string{"test": "go test ./..."}), "status partial")
+	_, err = s.Finish(ctx, "s", "partial", "Fixed; validation pending until checks are configured", nil)
+	require.NoError(t, err)
+}

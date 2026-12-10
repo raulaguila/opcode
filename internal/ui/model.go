@@ -139,6 +139,7 @@ func New(a *app.App, initial ...session.Session) *Model {
 			m.messages = shownAll(m.messages)
 			m.setApproval(m.policy)
 			m.poll()
+			m.noticeInterrupted()
 		}
 	}
 	return m

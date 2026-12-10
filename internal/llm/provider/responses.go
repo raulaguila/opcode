@@ -149,7 +149,9 @@ func (o *openaiClient) responsesAssistantInput(msg message.Message) []any {
 		}
 	}
 	if text := msg.Content().String(); text != "" {
-		input = append(input, object{"role": "assistant", "content": []object{{"type": "output_text", "text": text}}})
+		// Plain string content: compatible servers reject output_text parts in
+		// an input message that has no id, as compaction notes have.
+		input = append(input, object{"role": "assistant", "content": text})
 	}
 	for _, call := range msg.ToolCalls() {
 		input = append(input, object{"type": "function_call", "call_id": call.ID, "name": call.Name, "arguments": call.Input})

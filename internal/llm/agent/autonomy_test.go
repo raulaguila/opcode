@@ -86,3 +86,16 @@ func TestAutomaticLocalContextFitsAQuarterOfMemory(t *testing.T) {
 	model.ContextAuto = false
 	require.EqualValues(t, 1<<20, capLocalContext(model, 64<<30, "http://127.0.0.1:11434").ContextWindow, "a chosen context stays")
 }
+
+func TestSummaryDropsOldestTurnsWithoutOrphanResults(t *testing.T) {
+	history := []message.Message{
+		{ID: "ask", Role: message.User},
+		{ID: "call", Role: message.Assistant},
+		{ID: "result", Role: message.Tool},
+		{ID: "reply", Role: message.Assistant},
+		{ID: "summarize", Role: message.User},
+	}
+	next := dropOldestTurn(history)
+	require.Equal(t, []string{"ask", "reply", "summarize"}, []string{next[0].ID, next[1].ID, next[2].ID}, "the call's result goes with it")
+	require.Len(t, history, 5, "the caller's history is untouched")
+}

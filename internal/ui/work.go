@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image/color"
 	"slices"
@@ -50,11 +51,16 @@ func (m *Model) poll() {
 			m.question = nil
 		}
 	}
-	// A request made while another conversation was open had no card, and the agent waits for it.
+	// A request made while another conversation was open had no card, and the
+	// agent waits for it; one that lapsed or was cancelled loses its card.
 	if pending, ok := m.app.Permissions.(interface {
 		PendingRequests(string) []permission.PermissionRequest
-	}); ok && m.approval == nil {
-		if requests := pending.PendingRequests(m.session.ID); len(requests) > 0 {
+	}); ok {
+		requests := pending.PendingRequests(m.session.ID)
+		if m.approval != nil && !slices.ContainsFunc(requests, func(r permission.PermissionRequest) bool { return r.ID == m.approval.ID }) {
+			m.approval, m.fullDiff = nil, false
+		}
+		if m.approval == nil && len(requests) > 0 {
 			m.approval = &requests[0]
 		}
 	}
@@ -484,6 +490,8 @@ func explain(reason string) string {
 func failureTitle(reason string) string {
 	lower := strings.ToLower(reason)
 	switch {
+	case strings.Contains(lower, "task interrupted"):
+		return textFor("Tarefa interrompida no meio", "Task interrupted midway")
 	case strings.Contains(lower, "context canceled"), strings.Contains(lower, "cancel"):
 		return textFor("Execução cancelada", "Run cancelled")
 	case strings.Contains(lower, "out of memory"):
@@ -506,6 +514,21 @@ func failureTitle(reason string) string {
 		return textFor("A resposta passou do limite de tokens de saída", "The reply hit the output token limit")
 	}
 	return textFor("A execução parou com um erro", "The run stopped with an error")
+}
+
+// errInterrupted is a task found unfinished with nothing running: opcode
+// closed, or the machine stopped, in the middle of it.
+var errInterrupted = errors.New("task interrupted: opcode closed while it was in progress")
+
+// noticeInterrupted offers to pick an unfinished task back up, as the card
+// of any other stop does; resuming sends the agent back to its saved plan.
+func (m *Model) noticeInterrupted() {
+	if m.task.Status != "in_progress" || m.busy || m.failure != nil {
+		return
+	}
+	m.failure = errInterrupted
+	m.lastText = "Continue the task from the saved plan: check what is already done in the files, then do the remaining steps and finish it."
+	m.layout()
 }
 
 func (m *Model) failureKey(key string) (tea.Cmd, bool) {
@@ -534,6 +557,8 @@ func (m *Model) failureKey(key string) (tea.Cmd, bool) {
 func cause(reason string) string {
 	lower := strings.ToLower(reason)
 	switch {
+	case strings.Contains(lower, "task interrupted"):
+		return textFor("O opcode fechou com ela em andamento; Retomar continua pelo plano salvo.", "opcode closed while it ran; Resume continues from the saved plan.")
 	case strings.Contains(lower, "output token limit"):
 		return textFor("Aumente os tokens de saída da conexão (Conexões › Avançado) ou use outro modelo.", "Raise the connection's output tokens (Connections › Advanced) or use another model.")
 	case strings.Contains(lower, "connection refused"), strings.Contains(lower, "deadline exceeded"), strings.Contains(lower, "no such host"):

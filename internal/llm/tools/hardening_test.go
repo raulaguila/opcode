@@ -475,3 +475,19 @@ func TestBackgroundStartPermissionAndExpiry(t *testing.T) {
 	require.True(t, response.IsError)
 	require.Contains(t, response.Content, `"timed_out":true`)
 }
+func TestEditWithoutReadCarriesTheTextSoTheRetrySucceeds(t *testing.T) {
+	path := filepath.Join(workspaceTestDir(t), "unread.txt")
+	require.NoError(t, os.WriteFile(path, []byte("alpha\nbeta\n"), 0600))
+	p := &denyingPermissions{allow: func(permission.CreatePermissionRequest) bool { return true }}
+	edit := NewEditTool(nil, p)
+	params := toolInput(EditParams{FilePath: path, OldString: "beta", NewString: "gamma"})
+	refused, err := edit.Run(toolContext(), params)
+	require.NoError(t, err)
+	require.True(t, refused.IsError)
+	require.Contains(t, refused.Content, "beta", "the refusal shows the current text")
+	done, err := edit.Run(toolContext(), params)
+	require.NoError(t, err)
+	require.False(t, done.IsError, done.Content)
+	raw, _ := os.ReadFile(path)
+	require.Equal(t, "alpha\ngamma\n", string(raw))
+}

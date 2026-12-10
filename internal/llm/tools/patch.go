@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"sort"
 
@@ -239,7 +238,7 @@ func validatePatchRead(ctx context.Context, filePath string) (ToolResponse, erro
 	}
 
 	if getLastReadTime(absPath).IsZero() {
-		return NewTextErrorResponse(fmt.Sprintf("you must read the file %s before patching it. Use the view tool first", filePath)), nil
+		return readFirst(ctx, absPath, "you must read "+filePath+" before patching it"), nil
 	}
 
 	fileInfo, err := statFile(ctx, absPath)
@@ -257,10 +256,7 @@ func validatePatchRead(ctx context.Context, filePath string) (ToolResponse, erro
 	modTime := fileInfo.ModTime()
 	lastRead := getLastReadTime(absPath)
 	if modTime.After(lastRead) {
-		return NewTextErrorResponse(
-			fmt.Sprintf("file %s has been modified since it was last read (mod time: %s, last read: %s)",
-				absPath, modTime.Format(time.RFC3339), lastRead.Format(time.RFC3339),
-			)), nil
+		return readFirst(ctx, absPath, "file "+absPath+" has changed since it was last read"), nil
 	}
 	return ToolResponse{}, nil
 }

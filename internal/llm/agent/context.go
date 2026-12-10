@@ -317,10 +317,29 @@ func auxiliaryBudgetTools(name config.AgentName, p provider.Provider, history []
 			return nil, err
 		}
 	}
+	// Still too long, as a history needing compaction is: the oldest turns
+	// go, keeping the first request and the final instruction, so a summary
+	// can still be made of what remains.
+	for !status.Fits && len(history) > 2 {
+		history = dropOldestTurn(history)
+		if status, err = probe.estimateProviderContext(p, history, ts); err != nil {
+			return nil, err
+		}
+	}
 	if !status.Fits {
 		return nil, fmt.Errorf("%w for %s: input estimate %d, output %d, safety %d, window %d", ErrContextLimit, name, status.EstimatedInputTokens, status.ReservedOutputTokens, status.SafetyTokens, status.ContextWindow)
 	}
 	return history, nil
+}
+
+// dropOldestTurn removes the message after the first, then any tool results
+// left without their call, which providers reject.
+func dropOldestTurn(history []message.Message) []message.Message {
+	history = slices.Delete(slices.Clone(history), 1, 2)
+	for len(history) > 2 && history[1].Role == message.Tool {
+		history = slices.Delete(history, 1, 2)
+	}
+	return history
 }
 
 func (a *agent) estimateProviderContext(p provider.Provider, history []message.Message, ts []tools.BaseTool) (ContextStatus, error) {

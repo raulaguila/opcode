@@ -297,3 +297,46 @@ func TestApprovalWaitsForItsConversation(t *testing.T) {
 	m.answerApproval("1")
 	require.True(t, <-asked)
 }
+
+func TestApprovalCardLeavesWhenItsRequestEnds(t *testing.T) {
+	_, err := config.Load(t.TempDir(), false)
+	require.NoError(t, err)
+	service := permission.NewPermissionService()
+	service.Subscribe(context.Background())
+	require.NoError(t, service.(permission.ApprovalPolicies).SetApprovalPolicy("busy", permission.ApprovalSandboxed, t.TempDir()))
+	ctx, cancel := context.WithCancel(context.Background())
+	asked := make(chan bool, 1)
+	go func() {
+		asked <- service.Request(ctx, permission.CreatePermissionRequest{SessionID: "busy", ToolName: "bash", Action: "execute", Path: "/"})
+	}()
+	pending := service.(interface {
+		PendingRequests(string) []permission.PermissionRequest
+	})
+	require.Eventually(t, func() bool { return len(pending.PendingRequests("busy")) == 1 }, time.Second, time.Millisecond)
+	m := New(&app.App{Permissions: service, Messages: emptyMessages{}, Sessions: &clearableSessions{}})
+	m.width, m.height = 100, 40
+	m.openSession(session.Session{ID: "busy"})
+	require.NotNil(t, m.approval)
+
+	cancel() // as when runtime.waitSeconds passes unanswered
+	require.False(t, <-asked)
+	m.poll()
+	require.Nil(t, m.approval, "nobody is waiting for that answer any more")
+}
+
+func TestUnfinishedTaskFoundAtRestOffersResume(t *testing.T) {
+	m := New(nil)
+	m.width, m.height = 100, 40
+	m.task = workflow.Task{Status: "in_progress"}
+	m.busy = true
+	m.noticeInterrupted()
+	require.Nil(t, m.failure, "a live run is not interrupted")
+	m.busy = false
+	m.noticeInterrupted()
+	require.ErrorIs(t, m.failure, errInterrupted)
+	require.Contains(t, ansi.Strip(m.failureView()), "Task interrupted")
+	require.Contains(t, m.lastText, "saved plan", "Ctrl+R sends the agent back to its plan")
+	m.task.Status, m.failure = "completed", nil
+	m.noticeInterrupted()
+	require.Nil(t, m.failure)
+}

@@ -1,6 +1,7 @@
 package evaluation
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +17,7 @@ import (
 func TestAutonomyCasesLoadAndTheirChecksTellWorkFromNone(t *testing.T) {
 	suite, _, err := Load("testdata/autonomy.json")
 	require.NoError(t, err)
-	require.Len(t, suite.Cases, 3)
+	require.Len(t, suite.Cases, 4)
 	solved := map[string]map[string]string{
 		"autonomy_build_from_spec":          {"data/a.csv": "sku,qty\nx,1" /* no final newline: still two lines */, "data/b.csv": "sku,qty\ny,2\n", "data/c.csv": "sku,qty\nz,3\n", "report.txt": "3\n"},
 		"autonomy_decides_without_a_person": {"config.txt": "database=sqlite\n"},
@@ -27,6 +28,11 @@ func TestAutonomyCasesLoadAndTheirChecksTellWorkFromNone(t *testing.T) {
 		}
 		solved["autonomy_multi_file_rename"][filepath.Join("svc", "user"+strconv.Itoa(i)+".txt")] = "result := loadUser(id)\n"
 	}
+	var index string
+	for i := 1; i <= 12; i++ {
+		index += fmt.Sprintf("part%02d K%03d\r\n", i, i*37%1000) // a Windows line end still counts
+	}
+	solved["autonomy_long_reading_survives_compaction"] = map[string]string{"index.txt": index}
 	for _, c := range suite.Cases {
 		for name, command := range c.Checks {
 			root := t.TempDir()

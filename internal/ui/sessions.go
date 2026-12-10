@@ -498,5 +498,7 @@ func (m *Model) openSession(s session.Session) {
 	}
 	m.busy = m.app.CoderAgent != nil && m.app.CoderAgent.IsSessionBusy(s.ID)
 	m.follow = true
+	m.failure, m.showFailure = nil, false // another conversation's
 	m.poll() // nothing else reads the plan of a conversation at rest
+	m.noticeInterrupted()
 }

@@ -300,6 +300,11 @@ type transcriptPaint struct {
 func (p *transcriptPaint) conversation() {
 	latest, turn := lastReplies(p.m.messages), 0
 	for _, msg := range p.m.messages {
+		if line := resumeLine(msg); line != "" {
+			p.flushSteps()
+			p.add(p.indented([]string{on(P.Ground, P.Ask).Render("│") + on(P.Ground, P.Ground).Render(" ") + line}), true)
+			continue
+		}
 		if msg.IsApplication() || msg.Role == message.Tool {
 			continue
 		}
@@ -727,7 +732,7 @@ func (m *Model) composerView() string {
 	}
 	legend := config.Text("Shift+Tab modo · / comandos · @ arquivos · "+newline+" nova linha", "Shift+Tab mode · / commands · @ files · "+newline+" new line")
 	if len(m.queued) > 0 {
-		legend += textFor(" · ↑ editar fila", " · ↑ edit queue")
+		legend += textFor(" · ↑ editar fila · Ctrl+G envia agora", " · ↑ edit queue · Ctrl+G sends now")
 	}
 	if len(m.mention) > 0 {
 		legend = config.Text("↑↓ escolher · Tab inserir · Esc fechar", "↑↓ choose · Tab insert · Esc close")
@@ -947,4 +952,21 @@ func (m *Model) rate() (speed float64, live, waiting bool) {
 		speed = float64(metrics.LastOutputTokens) * 1e9 / float64(metrics.LastOutputDurationNS)
 	}
 	return speed, false, false
+}
+
+// resumeLine shows the agent's own resume note as one line: which attempt
+// and what stopped it. Other application messages stay hidden.
+func resumeLine(msg message.Message) string {
+	if !msg.IsApplication() {
+		return ""
+	}
+	var n, of int
+	text := msg.Content().String()
+	if _, err := fmt.Sscanf(text, "Automatic resume %d of %d.", &n, &of); err != nil {
+		return ""
+	}
+	_, reason, _ := strings.Cut(text, "The run stopped: ")
+	reason, _, _ = strings.Cut(reason, ". Continue the task")
+	return on(P.Ground, P.Warning).Render(fmt.Sprintf(textFor("↻ Retomada automática %d de %d", "↻ Automatic resume %d of %d"), n, of)) +
+		on(P.Ground, P.Muted).Render(" · "+failureTitle(reason))
 }

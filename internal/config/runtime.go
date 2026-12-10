@@ -6,8 +6,8 @@ import "fmt"
 type RuntimeConfig struct {
 	WebSearch         bool   `json:"webSearch,omitempty"`
 	Mode              string `json:"mode,omitempty"`
-	MaxSteps          int    `json:"maxSteps,omitempty"`
-	MaxSeconds        int    `json:"maxSeconds,omitempty"`
+	MaxSteps          int    `json:"maxSteps,omitempty"` // 0: no cap; a run stops when it makes no progress
+	MaxSeconds        int    `json:"maxSeconds,omitempty"` // 0: no cap; idle and first-token timeouts still apply
 	ToolBudget        int    `json:"toolBudget,omitempty"`
 	FirstTokenTimeout int    `json:"firstTokenTimeout,omitempty"`
 	IdleTimeout       int    `json:"idleTimeout,omitempty"`
@@ -17,12 +17,6 @@ type RuntimeConfig struct {
 func (r RuntimeConfig) Defaults() RuntimeConfig {
 	if r.Mode == "" {
 		r.Mode = "execute"
-	}
-	if r.MaxSteps == 0 {
-		r.MaxSteps = 32
-	}
-	if r.MaxSeconds == 0 {
-		r.MaxSeconds = 1800
 	}
 	if r.ToolBudget == 0 {
 		r.ToolBudget = 384000
@@ -41,8 +35,8 @@ func (r RuntimeConfig) Validate() error {
 	if r.Mode != "ask" && r.Mode != "plan" && r.Mode != "execute" {
 		return fmt.Errorf("runtime.mode must be ask, plan or execute")
 	}
-	if r.MaxSteps < 1 || r.MaxSteps > 200 || r.MaxSeconds < 1 || r.MaxSeconds > 7200 || r.ToolBudget < 4096 || r.ToolBudget > 1048576 || r.FirstTokenTimeout < 1 || r.FirstTokenTimeout > 1800 || r.IdleTimeout < 1 || r.IdleTimeout > 600 {
-		return fmt.Errorf("invalid runtime limits: maxSteps 1–200, maxSeconds 1–7200, toolBudget 4096–1048576, firstTokenTimeout 1–1800 and idleTimeout 1–600 (seconds)")
+	if r.MaxSteps < 0 || r.MaxSteps > 500 || r.MaxSeconds < 0 || r.MaxSeconds > 86400 || r.ToolBudget < 4096 || r.ToolBudget > 1048576 || r.FirstTokenTimeout < 1 || r.FirstTokenTimeout > 1800 || r.IdleTimeout < 1 || r.IdleTimeout > 600 {
+		return fmt.Errorf("invalid runtime limits: maxSteps 0–500 (0: no cap), maxSeconds 0–86400 (0: no cap), toolBudget 4096–1048576, firstTokenTimeout 1–1800 and idleTimeout 1–600 (seconds)")
 	}
 	if r.EmbeddingModel != "" {
 		return EmbeddingConfig{DefaultEmbeddingEndpoint, r.EmbeddingModel}.Validate()

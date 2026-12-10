@@ -25,8 +25,14 @@ type generationState struct {
 	run                                         *generationRun
 	history                                     []message.Message
 	signatures                                  [][32]byte
+	seen                                        map[[32]byte]bool // every batch this run made, to tell new work from circling
+	stale                                       int               // batches in a row that only repeated earlier ones
 	repairs, contextRetries, finalAnswerRetries int
 }
+
+// stallSteps is how many batches in a row may only repeat earlier ones before
+// the run stops: the guard against circling now that steps have no cap.
+const stallSteps = 12
 
 func (a *agent) prepareGenerationHistory(ctx context.Context, sessionID, content string, attachmentParts []message.ContentPart, run *generationRun) ([]message.Message, error) {
 	msgs, err := a.generationMessages(ctx, sessionID, content)
@@ -82,6 +88,17 @@ func (g *generationState) recoverStream(agentMessage message.Message, err error)
 func (g *generationState) checkRepetition(agentMessage message.Message, toolResults *message.Message) error {
 	if toolResults != nil && len(agentMessage.ToolCalls()) > 0 && !g.agent.hasInstructions(g.sessionID) {
 		signature := toolSignature(agentMessage.ToolCalls(), toolResults)
+		if g.seen == nil {
+			g.seen = map[[32]byte]bool{}
+		}
+		if g.seen[signature] {
+			g.stale++
+		} else {
+			g.seen[signature], g.stale = true, 0
+		}
+		if g.stale >= stallSteps {
+			return fmt.Errorf("no progress in %d steps: each one repeated an earlier call; task saved for resumption", stallSteps)
+		}
 		g.signatures = append(g.signatures, signature)
 		if len(g.signatures) > 10 {
 			g.signatures = g.signatures[1:]
@@ -115,7 +132,7 @@ func (g *generationState) applyInstructions(continueTools bool) (bool, error) {
 		g.agent.prefetchTools(g.run, instruction.content)
 	}
 	if len(instructions) > 0 {
-		g.signatures = g.signatures[:0]
+		g.signatures, g.stale = g.signatures[:0], 0
 		g.repairs = 0
 		g.agent.Publish(pubsub.UpdatedEvent, AgentEvent{Type: AgentEventTypeInstructions, SessionID: g.sessionID, Progress: "New instructions applied"})
 	}
@@ -208,7 +225,7 @@ func (g *generationState) appendOperation(agentMessage message.Message, toolResu
 	}
 }
 func (g *generationState) advance() error {
-	if g.run.steps >= g.run.limits.MaxSteps {
+	if g.run.limits.MaxSteps > 0 && g.run.steps >= g.run.limits.MaxSteps {
 		return fmt.Errorf("agent step limit reached (%d); progress saved", g.run.limits.MaxSteps)
 	}
 	if g.run.toolBytes >= g.run.limits.ToolBudget {

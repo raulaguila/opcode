@@ -9,7 +9,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/models"
 )
@@ -30,7 +29,8 @@ type modelPicker struct {
 	loaded    map[string]models.OllamaRuntime
 	active    models.ModelID
 	loading   bool
-	details   bool
+	refreshed bool // the last load came from Ctrl+R
+	onProviders bool // Tab moved the cursor to the providers column
 	err       error
 	role      config.AgentName // which job the chosen model does; Ctrl+A cycles it
 }
@@ -124,18 +124,11 @@ func (m *Model) openModels() tea.Cmd {
 		picker.provider = picker.providers[0]
 	}
 	picker.listDialog = &listDialog{
-		title:        textFor("Escolher modelo", "Choose model"),
-		legend:       textFor("Enter usar · Tab provedor · ←→ contexto · Ctrl+R atualizar · Ctrl+D detalhes · Esc fechar", "Enter use · Tab provider · ←→ context · Ctrl+R refresh · Ctrl+D details · Esc close"),
-		searchPrompt: "⌕",
-		placeholder:  textFor("Buscar por nome ou ID", "Search by name or ID"),
-		width:        96,
-		list:         List{Grouped: true},
-		meta:         func(*listDialog) string { return picker.meta() },
-		header:       picker.tabs,
-		choose:       picker.choose,
-		keys:         picker.keys,
+		title:  textFor("Escolher modelo", "Choose model"),
+		width:  110,
+		choose: picker.choose,
+		keys:   picker.keys,
 	}
-	picker.setDetails(false)
 	m.dialog = picker
 	return picker.load()
 }
@@ -215,12 +208,8 @@ func (p *modelPicker) fill() {
 	for _, model := range p.catalog {
 		item := Item{ID: string(model.ID), Title: modelLabel(model), Value: model, Group: textFor("Locais", "Local")}
 		switch {
-		case model.EmbeddingOnly() && !p.details:
-			continue
 		case model.EmbeddingOnly():
-			item.Faint, item.Right = true, "embeddings"
-		case !p.details:
-			item.Right = modelFacts(model, model.ID == p.active)
+			continue // makes embeddings, not chat
 		}
 		if isCloud(model) {
 			item.Group = textFor("Nuvem", "Cloud")
@@ -251,7 +240,7 @@ func (p *modelPicker) fill() {
 	if len(items) > 0 && items[0].Mark != "" && isCloudGroup(items[0]) {
 		slices.SortStableFunc(items, func(a, b Item) int { return boolRank(isCloudGroup(a)) - boolRank(isCloudGroup(b)) })
 	}
-	p.list = List{Items: items, Grouped: !p.details}
+	p.list = List{Items: items}
 }
 
 func isCloudGroup(item Item) bool { return item.Group == textFor("Nuvem", "Cloud") }
@@ -278,6 +267,12 @@ func modelLabel(model models.Model) string {
 }
 
 func compactTokens(n int64) string {
+	if n >= 1<<20 && n%(1<<20) == 0 {
+		return fmt.Sprintf("%dM", n>>20)
+	}
+	if n >= 1_000_000 && n%1_000_000 == 0 {
+		return fmt.Sprintf("%dM", n/1_000_000)
+	}
 	if n >= 1024 && n%1024 == 0 {
 		return fmt.Sprintf("%dk", n/1024)
 	}
@@ -297,31 +292,6 @@ func ownContext(model models.Model) bool {
 	return ok && !saved.UsesAutomaticContext()
 }
 
-// modelFacts is the row's right side: "16k · ferramentas · em uso".
-func modelFacts(model models.Model, active bool) string {
-	var facts []string
-	if model.ContextWindow > 0 {
-		context := compactTokens(model.ContextWindow)
-		if model.ContextEstimated {
-			context = "~" + context
-		}
-		if ownContext(model) {
-			context += "*" // set on the model, not reported by the provider
-		}
-		facts = append(facts, context)
-	}
-	if model.SupportsTools != nil && *model.SupportsTools {
-		facts = append(facts, textFor("ferramentas", "tools"))
-	}
-	if model.SupportsAttachments {
-		facts = append(facts, textFor("imagens", "images"))
-	}
-	if active {
-		facts = append(facts, textFor("em uso", "in use"))
-	}
-	return strings.Join(facts, " · ")
-}
-
 func (p *modelPicker) meta() string {
 	chat := 0
 	for _, model := range p.catalog {
@@ -333,11 +303,6 @@ func (p *modelPicker) meta() string {
 	switch {
 	case p.provider == "":
 		return ""
-	case p.details:
-		if host := providerHost(p.provider); host != "" {
-			return name + " · " + host
-		}
-		return name
 	case p.loading:
 		return name + textFor(" · carregando…", " · loading…")
 	case p.list.Query != "":
@@ -367,39 +332,29 @@ func providerHost(p models.ModelProvider) string {
 	return ""
 }
 
-// tabs are the enabled providers; the selected one is raised.
-func (p *modelPicker) tabs(_ *Model, width int) []string {
-	var rows []string
-	if !p.details {
-		row := ""
-		for _, provider := range p.providers {
-			label := " " + providerName(provider) + " "
-			if provider == p.provider {
-				row += on(P.Raised, P.Strong).Bold(true).Render(label)
-			} else {
-				row += on(P.Surface, P.Muted).Render(label)
-			}
-			row += on(P.Surface, P.Surface).Render(" ")
-		}
-		rows = append(rows, Line(ansi.Truncate(row, width, "…"), width, P.Surface), "")
-	}
-	switch {
-	case p.provider == "":
-		rows = append(rows, on(P.Surface, P.Muted).Render(textFor("Nenhuma conexão ativa · Ctrl+E configura uma", "No active connection · Ctrl+E sets one up")))
-	case p.err != nil:
-		rows = append(rows, on(P.Surface, P.Danger).Render(ansi.Truncate(textFor("Catálogo indisponível: ", "Catalog unavailable: ")+p.err.Error(), width, "…")))
-	}
-	if len(rows) > 0 && rows[len(rows)-1] != "" {
-		rows = append(rows, "")
-	}
-	return rows
-}
-
 func (p *modelPicker) keys(m *Model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	if p.details && p.role == config.AgentCoder && msg.String() == "r" && m.app != nil && m.app.CoderAgent != nil {
-		return p.cycleReasoning(m), true
-	}
 	switch msg.String() {
+	case "shift+left", "shift+right":
+		if p.role != config.AgentCoder || m.app == nil || m.app.CoderAgent == nil {
+			return nil, true
+		}
+		return p.cycleReasoning(m), true
+	case "up", "down", "enter":
+		if !p.onProviders || len(p.providers) == 0 {
+			return nil, false
+		}
+		if msg.String() == "enter" { // the provider is already open: go pick its model
+			p.onProviders = false
+			return nil, true
+		}
+		step := 1
+		if msg.String() == "up" {
+			step = -1
+		}
+		i := slices.Index(p.providers, p.provider)
+		p.provider = p.providers[(i+step+len(p.providers))%len(p.providers)]
+		p.catalog, p.list = nil, List{}
+		return p.load(), true
 	case "left", "right": // the search field has no cursor, so the arrows are free
 		step := 1
 		if msg.String() == "left" {
@@ -407,52 +362,26 @@ func (p *modelPicker) keys(m *Model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return p.stepContext(m, step), true
 	case "ctrl+r":
-		p.loading = true
-		return p.load(), true
+		cmd := p.load()
+		p.refreshed = cmd != nil
+		return cmd, true
 	case "tab", "shift+tab":
-		if len(p.providers) < 2 {
-			return nil, true
-		}
-		step := 1
-		if msg.String() == "shift+tab" {
-			step = -1
-		}
-		i := slices.Index(p.providers, p.provider)
-		p.provider = p.providers[(i+step+len(p.providers))%len(p.providers)]
-		p.catalog, p.list = nil, List{Grouped: true}
-		return p.load(), true
-	case "ctrl+d":
-		p.setDetails(!p.details)
+		p.onProviders = !p.onProviders && len(p.providers) > 1
 		return nil, true
 	case "ctrl+a":
 		p.role = roles[(slices.Index(roles, p.role)+1)%len(roles)]
 		p.markActive(m)
-		p.setDetails(p.details)
+		p.fill()
+		p.title = textFor("Escolher modelo", "Choose model")
+		if p.role != config.AgentCoder {
+			p.title += " · " + roleName(p.role)
+		}
 		return nil, true
 	case "ctrl+e": // Ctrl+P stays the global key for commands run
 		m.dialog = nil
 		return m.openSettings(), true
 	}
 	return nil, false
-}
-
-// setDetails switches to the proposal's two-column sheet and back, keeping
-// the selected model.
-func (p *modelPicker) setDetails(on bool) {
-	current, _ := p.list.Current()
-	p.details, p.noSearch, p.side, p.split, p.width = on, on, nil, 0, 96
-	p.title = textFor("Escolher modelo", "Choose model")
-	p.legend = textFor("Enter usar · Tab provedor · ←→ contexto · Ctrl+R atualizar · Ctrl+A função · Ctrl+D detalhes · Ctrl+E conexão · Esc fechar", "Enter use · Tab provider · ←→ context · Ctrl+R refresh · Ctrl+A role · Ctrl+D details · Ctrl+E connection · Esc close")
-	if on {
-		p.side, p.split, p.width = p.detailColumn, 36, 120
-		p.title = textFor("Escolher modelo · detalhes", "Choose model · details")
-		p.legend = textFor("Enter usar · ←→ contexto · R raciocínio · Ctrl+R atualizar · Ctrl+D ocultar detalhes · Tab provedor · Esc fechar", "Enter use · ←→ context · R reasoning · Ctrl+R refresh · Ctrl+D hide details · Tab provider · Esc close")
-	}
-	if p.role != config.AgentCoder {
-		p.title += " · " + roleName(p.role)
-	}
-	p.fill()
-	p.reselect(current.ID)
 }
 
 func (p *modelPicker) choose(m *Model, item Item) tea.Cmd {
@@ -485,24 +414,6 @@ func (p *modelPicker) choose(m *Model, item Item) tea.Cmd {
 	return nil
 }
 
-// detailColumn is the proposal's model sheet: the ID, capability chips, a
-// key-value list and the action.
-func modelTags(model models.Model) string {
-	var tags string
-	if model.EmbeddingOnly() {
-		tags += Chip("embeddings", P.Faint, P.Surface)
-	} else if model.SupportsTools != nil && *model.SupportsTools {
-		tags += Chip(textFor("ferramentas", "tools"), P.Success, P.Surface)
-	}
-	if model.CanReason {
-		tags += Chip(textFor("raciocínio", "reasoning"), P.Info, P.Surface)
-	}
-	if model.SupportsAttachments {
-		return tags + Chip(textFor("imagens", "images"), P.User, P.Surface)
-	}
-	return tags + Chip(textFor("sem imagens", "no images"), P.Faint, P.Surface)
-}
-
 func (p *modelPicker) contextLabel(model models.Model, held models.OllamaRuntime, isLoaded bool) string {
 	switch {
 	case isLoaded && held.Context > 0 && model.ContextWindow > 0 && held.Context != model.ContextWindow:
@@ -518,80 +429,6 @@ func (p *modelPicker) contextLabel(model models.Model, held models.OllamaRuntime
 		return context
 	}
 	return textFor("não informado", "not reported")
-}
-
-// contextKnob is the model's own context: ←→ step it, for any model listed.
-func contextKnob(model models.Model) string {
-	window := textFor("automático", "automatic")
-	if current := config.ModelWithProviderDefaults(model); !current.UsesAutomaticContext() {
-		window = compactTokens(current.ContextWindow)
-	}
-	return Button(textFor("Contexto: ‹ ", "Context: ‹ ")+window+" ›", false, P.Ask) + on(P.Surface, P.Muted).Render(" ←→")
-}
-
-// modelKnobs are the controls of the model in use: ←→ step its context, R its
-// reasoning.
-func modelKnobs(model models.Model) string {
-	gap := on(P.Surface, P.Surface).Render(" ")
-	effort := textFor("não suportado", "not supported")
-	if choices := config.ModelWithProviderDefaults(model).ReasoningChoices(); len(choices) > 0 {
-		effort = effortName(config.Get().Agents[config.AgentCoder].ReasoningEffort)
-	}
-	return contextKnob(model) + gap + gap +
-		Button(textFor("Raciocínio: ", "Reasoning: ")+effort+" ▾", false, P.Ask) + on(P.Surface, P.Muted).Render(" R")
-}
-
-func (p *modelPicker) detailColumn(m *Model, item Item, width int) []string {
-	model := item.Value.(models.Model)
-	rows := []string{
-		on(P.Surface, P.Strong).Bold(true).Render(ansi.Truncate(modelLabel(model), width, "…")),
-		modelTags(model),
-		"",
-	}
-	pair := func(key, value string) {
-		rows = append(rows, on(P.Surface, P.Muted).Render(fmt.Sprintf("%-14s", key))+on(P.Surface, P.Strong).Render(ansi.Truncate(value, max(1, width-14), "…")))
-	}
-	held, isLoaded := p.loaded[model.APIModel]
-	pair(textFor("Contexto", "Context"), p.contextLabel(model, held, isLoaded))
-	if model.DefaultMaxTokens > 0 {
-		pair(textFor("Saída", "Output"), fmt.Sprintf(textFor("%d tokens por resposta", "%d tokens per reply"), model.DefaultMaxTokens))
-	}
-	where := textFor("local", "local")
-	if isCloud(model) {
-		where = textFor("nuvem", "cloud")
-	}
-	if p.loaded != nil && !isCloud(model) {
-		state := textFor("não", "no")
-		if isLoaded {
-			state = fmt.Sprintf(textFor("● sim · %s · %.1f GB", "● yes · %s · %.1f GB"), held.Placement(), float64(held.Size)/1e9)
-		}
-		pair(textFor("Carregado", "Loaded"), state)
-	}
-	pair(textFor("Execução", "Runs"), where)
-	if model.ID == p.active {
-		if speed, live, _ := m.rate(); speed > 0 && !live {
-			pair(textFor("Velocidade", "Speed"), fmt.Sprintf(textFor("≈ %d t/s na última resposta", "≈ %d t/s on the last reply"), int(speed+0.5)))
-		}
-	}
-	if model.API != "" {
-		pair("API", model.API)
-	}
-	rows = append(rows, "")
-	if model.EmbeddingOnly() {
-		return append(rows, on(P.Surface, P.Muted).Render(textFor("Gera embeddings; não serve para conversar.", "Makes embeddings; not for chat.")))
-	}
-	if window := config.ModelWithProviderDefaults(model).ContextWindow; window > 0 && window < 32768 {
-		advice := fmt.Sprintf(textFor("Janela pequena para o projeto: %s cabe poucos arquivos de contexto. → aumenta.", "Small window for the project: %s holds few context files. → raises it."), compactTokens(window))
-		for _, line := range strings.Split(ansi.Wrap(advice, width-2, ""), "\n") {
-			rows = append(rows, Line(on(P.Raised, P.Muted).Render(" "+line), width, P.Raised))
-		}
-		rows = append(rows, "")
-	}
-	rows = append(rows, Button(textFor("Usar este modelo", "Use this model"), true, P.Ask))
-	if model.ID == p.active {
-		return append(rows, "", modelKnobs(model))
-	}
-	return append(rows, "", contextKnob(model))
 }
 
 func effortName(effort string) string {

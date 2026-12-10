@@ -448,6 +448,8 @@ func (m *Model) shortcut(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "ctrl+c":
 		m.dialog = confirmQuit{}
 		return nil, true
+	case "ctrl+g": // the queue waits for the run; this sends it in at the next step
+		return m.sendQueuedNow(), true
 	case binding("commands"):
 		return m.openPalette(), true
 	case binding("models"):

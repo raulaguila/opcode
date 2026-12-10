@@ -146,5 +146,9 @@ func TestPanelPlanSaysWhatItWaitsOn(t *testing.T) {
 	panel = ansi.Strip(strings.Join(m.panelRows(30), "\n"))
 	require.Contains(t, panel, "awaits you")
 	require.Contains(t, panel, "2 Ligar")
-	require.NotContains(t, panel, "now", "a proposal has no step under way")
+	for _, line := range strings.Split(panel, "\n") {
+		if strings.Contains(line, "Ligar") || strings.Contains(line, "Ler") {
+			require.NotContains(t, line, "now", "a proposal has no step under way")
+		}
+	}
 }

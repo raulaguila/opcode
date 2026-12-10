@@ -259,6 +259,8 @@ func settingValue(s config.Setting, value string) string {
 		return fmt.Sprintf(textFor("%d colunas", "%d columns"), n)
 	case s.Path == "runtime.toolBudget":
 		return fmt.Sprintf("%d KiB", n/1024)
+	case n == 0 && (s.Path == "runtime.maxSeconds" || s.Path == "runtime.maxSteps"):
+		return textFor("Sem limite", "No cap")
 	case s.Path == "runtime.maxSeconds" || s.Path == "runtime.firstTokenTimeout" || s.Path == "runtime.idleTimeout":
 		if n >= 60 && n%60 == 0 {
 			return fmt.Sprintf("%d min", n/60)
@@ -286,9 +288,9 @@ func settingHelp(s config.Setting) string {
 	case "runtime.mode":
 		return textFor("Modo das novas conversas", "Mode for new conversations")
 	case "runtime.maxSteps":
-		return textFor("Etapas por resposta · 1–200", "Steps per reply · 1–200")
+		return textFor("0 sem limite: para só sem progresso · 0–500", "0 no cap: stops only without progress · 0–500")
 	case "runtime.maxSeconds":
-		return textFor("Segundos por resposta · 1–7200", "Seconds per reply · 1–7200")
+		return textFor("0 sem limite · segundos por resposta · 0–86400", "0 no cap · seconds per reply · 0–86400")
 	case "runtime.toolBudget":
 		return textFor("Bytes de saída por ferramenta · 4096–1048576", "Output bytes per tool · 4096–1048576")
 	case "runtime.firstTokenTimeout":

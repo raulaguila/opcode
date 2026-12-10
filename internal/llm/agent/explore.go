@@ -102,7 +102,7 @@ func (e *explorationState) step(step int) (tools.ToolResponse, error, bool) {
 	if err := e.ctx.Err(); err != nil {
 		return tools.ToolResponse{}, err, true
 	}
-	if e.parent.steps >= e.parent.limits.MaxSteps || e.parent.toolBytes >= e.parent.limits.ToolBudget {
+	if e.parent.limits.MaxSteps > 0 && e.parent.steps >= e.parent.limits.MaxSteps || e.parent.toolBytes >= e.parent.limits.ToolBudget {
 		return tools.NewTextErrorResponse("parent exploration budget exhausted"), nil, true
 	}
 	e.parent.steps++

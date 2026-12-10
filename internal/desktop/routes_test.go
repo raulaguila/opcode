@@ -117,6 +117,7 @@ type queueAgent struct {
 }
 
 func (a *queueAgent) QueuedInstructions(string) []agent.QueuedInstruction { return a.queued }
+func (a *queueAgent) SendNow(string) (int, error) { return 0, nil }
 func (a *queueAgent) TakeInstruction(_ string, id string) (agent.QueuedInstruction, error) {
 	for i, item := range a.queued {
 		if item.ID == id {

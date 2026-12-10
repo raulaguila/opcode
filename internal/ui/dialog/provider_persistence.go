@@ -68,7 +68,7 @@ func (m *providerDialogCmp) persistPreferences() error {
 	limits := make([]int, 5)
 	for i := range limits {
 		value, err := strconv.Atoi(m.fieldValue(i + 1))
-		if err != nil || value < 1 {
+		if err != nil || value < 1 && i > 1 { // steps and seconds take 0: no cap
 			return fmt.Errorf("limits must be positive integers")
 		}
 		limits[i] = value

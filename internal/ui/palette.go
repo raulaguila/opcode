@@ -106,6 +106,7 @@ func (m *Model) openHelp() tea.Cmd {
 		{textFor("Enviar · nova linha", "Send · new line"), "", "Enter · Alt+Enter", "", none},
 		{textFor("Cancelar execução · apagar rascunho", "Cancel run · clear draft"), "", "Esc · Esc Esc", "", none},
 		{textFor("Esta ajuda", "This help"), "", "F1 · ?", "", none},
+		{textFor("Enviar a fila agora", "Send the queue now"), textFor("sem esperar a execução terminar", "without waiting for the run"), "Ctrl+G", "", (*Model).sendQueuedNow},
 		{textFor("Rolar a conversa", "Scroll the conversation"), "", "PgUp PgDn · Alt+↑↓", "", none},
 		{textFor("Nova conversa", "New conversation"), "", "Ctrl+N", "", (*Model).newConversation},
 		{textFor("Sair", "Quit"), "", "Ctrl+C", "", func(m *Model) tea.Cmd { m.dialog = confirmQuit{}; return nil }},

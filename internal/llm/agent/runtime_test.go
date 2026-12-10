@@ -102,6 +102,7 @@ func TestProgressiveToolsLoadForNextRequest(t *testing.T) {
 	require.EqualValues(t, 1, extra.count.Load())
 }
 func TestRepeatedCallsStopAndSaveBlockedTask(t *testing.T) {
+	noAutoResume(t)
 	a, p, _, _ := runtimeAgent(t, workflow.Execute)
 	repeat := &countedTool{name: "view", output: "unchanged"}
 	a.tools = []tools.BaseTool{repeat}
@@ -271,6 +272,7 @@ func TestTurnDeadlineCancelsSilentProviderAndKeepsTask(t *testing.T) {
 }
 
 func testStepAndResultBudget(t *testing.T, kind string) {
+	noAutoResume(t)
 	a, p, m, _ := runtimeAgent(t, workflow.Execute)
 	cfg := config.Get()
 	cfg.Runtime.MaxSteps = 1
@@ -344,4 +346,52 @@ func TestRepeatedIdenticalFailureStopsAfterThreeAttempts(t *testing.T) {
 	for range 3 {
 		require.NoError(t, g.checkRepetition(call, ok), "successful repeats keep the older limit of four")
 	}
+}
+
+// With no step cap, a run that only circles through calls it already made
+// stops; the identical-call guard alone misses a long cycle.
+func TestCirclingWithoutProgressStops(t *testing.T) {
+	noAutoResume(t)
+	a, p, _, _ := runtimeAgent(t, workflow.Execute)
+	config.Get().Runtime.MaxSteps = 0
+	a.tools = []tools.BaseTool{&countedTool{name: "view", output: "unchanged"}}
+	done, err := a.Run(context.Background(), "s", "Investigue")
+	require.NoError(t, err)
+	for i := range 5 + stallSteps {
+		call := nextGeneration(t, p)
+		replyTools(call, toolCall("view", fmt.Sprintf(`{"x":%d}`, i%5)))
+	}
+	require.ErrorContains(t, finishGeneration(t, done).Error, "no progress")
+}
+
+func noAutoResume(t *testing.T) {
+	saved := autoResumes
+	autoResumes = 0
+	t.Cleanup(func() { autoResumes = saved })
+}
+
+// A stop the agent imposes on itself picks the run back up with fresh
+// budgets and a note saying why, instead of waiting for the user.
+func TestSelfImposedStopResumesAutomatically(t *testing.T) {
+	a, p, m, _ := runtimeAgent(t, workflow.Execute)
+	config.Get().Runtime.MaxSteps = 1
+	a.tools = []tools.BaseTool{&countedTool{name: "view", output: "result"}}
+	done, err := a.Run(context.Background(), "s", "Investigue")
+	require.NoError(t, err)
+	replyTools(nextGeneration(t, p), toolCall("view", `{}`))
+	resumed := nextGeneration(t, p)
+	note := resumed.history[len(resumed.history)-1].Content().String()
+	require.Contains(t, note, "Automatic resume 1 of 3")
+	require.Contains(t, note, "step limit")
+	resumed.reply <- provider.ProviderResponse{Content: "Feito", FinishReason: message.FinishReasonEndTurn}
+	require.NoError(t, finishGeneration(t, done).Error)
+	items, err := m.List(context.Background(), "s")
+	require.NoError(t, err)
+	users := 0
+	for _, item := range items {
+		if item.Role == message.User {
+			users++
+		}
+	}
+	require.Equal(t, 2, users, "the request and one resume note")
 }

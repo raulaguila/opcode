@@ -185,6 +185,14 @@ func (p *configurableCoder) TakeInstruction(id, instruction string) (agent.Queue
 	}
 	return agent.QueuedInstruction{}, errSetupRequired
 }
+func (p *configurableCoder) SendNow(id string) (int, error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if c, ok := p.delegate.(agent.QueueControl); ok {
+		return c.SendNow(id)
+	}
+	return 0, errSetupRequired
+}
 func (p *configurableCoder) ContextStatus(ctx context.Context, id string) (agent.ContextStatus, error) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()

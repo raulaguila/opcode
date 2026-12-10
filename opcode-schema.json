@@ -796,7 +796,7 @@
             }
           ],
           "default": 300,
-          "description": "Zero uses the default. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
+          "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
           "type": "integer"
         },
         "idleTimeout": {
@@ -810,7 +810,7 @@
             }
           ],
           "default": 90,
-          "description": "Zero uses the default. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
+          "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
           "type": "integer"
         },
         "maxSeconds": {
@@ -819,12 +819,12 @@
               "const": 0
             },
             {
-              "maximum": 7200,
+              "maximum": 86400,
               "minimum": 1
             }
           ],
-          "default": 1800,
-          "description": "Zero uses the default. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
+          "default": 0,
+          "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
           "type": "integer"
         },
         "maxSteps": {
@@ -833,12 +833,12 @@
               "const": 0
             },
             {
-              "maximum": 200,
+              "maximum": 500,
               "minimum": 1
             }
           ],
-          "default": 32,
-          "description": "Zero uses the default. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
+          "default": 0,
+          "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
           "type": "integer"
         },
         "mode": {
@@ -861,7 +861,7 @@
             }
           ],
           "default": 384000,
-          "description": "Zero uses the default. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
+          "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
           "type": "integer"
         },
         "webSearch": {

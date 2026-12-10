@@ -126,6 +126,25 @@ func (m *Model) pollQueue() {
 	}
 }
 
+// sendQueuedNow hands the queue to the run at its next step, instead of after it.
+func (m *Model) sendQueuedNow() tea.Cmd {
+	if len(m.queued) == 0 || m.app == nil || m.app.CoderAgent == nil {
+		m.info = textFor("Nada na fila", "Nothing queued")
+		return nil
+	}
+	control, ok := m.app.CoderAgent.(agent.QueueControl)
+	if !ok {
+		return nil
+	}
+	if _, err := control.SendNow(m.session.ID); err != nil {
+		m.notice = err.Error()
+		return nil
+	}
+	m.pollQueue()
+	m.info = textFor("A fila entra na próxima etapa", "The queue goes in at the next step")
+	return nil
+}
+
 // queueKey: from an empty composer, ↑ takes the newest queued message back to
 // edit and Delete drops it.
 func (m *Model) queueKey(key string) bool {
@@ -284,10 +303,14 @@ func (m *Model) panelRows(height int) []string {
 		section(textFor("FILA", "QUEUE"), fmt.Sprint(len(m.queued)))
 		for i, queued := range m.queued[:min(len(m.queued), panelItems)] {
 			m.panelHits = append(m.panelHits, panelHit{row: len(body), queued: i})
-			body = append(body, on(bg, P.Muted).Render(fmt.Sprintf("%d ", i+1))+on(bg, P.Text).Render(strings.Join(strings.Fields(queued.Content), " ")))
+			mark := on(bg, P.Muted).Render(fmt.Sprintf("%d ", i+1))
+			if queued.Now {
+				mark = on(bg, P.Execute).Render("→ ") // going in at the next step
+			}
+			body = append(body, mark+on(bg, P.Text).Render(strings.Join(strings.Fields(queued.Content), " ")))
 		}
 		more(len(m.queued))
-		hint(textFor("↑ editar · Del remover", "↑ edit · Del remove"))
+		hint(textFor("↑ editar · Del remover · Ctrl+G envia agora", "↑ edit · Del remove · Ctrl+G sends now"))
 	}
 
 	if len(running) > 0 {
@@ -305,6 +328,11 @@ func (m *Model) panelRows(height int) []string {
 		more(len(running))
 	}
 
+	if window, used := m.contextUse(); window > 0 && len(body) > 0 { // how full the window is, under the work
+		section(textFor("CONTEXTO", "CONTEXT"), fmt.Sprintf("%d%%", int(used*100)))
+		body = append(body, Meter(used, P.Ask, bg)+on(bg, P.Muted).Render(fmt.Sprintf(textFor("  %s de %s tokens", "  %s of %s tokens"), compactTokens(m.session.PromptTokens), compactTokens(window))))
+	}
+
 	rule := on(bg, P.Rule).Render("│") + on(bg, bg).Render(" ")
 	edge := on(bg, bg).Render(" ")
 	rows := make([]string, height)
@@ -316,6 +344,18 @@ func (m *Model) panelRows(height int) []string {
 		rows[i] = rule + Line(ansi.Truncate(text, inner, "…"), inner, bg) + edge
 	}
 	return rows
+}
+
+// contextUse is the model's window and the share of it the conversation fills.
+func (m *Model) contextUse() (window int64, used float64) {
+	if m.app == nil || m.app.CoderAgent == nil || m.session.PromptTokens <= 0 {
+		return 0, 0
+	}
+	window = m.app.CoderAgent.Model().ContextWindow
+	if window <= 0 {
+		return 0, 0
+	}
+	return window, min(1, float64(m.session.PromptTokens)/float64(window))
 }
 
 // planLook is how the panel draws the plan in its current situation.
@@ -346,6 +386,8 @@ func (m *Model) planState() planLook {
 	case m.approval != nil:
 		look.meta, look.tone, look.row, look.mark, look.tag = textFor("aguarda aprovação", "awaits approval"), P.Warning, P.ApprovalCard, "▲", textFor("aguarda", "waiting")
 		look.alert = textFor("▲ Responda a aprovação abaixo", "▲ Answer the approval below")
+	case m.task.Status == "blocked" && !m.busy: // the run stopped: a limit, an error
+		look.meta, look.tone, look.row, look.mark, look.tag = fmt.Sprintf(textFor("parou %d de %d", "stopped %d of %d"), look.done, len(steps)), P.Danger, P.DangerCard, "■", textFor("parou", "stopped")
 	case failed && !m.busy: // while running, the agent is still fixing it
 		look.meta, look.tone, look.row, look.mark, look.tag = textFor("verificação falhou", "check failed"), P.Danger, P.DangerCard, "■", textFor("falhou", "failed")
 		look.alert = "✗ " + receipts[len(receipts)-1].Name

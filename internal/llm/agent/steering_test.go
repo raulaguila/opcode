@@ -171,7 +171,7 @@ func finishGeneration(t *testing.T, events <-chan AgentEvent) AgentEvent {
 	}
 }
 
-func TestInstructionsApplyAfterToolResultsAndSkipRemainingOldCalls(t *testing.T) {
+func TestSendNowAppliesAfterToolResultsAndSkipsRemainingOldCalls(t *testing.T) {
 	a, p, m := steeringAgent(t)
 	tool := &pausedTool{started: make(chan struct{}, 1), release: make(chan struct{})}
 	a.tools = []tools.BaseTool{tool}
@@ -191,6 +191,9 @@ func TestInstructionsApplyAfterToolResultsAndSkipRemainingOldCalls(t *testing.T)
 		require.NoError(t, err)
 		require.True(t, queued)
 	}
+	count, err := a.SendNow("session")
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
 	stored, _ := m.List(context.Background(), "session")
 	for _, msg := range stored {
 		require.NotEqual(t, "change direction", msg.Content().String(), "pending instructions are persisted only after tool results")
@@ -253,4 +256,39 @@ func TestInstructionQueueIsBoundedAndCancellationClearsIt(t *testing.T) {
 		require.False(t, strings.HasPrefix(msg.Content().String(), "queued "))
 	}
 	require.False(t, a.IsSessionBusy("session"))
+}
+
+// By default a message sent during a run waits: the batch runs to the end and
+// the message goes in when the model would have finished.
+func TestQueuedInstructionsWaitForTheRunToFinish(t *testing.T) {
+	a, p, _ := steeringAgent(t)
+	tool := &pausedTool{started: make(chan struct{}, 2), release: make(chan struct{})}
+	a.tools = []tools.BaseTool{tool}
+	events, err := a.Run(context.Background(), "session", "original task")
+	require.NoError(t, err)
+	first := nextGeneration(t, p)
+	first.reply <- provider.ProviderResponse{FinishReason: message.FinishReasonToolUse, ToolCalls: []message.ToolCall{
+		{ID: "one", Name: "paused", Input: `{}`, Finished: true}, {ID: "two", Name: "paused", Input: `{}`, Finished: true},
+	}}
+	select {
+	case <-tool.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("tool did not start")
+	}
+	_, queued, err := a.Submit(context.Background(), "session", "after you finish, also do this")
+	require.NoError(t, err)
+	require.True(t, queued)
+	close(tool.release)
+	second := nextGeneration(t, p)
+	require.EqualValues(t, 2, tool.calls.Load(), "a waiting message skips nothing")
+	for _, msg := range second.history {
+		require.NotEqual(t, "after you finish, also do this", msg.Content().String(), "it waits for the end of the run")
+	}
+	second.reply <- provider.ProviderResponse{Content: "first done", FinishReason: message.FinishReasonEndTurn}
+	third := nextGeneration(t, p)
+	require.Equal(t, "after you finish, also do this", third.history[len(third.history)-1].Content().String())
+	third.reply <- provider.ProviderResponse{Content: "both done", FinishReason: message.FinishReasonEndTurn}
+	result := finishGeneration(t, events)
+	require.NoError(t, result.Error)
+	require.Equal(t, "both done", result.Message.Content().String())
 }

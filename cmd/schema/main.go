@@ -221,13 +221,13 @@ func generateSchema() map[string]any {
 		name          string
 		min, max, def int
 	}{
-		{"maxSteps", 1, 200, runtimeDefaults.MaxSteps},
-		{"maxSeconds", 1, 7200, runtimeDefaults.MaxSeconds},
+		{"maxSteps", 1, 500, runtimeDefaults.MaxSteps},
+		{"maxSeconds", 1, 86400, runtimeDefaults.MaxSeconds},
 		{"toolBudget", 4096, 1048576, runtimeDefaults.ToolBudget},
 		{"firstTokenTimeout", 1, 1800, runtimeDefaults.FirstTokenTimeout},
 		{"idleTimeout", 1, 600, runtimeDefaults.IdleTimeout},
 	} {
-		runtimeProperties[limit.name] = map[string]any{"type": "integer", "anyOf": []map[string]any{{"const": 0}, {"minimum": limit.min, "maximum": limit.max}}, "default": limit.def, "description": "Zero uses the default. Durations are seconds; toolBudget counts bytes of tool content and metadata."}
+		runtimeProperties[limit.name] = map[string]any{"type": "integer", "anyOf": []map[string]any{{"const": 0}, {"minimum": limit.min, "maximum": limit.max}}, "default": limit.def, "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata."}
 	}
 	schema["properties"].(map[string]any)["runtime"] = map[string]any{"type": "object", "additionalProperties": false, "properties": runtimeProperties}
 

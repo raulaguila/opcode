@@ -404,7 +404,8 @@ func (m *Model) outcomeRow() string {
 	default:
 		return ""
 	}
-	if m.busy || m.chatWidth() < 20 || m.task.Summary == workflow.StaleValidation {
+	// The failure card already says why it stopped; the row would repeat it.
+	if m.busy || m.failure != nil || m.chatWidth() < 20 || m.task.Summary == workflow.StaleValidation {
 		return ""
 	}
 	row := " " + label

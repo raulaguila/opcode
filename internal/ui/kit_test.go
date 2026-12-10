@@ -13,6 +13,7 @@ import (
 	"github.com/raulaguila/opcode/internal/llm/agent"
 	"github.com/raulaguila/opcode/internal/llm/models"
 	"github.com/raulaguila/opcode/internal/llm/tools"
+	"github.com/raulaguila/opcode/internal/message"
 	"github.com/raulaguila/opcode/internal/permission"
 	"github.com/stretchr/testify/require"
 )
@@ -184,11 +185,28 @@ func TestModelPickerReloadKeepsSearchAndSelection(t *testing.T) {
 
 	embedding := models.Model{ID: "e", APIModel: "embed", SupportsChat: new(bool)}
 	picker.accept(m, catalogMsg{provider: "p", models: []models.Model{embedding}})
-	picker.setDetails(true)
 	picker.list.SetQuery("")
 	cmd, done := picker.keys(m, tea.KeyPressMsg{Code: tea.KeyRight})
 	require.True(t, done)
 	require.Nil(t, cmd, "an embedding model has no context to step")
+}
+
+// The picker reads as the proposal: providers beside the models' columns,
+// the selected model's settings below, and Tab moves between the columns.
+func TestModelPickerShowsProvidersColumnsAndTheModelSheet(t *testing.T) {
+	m := &Model{width: 140, height: 40}
+	m.openModels()
+	picker := m.dialog.(*modelPicker)
+	picker.provider, picker.providers = "p", []models.ModelProvider{"p", "q"}
+	picker.accept(m, catalogMsg{provider: "p", models: []models.Model{{ID: "a", APIModel: "alpha", ContextWindow: 32768}}})
+	view := ansi.Strip(picker.view(m))
+	for _, want := range []string{"PROVIDERS", "MODEL", "CONTEXT", "TOOLS", "◆ p", "alpha", "32k", "Context", "applies to this model only", "Tab provider/model"} {
+		require.Contains(t, view, want)
+	}
+	picker.keys(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	require.True(t, picker.onProviders)
+	picker.keys(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	require.False(t, picker.onProviders)
 }
 
 // During a run Enter keeps working and the dialog says what a quit loses;
@@ -207,4 +225,11 @@ func TestQuitDialogEnterStaysDuringARun(t *testing.T) {
 	require.NotContains(t, ansi.Strip(m.dialog.view(m)), "not sent")
 	cmd, _ = m.dialog.key(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.NotNil(t, cmd)
+}
+
+func TestResumeNoteShowsAsOneLine(t *testing.T) {
+	msg := message.Message{Role: message.User, Parts: []message.ContentPart{message.TextContent{Origin: "application", Text: "Automatic resume 2 of 3. The run stopped: agent step limit reached (1); progress saved. Continue the task from where it stopped."}}}
+	require.Equal(t, "↻ Automatic resume 2 of 3 · Step limit reached", ansi.Strip(resumeLine(msg)))
+	msg.Parts = []message.ContentPart{message.TextContent{Origin: "application", Text: "Application validation: fix it"}}
+	require.Empty(t, resumeLine(msg))
 }

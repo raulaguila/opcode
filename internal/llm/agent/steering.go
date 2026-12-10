@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"slices"
+
 	"github.com/google/uuid"
 	"github.com/raulaguila/opcode/internal/llm/provider"
 	"github.com/raulaguila/opcode/internal/llm/tools"
@@ -24,6 +26,7 @@ type instruction struct {
 	parts       []message.ContentPart
 	attachments []message.Attachment
 	bytes       int
+	now         bool // the user asked for it mid-run; otherwise it waits for the turn to end
 }
 
 type generationRun struct {
@@ -84,7 +87,7 @@ func (a *agent) submit(ctx context.Context, sessionID, content string, allowQueu
 		if err != nil {
 			return nil, false, err
 		}
-		a.Publish(pubsub.UpdatedEvent, AgentEvent{Type: AgentEventTypeInstructions, SessionID: sessionID, Progress: fmt.Sprintf("%d instruction(s) queued for the next operation", count)})
+		a.Publish(pubsub.UpdatedEvent, AgentEvent{Type: AgentEventTypeInstructions, SessionID: sessionID, Progress: fmt.Sprintf("%d instruction(s) queued for when the run finishes", count)})
 		return nil, true, nil
 	}
 	if a.IsSessionBusy(sessionID) {
@@ -92,7 +95,10 @@ func (a *agent) submit(ctx context.Context, sessionID, content string, allowQueu
 		return nil, false, ErrSessionBusy
 	}
 	limits := runtimeConfig()
-	genCtx, cancel := context.WithTimeout(ctx, time.Duration(limits.MaxSeconds)*time.Second)
+	genCtx, cancel := context.WithCancel(ctx)
+	if limits.MaxSeconds > 0 {
+		genCtx, cancel = context.WithTimeout(ctx, time.Duration(limits.MaxSeconds)*time.Second)
+	}
 	turnID := uuid.NewString()
 	genCtx = tools.WithChangeObserver(genCtx, func(changes []tools.FileChange) error {
 		if cfg := config.Get(); cfg != nil {
@@ -144,10 +150,25 @@ func (a *agent) takeInstructions(run *generationRun, finishing bool) []instructi
 		run.accepting = false
 		return nil
 	}
+	if !finishing { // mid-run only what the user sent now; the rest waits for the turn's end
+		var now, later []instruction
+		for _, item := range run.pending {
+			if item.now {
+				now = append(now, item)
+			} else {
+				later = append(later, item)
+			}
+		}
+		run.pending = later
+		for _, item := range now {
+			run.queuedBytes -= item.bytes
+		}
+		return now
+	}
 	items := run.pending
 	run.pending = nil
 	run.queuedBytes = 0
-	if finishing && len(items) == 0 {
+	if len(items) == 0 {
 		run.accepting = false
 	}
 	return items
@@ -156,7 +177,8 @@ func (a *agent) takeInstructions(run *generationRun, finishing bool) []instructi
 func (a *agent) hasInstructions(sessionID string) bool {
 	a.runMu.Lock()
 	defer a.runMu.Unlock()
-	return a.runs[sessionID] != nil && len(a.runs[sessionID].pending) > 0
+	run := a.runs[sessionID]
+	return run != nil && slices.ContainsFunc(run.pending, func(item instruction) bool { return item.now })
 }
 
 func generationInstruction(content string, attachments []message.Attachment) instruction {

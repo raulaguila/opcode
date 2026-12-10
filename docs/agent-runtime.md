@@ -188,8 +188,8 @@ Salve uma vez na configuração do usuário ou do projeto:
 {
   "runtime": {
     "mode": "execute",
-    "maxSteps": 32,
-    "maxSeconds": 1800,
+    "maxSteps": 0,
+    "maxSeconds": 0,
     "toolBudget": 384000,
     "firstTokenTimeout": 300,
     "idleTimeout": 90
@@ -203,8 +203,15 @@ configuração nesta inicialização: `--mode`, `--max-steps`, `--max-seconds`,
 trocar o modo de uma sessão informada com `--resume`.
 
 `maxSteps` conta requisições ao modelo, incluindo instruções enfileiradas e
-tentativas de correção, com intervalo 1–200. `maxSeconds` limita o turno inteiro
-a 1–7.200 segundos, incluindo espera por respostas/aprovações. `toolBudget`
+tentativas de correção, com intervalo 0–500; o padrão 0 não impõe teto. Sem teto,
+o turno para quando 12 lotes seguidos de ferramentas só repetem chamadas já
+feitas nele (sem progresso). Paradas impostas pelo próprio agente (teto de
+etapas, `toolBudget`, falta de progresso, chamadas repetidas) retomam sozinhas até
+3 vezes por turno, com orçamentos novos e uma nota ao modelo dizendo o motivo;
+só depois a tarefa fica bloqueada para o usuário. Cancelamento, credenciais e
+falhas do provedor não retomam (o cliente HTTP já repete falhas temporárias). `maxSeconds` limita o turno inteiro
+a 0–86.400 segundos, incluindo espera por respostas/aprovações; o padrão 0 não
+impõe teto (os limites de primeiro token e de inatividade continuam valendo). `toolBudget`
 limita conteúdo/metadados de resultados a 4.096–1.048.576 bytes por turno;
 resultados individuais também são limitados. Não substitui a janela de contexto
 do modelo nem estabelece orçamento monetário.

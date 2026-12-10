@@ -87,10 +87,11 @@ func (m *Model) openChangesAt(file string) tea.Cmd {
 
 	m.dialog = &listDialog{
 		title:    textFor("Alterações", "Changes"),
-		legend:   textFor("↑↓ escolher · Enter desfazer ou refazer · Esc fechar", "↑↓ choose · Enter undo or redo · Esc close"),
+		legend:   textFor("↑↓ arquivo · Enter desfaz ou refaz a interação · Esc volta à conversa", "↑↓ file · Enter undoes or redoes the turn · Esc back to the conversation"),
 		noSearch: true,
-		width:    110,
-		split:    40,
+		width:    1 << 10, // the whole screen: the diff needs the room
+		split:    32,
+		tall:     true,
 		list:     List{Items: items, Grouped: true, Cursor: "◆", Selected: max(0, selected)},
 		meta:     func(d *listDialog) string { return fmt.Sprintf(textFor("%d interações", "%d turns"), len(turns)) },
 		side: func(m *Model, item Item, width int) []string {
@@ -102,7 +103,7 @@ func (m *Model) openChangesAt(file string) tea.Cmd {
 			if n := len(row.preview.Changes); n > 1 {
 				head += fmt.Sprintf(textFor(" (%d arquivos)", " (%d files)"), n)
 			}
-			rows, _, _ := diffPreview(row.diff, width, listRows)
+			rows, _, _ := diffPreview(row.diff, width, max(3, m.height-13))
 			return append([]string{Line(on(P.Surface, P.Muted).Render(head+":"), width, P.Surface)}, rows...)
 		},
 		choose: func(m *Model, item Item) tea.Cmd {

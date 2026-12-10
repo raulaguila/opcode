@@ -273,11 +273,49 @@ func (a *agent) processGeneration(ctx context.Context, sessionID, content string
 	}
 	g := generationState{agent: a, ctx: ctx, sessionID: sessionID, run: run, history: history, signatures: make([][32]byte, 0, 10)}
 	stopPreparation()
-	for {
-		if done, event := g.step(); done {
+	for resumes := 0; ; {
+		done, event := g.step()
+		if !done {
+			continue
+		}
+		if resumes >= autoResumes || !resumable(event.Error) || ctx.Err() != nil {
 			return event
 		}
+		resumes++
+		if err := g.resume(event.Error, resumes); err != nil {
+			return a.err(err)
+		}
 	}
+}
+
+// autoResumes is how many times one turn picks itself up after a stop of its
+// own (a budget, or no progress) before it hands the stop to the user.
+var autoResumes = 3 // a var so tests of the stops themselves can turn it off
+
+// resumable: stops the agent imposes on itself. Provider failures already
+// retry in the client; cancellations, credentials and memory need a person.
+func resumable(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := err.Error()
+	return strings.Contains(text, "step limit reached") || strings.Contains(text, "tool result budget reached") ||
+		strings.Contains(text, "no progress in") || strings.Contains(text, "repeated tool calls") || strings.Contains(text, "failed 3 times")
+}
+
+// resume starts fresh budgets and tells the model why it stopped, so it
+// changes course instead of repeating what stopped it.
+func (g *generationState) resume(stop error, attempt int) error {
+	g.run.steps, g.run.toolBytes = 0, 0
+	g.signatures, g.seen, g.stale = g.signatures[:0], nil, 0
+	note := fmt.Sprintf("Automatic resume %d of %d. The run stopped: %s. Continue the task from where it stopped, following the saved plan. If you were repeating calls, take a different approach; if the task cannot progress, finish it as blocked and say why.", attempt, autoResumes, stop.Error())
+	msg, err := g.agent.createApplicationMessage(g.ctx, g.sessionID, note, nil)
+	if err != nil {
+		return fmt.Errorf("failed to save the resume note: %w", err)
+	}
+	g.history = append(g.history, msg)
+	g.agent.Publish(pubsub.UpdatedEvent, AgentEvent{Type: AgentEventTypeInstructions, SessionID: g.sessionID, Progress: fmt.Sprintf("Resuming automatically (%d of %d)", attempt, autoResumes)})
+	return nil
 }
 
 func (a *agent) createUserMessage(ctx context.Context, sessionID, content string, attachmentParts []message.ContentPart) (message.Message, error) {

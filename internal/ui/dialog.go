@@ -23,6 +23,7 @@ type listDialog struct {
 	searchPrompt  string
 	placeholder   string
 	noSearch      bool // the details view lists without a field
+	tall          bool // fills the screen's height, as the changes view does
 	split         int  // percent of the width the list takes beside a side column; 45 by default
 	// header adds rows between search and list (tabs); side draws a column
 	// beside the list (details, a preview); choose acts on Enter.
@@ -33,6 +34,14 @@ type listDialog struct {
 }
 
 const listRows = 12
+
+// rows is how many list rows fit: a fixed dozen, or the screen for a tall one.
+func (d *listDialog) rows(m *Model) int {
+	if d.tall {
+		return max(3, m.height-12)
+	}
+	return min(listRows, max(3, m.height-14))
+}
 
 func (d *listDialog) view(m *Model) string {
 	width := min(d.width, m.width-4)
@@ -66,7 +75,7 @@ func (d *listDialog) view(m *Model) string {
 		}
 		rows = append(rows, Line(field, listWidth, P.Field), Line("", listWidth, P.Surface))
 	}
-	rows = append(rows, d.list.Render(listWidth, min(listRows, max(3, m.height-14)))...)
+	rows = append(rows, d.list.Render(listWidth, d.rows(m))...)
 	for i := range rows {
 		rows[i] = Line(rows[i], listWidth, P.Surface)
 	}
@@ -96,7 +105,7 @@ func (d *listDialog) key(m *Model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return cmd, true
 		}
 	}
-	rows := min(listRows, max(3, m.height-14))
+	rows := d.rows(m)
 	switch msg.String() {
 	case "esc":
 		m.dialog = nil

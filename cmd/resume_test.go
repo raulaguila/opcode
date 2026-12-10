@@ -88,7 +88,7 @@ func TestExplicitResumePreservesMissingSessionError(t *testing.T) {
 }
 
 func TestResumeRejectsMalformedArguments(t *testing.T) {
-	for _, args := range [][]string{{"--resume="}, {"--resume", "one", "two"}, {"unrecognized"}} {
+	for _, args := range [][]string{{"--resume="}, {"--resume", "one", "two"}} {
 		command := &cobra.Command{Use: "opcode", SilenceErrors: true, SilenceUsage: true}
 		addResumeFlag(command)
 		command.RunE = func(*cobra.Command, []string) error { t.Fatal("invalid arguments reached startup"); return nil }
@@ -122,4 +122,27 @@ func TestResumeLastFallsBackToNewestRemainingConversation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "new", saved.ID)
+}
+
+func TestWordsAreThePromptAndContinueResumes(t *testing.T) {
+	command := &cobra.Command{Use: "opcode"}
+	addResumeFlag(command)
+	prompt, err := positionalPrompt(command, []string{"explique", "o", "projeto"}, false)
+	require.NoError(t, err)
+	require.Equal(t, "explique o projeto", prompt)
+	require.False(t, command.Flags().Changed("resume"))
+
+	prompt, err = positionalPrompt(command, []string{"continue", "agora os testes"}, false)
+	require.NoError(t, err)
+	require.Equal(t, "agora os testes", prompt)
+	id, _ := command.Flags().GetString("resume")
+	require.Equal(t, "last", id, "without an ID the last conversation goes on")
+
+	_, err = positionalPrompt(command, []string{"continue", "abc123", "agora os testes"}, false)
+	require.NoError(t, err)
+	id, _ = command.Flags().GetString("resume")
+	require.Equal(t, "abc123", id)
+
+	_, err = positionalPrompt(command, []string{"continue"}, false)
+	require.Error(t, err, "continue says what to do next")
 }

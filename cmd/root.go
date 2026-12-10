@@ -53,6 +53,13 @@ to assist developers in writing, debugging, and understanding code directly from
   # Print version
   opcode -v
 
+  # Run a task; the words are the prompt, as with -p
+  opcode "Explain the use of context in Go"
+
+  # Continue the last conversation, or a given one, with a new request
+  opcode continue "now add tests for it"
+  opcode continue SESSION_ID "now add tests for it"
+
   # Run a single non-interactive prompt
   opcode -p "Explain the use of context in Go"
 
@@ -77,6 +84,13 @@ to assist developers in writing, debugging, and understanding code directly from
 		outputFormat, _ := cmd.Flags().GetString("output-format")
 		quiet, _ := cmd.Flags().GetBool("quiet")
 		autoApprove, _ := cmd.Flags().GetBool("auto-approve")
+		if !cmd.Flags().Changed("resume") && len(args) > 0 {
+			words, err := positionalPrompt(cmd, args, prompt != "")
+			if err != nil {
+				return err
+			}
+			prompt, args = strings.TrimSpace(prompt+"\n\n"+words), nil
+		}
 		if kind, _ := cmd.Flags().GetString("task-kind"); kind == "" && (cmd.Flags().Changed("target") || cmd.Flags().Changed("accept") || cmd.Flags().Changed("check")) {
 			return fmt.Errorf("--target, --accept and --check require --task-kind")
 		}
@@ -424,6 +438,25 @@ func stopSubscriptions(cancel context.CancelFunc, wg *sync.WaitGroup, ch chan te
 	case <-time.After(timeout):
 		logging.Warn("Timed out waiting for subscriptions; output will close after publishers finish")
 	}
+}
+
+// positionalPrompt reads "opcode TASK" as -p TASK, and "opcode continue
+// [ID] TASK" as --resume ID (the last conversation without one) -p TASK.
+func positionalPrompt(cmd *cobra.Command, args []string, hasPrompt bool) (string, error) {
+	if args[0] != "continue" {
+		return strings.Join(args, " "), nil
+	}
+	id, rest := "last", args[1:]
+	if len(rest) >= 2 {
+		id, rest = rest[0], rest[1:]
+	}
+	if len(rest) == 0 && !hasPrompt {
+		return "", fmt.Errorf(`continue needs what to do next: opcode continue [ID] "task"`)
+	}
+	if err := cmd.Flags().Set("resume", id); err != nil {
+		return "", err
+	}
+	return strings.Join(rest, " "), nil
 }
 
 func Execute() {

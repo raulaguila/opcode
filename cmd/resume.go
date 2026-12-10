@@ -16,7 +16,7 @@ func addResumeFlag(command *cobra.Command) {
 	command.Flags().Lookup("resume").NoOptDefVal = "last"
 	command.Args = func(command *cobra.Command, args []string) error {
 		if !command.Flags().Changed("resume") {
-			return cobra.NoArgs(command, args)
+			return nil // the words are the prompt, or "continue [ID] prompt"
 		}
 		_, err := resumeRequest(command, args)
 		return err

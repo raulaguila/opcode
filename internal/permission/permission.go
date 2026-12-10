@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/raulaguila/opcode/internal/config"
@@ -152,6 +153,8 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 	select {
 	case <-ctx.Done():
 		return false
+	case <-lapse():
+		return false // nobody answered: an unattended run goes on without it
 	case resp := <-respCh:
 		return resp && ctx.Err() == nil
 	}
@@ -190,4 +193,13 @@ func NewPermissionService() Service {
 		sessionPermissions: make([]PermissionRequest, 0),
 		pendingRequests:    make(map[string]pendingRequest),
 	}
+}
+
+// lapse fires when runtime.waitSeconds passes without an answer; with 0 it
+// never does and the request waits for the person.
+func lapse() <-chan time.Time {
+	if cfg := config.Get(); cfg != nil && cfg.Runtime.WaitSeconds > 0 {
+		return time.After(time.Duration(cfg.Runtime.WaitSeconds) * time.Second)
+	}
+	return nil
 }

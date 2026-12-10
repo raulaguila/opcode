@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -58,6 +59,7 @@ type App struct {
 func New(ctx context.Context, conn *sql.DB) (*App, error) {
 	q := db.New(conn)
 	sessions := session.NewService(q)
+	tools.AdoptDetectedChecks(ctx)
 	messages := message.NewService(q, message.WithSearchIndex(config.Get().Data.Directory, config.WorkingDirectory(), tools.RedactCredentials))
 
 	app := &App{
@@ -215,13 +217,37 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 			}
 		}
 	}
+	a.recordAutonomy(ctx, sess.ID, &report)
 	fmt.Println(format.FormatOutput(report, outputFormat))
+	if !quiet && (report.Resumes > 0 || report.Compactions > 0) {
+		fmt.Fprintf(os.Stderr, "opcode: %d automatic resume(s), %d compaction(s), $%.2f spent; session %s\n", report.Resumes, report.Compactions, report.Cost, sess.ID)
+	}
 
 	logging.Info("Non-interactive run completed", "session_id", sess.ID, "outcome", report.Outcome)
 	if report.Outcome == "partial" || report.Outcome == "blocked" {
 		return &ExitError{Code: 2} // the reply printed; the task did not finish
 	}
 	return nil
+}
+
+// recordAutonomy adds what kept the run going on its own: the notes the agent
+// left when it resumed or compacted, and what the session spent.
+func (a *App) recordAutonomy(ctx context.Context, session string, report *format.Result) {
+	if msgs, err := a.Messages.List(ctx, session); err == nil {
+		for _, msg := range msgs {
+			text := msg.Content().String()
+			switch {
+			case !msg.IsApplication():
+			case strings.HasPrefix(text, "Automatic resume "):
+				report.Resumes++
+			case strings.HasPrefix(text, "Automatic compaction:"):
+				report.Compactions++
+			}
+		}
+	}
+	if saved, err := a.Sessions.Get(ctx, session); err == nil {
+		report.Cost = saved.Cost
+	}
 }
 
 // finalReport says what a run left. A refused operation ends it without a

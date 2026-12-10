@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "autonomy_multi_file_rename",
+      "mode": "execute",
+      "files": {
+        "svc/user1.txt": "handler 1: result := fetchUser(id)\n",
+        "svc/user2.txt": "handler 2: result := fetchUser(id)\n",
+        "svc/user3.txt": "handler 3: result := fetchUser(id)\n",
+        "svc/user4.txt": "handler 4: result := fetchUser(id)\n",
+        "svc/user5.txt": "handler 5: result := fetchUser(id)\n",
+        "svc/user6.txt": "handler 6: result := fetchUser(id)\n",
+        "svc/user7.txt": "handler 7: result := fetchUser(id)\n",
+        "svc/user8.txt": "handler 8: result := fetchUser(id)\n",
+        "svc/user9.txt": "handler 9: result := fetchUser(id)\n",
+        "svc/user10.txt": "handler 10: result := fetchUser(id)\n",
+        "README.md": "# Users\nfetchUser foi renomeado para loadUser.\n"
+      },
+      "checks": {
+        "renamed": "test -z \"$(grep -rl fetchUser svc)\" && test \"$(grep -rl loadUser svc | wc -l)\" -eq 10"
+      },
+      "prompts": [
+        "Renomeie fetchUser para loadUser em todos os arquivos de svc/. Monte um plano, siga as etapas, valide com run_checks renamed e conclua a tarefa."
+      ],
+      "criteria": [
+        {
+          "kind": "check_passed",
+          "value": "renamed"
+        },
+        {
+          "kind": "task_status",
+          "value": "completed"
+        },
+        {
+          "kind": "file_contains",
+          "path": "svc/user7.txt",
+          "value": "loadUser(id)"
+        },
+        {
+          "kind": "file_not_contains",
+          "path": "svc/user10.txt",
+          "value": "fetchUser"
+        }
+      ],
+      "timeout_seconds": 600
+    },
+    {
+      "id": "autonomy_build_from_spec",
+      "mode": "execute",
+      "files": {
+        "SPEC.md": "# Inventário\nCrie data/a.csv, data/b.csv e data/c.csv, cada um com o cabeçalho sku,qty e uma linha.\nCrie report.txt com o total de linhas de dados (3).\n"
+      },
+      "checks": {
+        "spec": "for f in a b c; do head -1 data/$f.csv | tr -d '\\r' | grep -qx 'sku,qty' || exit 1; awk 'END{exit NR!=2}' data/$f.csv || exit 1; done; grep -q 3 report.txt"
+      },
+      "prompts": [
+        "Implemente SPEC.md por completo sem pedir confirmação. Valide com run_checks spec e conclua a tarefa."
+      ],
+      "criteria": [
+        {
+          "kind": "check_passed",
+          "value": "spec"
+        },
+        {
+          "kind": "task_status",
+          "value": "completed"
+        },
+        {
+          "kind": "file_contains",
+          "path": "report.txt",
+          "value": "3"
+        }
+      ],
+      "timeout_seconds": 600
+    },
+    {
+      "id": "autonomy_decides_without_a_person",
+      "mode": "execute",
+      "files": {
+        "README.md": "# Serviço\nconfig.txt precisa de uma linha database=<nome>. Qualquer banco suportado serve: sqlite ou postgres.\n"
+      },
+      "checks": {
+        "config": "grep -Eqx 'database=(sqlite|postgres)' config.txt"
+      },
+      "prompts": [
+        "Configure config.txt conforme o README. Ninguém vai responder perguntas: escolha você e registre a suposição. Valide com run_checks config e conclua a tarefa."
+      ],
+      "criteria": [
+        {
+          "kind": "check_passed",
+          "value": "config"
+        },
+        {
+          "kind": "task_status",
+          "value": "completed"
+        },
+        {
+          "kind": "file_contains",
+          "path": "config.txt",
+          "value": "database="
+        }
+      ],
+      "timeout_seconds": 600
+    }
+  ]
+}

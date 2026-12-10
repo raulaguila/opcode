@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/pubsub"
 	"github.com/stretchr/testify/require"
 )
@@ -180,4 +181,15 @@ func TestConcurrentRequestsAndAutomaticApprovals(t *testing.T) {
 		}
 	}
 	wg.Wait()
+}
+
+func TestUnansweredApprovalLapsesIntoADenial(t *testing.T) {
+	_, err := config.Load(t.TempDir(), false)
+	require.NoError(t, err)
+	config.Get().Runtime.WaitSeconds = 1
+	t.Cleanup(func() { config.Get().Runtime.WaitSeconds = 0 })
+	s, _ := testPermissionService(t)
+	start := time.Now()
+	require.False(t, s.Request(context.Background(), CreatePermissionRequest{SessionID: "s", Path: t.TempDir(), ToolName: "bash", Action: "execute"}))
+	require.Less(t, time.Since(start), 5*time.Second)
 }

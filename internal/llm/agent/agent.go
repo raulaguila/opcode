@@ -271,11 +271,18 @@ func (a *agent) processGeneration(ctx context.Context, sessionID, content string
 	if err != nil {
 		return a.err(err)
 	}
-	g := generationState{agent: a, ctx: ctx, sessionID: sessionID, run: run, history: history, signatures: make([][32]byte, 0, 10)}
+	g := generationState{agent: a, ctx: ctx, sessionID: sessionID, run: run, history: history, signatures: make([][32]byte, 0, 10), startCost: -1}
 	stopPreparation()
-	for resumes := 0; ; {
+	for resumes, compactions := 0, 0; ; {
 		done, event := g.step()
 		if !done {
+			continue
+		}
+		if errors.Is(event.Error, ErrContextLimit) && compactions < 2 && ctx.Err() == nil && a.summarizeProvider != nil {
+			compactions++
+			if err := g.compactAndContinue(); err != nil {
+				return a.err(fmt.Errorf("%w; automatic compaction failed: %v", event.Error, err))
+			}
 			continue
 		}
 		if resumes >= autoResumes || !resumable(event.Error) || ctx.Err() != nil {
@@ -301,6 +308,26 @@ func resumable(err error) bool {
 	text := err.Error()
 	return strings.Contains(text, "step limit reached") || strings.Contains(text, "tool result budget reached") ||
 		strings.Contains(text, "no progress in") || strings.Contains(text, "repeated tool calls") || strings.Contains(text, "failed 3 times")
+}
+
+// compactAndContinue summarizes the conversation when even the trimmed
+// request no longer fits, and carries on from the summary.
+func (g *generationState) compactAndContinue() error {
+	g.agent.Publish(pubsub.UpdatedEvent, AgentEvent{Type: AgentEventTypeInstructions, SessionID: g.sessionID, Progress: "Context full: summarizing the conversation and continuing"})
+	if err := g.agent.compactSession(g.ctx, g.sessionID); err != nil {
+		return err
+	}
+	history, err := g.agent.generationMessages(g.ctx, g.sessionID, "")
+	if err != nil {
+		return err
+	}
+	note, err := g.agent.createApplicationMessage(g.ctx, g.sessionID, "Automatic compaction: the context was full, so the conversation above was replaced by its summary. Continue the task from where it stopped, following the saved plan; do not redo finished steps.", nil)
+	if err != nil {
+		return err
+	}
+	g.history = append(history, note)
+	g.signatures, g.seen, g.stale = g.signatures[:0], nil, 0
+	return nil
 }
 
 // resume starts fresh budgets and tells the model why it stopped, so it
@@ -644,145 +671,55 @@ func (a *agent) Close() error {
 func (a *agent) summarizeSession(ctx context.Context, sessionID string, cancel context.CancelFunc) {
 	defer a.activeRequests.Delete(sessionID + "-summarize")
 	defer cancel()
-	event := AgentEvent{
-		Type:     AgentEventTypeSummarize,
-		Progress: "Starting summarization...",
+	a.Publish(pubsub.CreatedEvent, AgentEvent{Type: AgentEventTypeSummarize, Progress: "Generating summary..."})
+	if err := a.compactSession(ctx, sessionID); err != nil {
+		a.Publish(pubsub.CreatedEvent, AgentEvent{Type: AgentEventTypeError, Error: err, Done: true})
+		return
 	}
+	a.Publish(pubsub.CreatedEvent, AgentEvent{Type: AgentEventTypeSummarize, SessionID: sessionID, Progress: "Summary complete", Done: true})
+}
 
-	a.Publish(pubsub.CreatedEvent, event)
-	// Get all messages from the session
+// compactSession replaces what the conversation said so far with a summary
+// written by the summarizer; later requests start from it. Manual (/compact)
+// and automatic (a full context mid-run) compaction share it.
+func (a *agent) compactSession(ctx context.Context, sessionID string) error {
+	if a.summarizeProvider == nil {
+		return fmt.Errorf("summarize provider not available")
+	}
 	msgs, err := a.messages.List(ctx, sessionID)
 	if err != nil {
-		event = AgentEvent{
-			Type:  AgentEventTypeError,
-			Error: fmt.Errorf("failed to list messages: %w", err),
-			Done:  true,
-		}
-		a.Publish(pubsub.CreatedEvent, event)
-		return
+		return fmt.Errorf("failed to list messages: %w", err)
 	}
 	ctx = context.WithValue(ctx, tools.SessionIDContextKey, sessionID)
 	// An earlier summary already stands for what came before it.
 	if current, err := a.sessions.Get(ctx, sessionID); err == nil {
 		msgs = generationSummaryHistory(msgs, current.SummaryMessageID)
 	}
-
 	if len(msgs) == 0 {
-		event = AgentEvent{
-			Type:  AgentEventTypeError,
-			Error: fmt.Errorf("no messages to summarize"),
-			Done:  true,
-		}
-		a.Publish(pubsub.CreatedEvent, event)
-		return
+		return fmt.Errorf("no messages to summarize")
 	}
-
-	event = AgentEvent{
-		Type:     AgentEventTypeSummarize,
-		Progress: "Analyzing conversation...",
-	}
-	a.Publish(pubsub.CreatedEvent, event)
-
-	// Add a system message to guide the summarization
-	summarizePrompt := "Provide a detailed but concise summary of our conversation above. Focus on information that would be helpful for continuing the conversation, including what we did, what we're doing, which files we're working on, and what we're going to do next."
-
-	// Create a new message with the summarize prompt
-	promptMsg := message.Message{
-		Role:  message.User,
-		Parts: []message.ContentPart{message.TextContent{Text: summarizePrompt}},
-	}
-
-	// Append the prompt to the messages
-	msgsWithPrompt := append(msgs, promptMsg)
-
-	event = AgentEvent{
-		Type:     AgentEventTypeSummarize,
-		Progress: "Generating summary...",
-	}
-
-	a.Publish(pubsub.CreatedEvent, event)
-
-	// Send the messages to the summarize provider
-	response, err := sendAuxiliaryRequest(ctx, config.AgentSummarizer, a.summarizeProvider, msgsWithPrompt, nil)
+	prompt := message.Message{Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "Provide a detailed but concise summary of our conversation above. Focus on information that would be helpful for continuing the conversation, including what we did, what we're doing, which files we're working on, and what we're going to do next."}}}
+	response, err := sendAuxiliaryRequest(ctx, config.AgentSummarizer, a.summarizeProvider, append(msgs, prompt), nil)
 	if err != nil {
-		event = AgentEvent{
-			Type:  AgentEventTypeError,
-			Error: fmt.Errorf("failed to summarize: %w", err),
-			Done:  true,
-		}
-		a.Publish(pubsub.CreatedEvent, event)
-		return
+		return fmt.Errorf("failed to summarize: %w", err)
 	}
-
 	summary := strings.TrimSpace(response.Content)
 	if summary == "" {
-		event = AgentEvent{
-			Type:  AgentEventTypeError,
-			Error: fmt.Errorf("empty summary returned"),
-			Done:  true,
-		}
-		a.Publish(pubsub.CreatedEvent, event)
-		return
+		return fmt.Errorf("empty summary returned")
 	}
-	event = AgentEvent{
-		Type:     AgentEventTypeSummarize,
-		Progress: "Creating new session...",
-	}
-
-	a.Publish(pubsub.CreatedEvent, event)
-	oldSession, err := a.sessions.Get(ctx, sessionID)
-	if err != nil {
-		event = AgentEvent{
-			Type:  AgentEventTypeError,
-			Error: fmt.Errorf("failed to get session: %w", err),
-			Done:  true,
-		}
-
-		a.Publish(pubsub.CreatedEvent, event)
-		return
-	}
-	// Create a message in the new session with the summary
-	msg, err := a.messages.Create(ctx, oldSession.ID, message.CreateMessageParams{
-		Role: message.Assistant,
-		Parts: []message.ContentPart{
-			message.TextContent{Text: summary},
-			message.Finish{
-				Reason: message.FinishReasonEndTurn,
-				Time:   time.Now().Unix(),
-			},
-		},
+	msg, err := a.messages.Create(ctx, sessionID, message.CreateMessageParams{
+		Role:  message.Assistant,
+		Parts: []message.ContentPart{message.TextContent{Text: summary}, message.Finish{Reason: message.FinishReasonEndTurn, Time: time.Now().Unix()}},
 		Model: a.summarizeProvider.Model().ID,
 	})
 	if err != nil {
-		event = AgentEvent{
-			Type:  AgentEventTypeError,
-			Error: fmt.Errorf("failed to create summary message: %w", err),
-			Done:  true,
-		}
-
-		a.Publish(pubsub.CreatedEvent, event)
-		return
+		return fmt.Errorf("failed to create summary message: %w", err)
 	}
-	_, err = a.sessions.SetSummary(ctx, oldSession.ID, msg.ID)
-	if err == nil {
-		_, err = a.sessions.AddUsage(ctx, oldSession.ID, usageCost(a.summarizeProvider.Model(), response.Usage), 0, response.Usage.OutputTokens)
+	if _, err = a.sessions.SetSummary(ctx, sessionID, msg.ID); err == nil {
+		_, err = a.sessions.AddUsage(ctx, sessionID, usageCost(a.summarizeProvider.Model(), response.Usage), 0, response.Usage.OutputTokens)
 	}
 	if err != nil {
-		event = AgentEvent{
-			Type:  AgentEventTypeError,
-			Error: fmt.Errorf("failed to save session: %w", err),
-			Done:  true,
-		}
-		a.Publish(pubsub.CreatedEvent, event)
-		return
+		return fmt.Errorf("failed to save session: %w", err)
 	}
-
-	event = AgentEvent{
-		Type:      AgentEventTypeSummarize,
-		SessionID: oldSession.ID,
-		Progress:  "Summary complete",
-		Done:      true,
-	}
-	a.Publish(pubsub.CreatedEvent, event)
-	// Send final success event with the new session ID
+	return nil
 }

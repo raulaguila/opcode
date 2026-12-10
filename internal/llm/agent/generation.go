@@ -27,6 +27,8 @@ type generationState struct {
 	signatures                                  [][32]byte
 	seen                                        map[[32]byte]bool // every batch this run made, to tell new work from circling
 	stale                                       int               // batches in a row that only repeated earlier ones
+	startCost                                   float64           // the session's cost when this turn began; -1 until read
+	pushedPartial                               bool              // a partial finish with failing checks was sent back once
 	repairs, contextRetries, finalAnswerRetries int
 }
 
@@ -148,7 +150,11 @@ func (g *generationState) validateTask() (bool, error) {
 		return false, err
 	}
 	problem := g.taskCompletionProblem(task)
-	if problem == "" || task.Status == "blocked" || task.Status == "partial" {
+	if task.Status == "partial" && problem != "" && !g.pushedPartial && g.run.mode == workflow.Execute && len(checkCommands()) > 0 {
+		// One more try before giving up: small models stop at the first red check.
+		g.pushedPartial = true
+		problem = "You finished as partial while the configured checks have not passed: " + problem + ". Run the checks; if one fails, read its output, fix what it names and run it again, then finish again. Finish partial only if this second attempt also fails, and say why."
+	} else if problem == "" || task.Status == "blocked" || task.Status == "partial" {
 		return false, nil
 	}
 	if g.repairs >= 2 {
@@ -196,7 +202,15 @@ func (g *generationState) completed(agentMessage message.Message) AgentEvent {
 	}
 	outcome := "completed"
 	if g.agent.workflow != nil {
-		if task, err := g.agent.workflow.Get(g.ctx, g.sessionID); err == nil && (task.Status == "blocked" || task.Status == "partial" || task.Status == "planned") {
+		task, err := g.agent.workflow.Get(g.ctx, g.sessionID)
+		// The reply passed validation but the model never called finish_task:
+		// record the verified work as done, through finish_task's own checks.
+		if err == nil && task.Status == "in_progress" && g.run.mode == workflow.Execute && task.HasFileChanges() {
+			if finished, ferr := g.agent.workflow.Finish(g.ctx, g.sessionID, "completed", tools.Clip(agentMessage.Content().String(), 1500), checkCommands()); ferr == nil {
+				task = finished
+			}
+		}
+		if err == nil && (task.Status == "blocked" || task.Status == "partial" || task.Status == "planned") {
 			outcome = task.Status
 		}
 	}
@@ -231,8 +245,31 @@ func (g *generationState) advance() error {
 	if g.run.toolBytes >= g.run.limits.ToolBudget {
 		return fmt.Errorf("tool result budget reached (%d bytes); progress saved", g.run.limits.ToolBudget)
 	}
+	if err := g.costBudget(); err != nil {
+		return err
+	}
 	g.run.steps++
 	return g.ctx.Err()
+}
+
+// costBudget stops the turn once it has spent runtime.maxCost dollars: the
+// one cap an unattended run keeps. Local models cost nothing and never stop.
+func (g *generationState) costBudget() error {
+	limit := g.run.limits.MaxCost
+	if limit <= 0 {
+		return nil
+	}
+	saved, err := g.agent.sessions.Get(g.ctx, g.sessionID)
+	if err != nil {
+		return nil // the cost is unknown: the provider's own errors still stop the run
+	}
+	if g.startCost < 0 {
+		g.startCost = saved.Cost
+	}
+	if spent := saved.Cost - g.startCost; spent >= limit {
+		return fmt.Errorf("cost budget reached ($%.2f of $%.2f); progress saved", spent, limit)
+	}
+	return nil
 }
 
 func (a *agent) generationMessages(ctx context.Context, sessionID, content string) ([]message.Message, error) {

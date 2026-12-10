@@ -209,7 +209,33 @@ feitas nele (sem progresso). Paradas impostas pelo próprio agente (teto de
 etapas, `toolBudget`, falta de progresso, chamadas repetidas) retomam sozinhas até
 3 vezes por turno, com orçamentos novos e uma nota ao modelo dizendo o motivo;
 só depois a tarefa fica bloqueada para o usuário. Cancelamento, credenciais e
-falhas do provedor não retomam (o cliente HTTP já repete falhas temporárias). `maxSeconds` limita o turno inteiro
+falhas do provedor não retomam (o cliente HTTP já repete falhas temporárias).
+
+### Execução sem supervisão
+
+- **Contexto cheio:** quando nem a compactação mecânica da requisição cabe na
+  janela, o resumidor resume a conversa (como `/compact`) e o turno continua do
+  resumo, até 2 vezes por turno.
+- **`waitSeconds`** (0–86.400; padrão 0 espera): sem resposta nesse tempo, a
+  aprovação é negada e a pergunta volta ao modelo, que escolhe, registra a
+  suposição no relatório final e segue. Sem interface (headless) isso é
+  imediato.
+- **`maxCost`** (dólares por turno; padrão 0 sem teto): ao atingir, o turno
+  para com o progresso salvo. Modelos locais não custam nada.
+- **`checkpoints`** (padrão `false`): ao concluir etapas do plano, faz commit só
+  dos arquivos da tarefa. Na branch padrão (`main`, `master` ou a do `origin`)
+  cria antes `opcode/<objetivo>-<sessão>` com `git switch -c`, que leva junto o
+  que não foi commitado; hooks do git continuam valendo e uma recusa só é
+  registrada no log.
+- **`autoChecks`** (padrão `false`): sem checks configurados, adota na
+  inicialização os detectados em `go.mod`, `package.json`, `Cargo.toml`,
+  `pyproject.toml` ou `Makefile`. Não são gravados no arquivo de configuração;
+  tarefas com mudanças passam a exigir que passem.
+- **Relatório headless:** a saída JSON traz `resumes`, `compactions` e `cost`;
+  em texto, uma linha no stderr resume as retomadas.
+- **Avaliação:** `internal/evaluation/testdata/autonomy.json` tem tarefas longas
+  para medir com um modelo real:
+  `opcode evaluate --cases internal/evaluation/testdata/autonomy.json`. `maxSeconds` limita o turno inteiro
 a 0–86.400 segundos, incluindo espera por respostas/aprovações; o padrão 0 não
 impõe teto (os limites de primeiro token e de inatividade continuam valendo). `toolBudget`
 limita conteúdo/metadados de resultados a 4.096–1.048.576 bytes por turno;

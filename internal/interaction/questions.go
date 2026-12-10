@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/raulaguila/opcode/internal/config"
 )
 
 type Question struct {
@@ -54,7 +56,7 @@ func (s *Questions) Ask(ctx context.Context, q Question) (string, error) {
 	s.mu.Lock()
 	if !s.interactive {
 		s.mu.Unlock()
-		return "", fmt.Errorf("user question requires interactive mode; no answer or permission was granted")
+		return "", fmt.Errorf("%s", unattended)
 	}
 	if _, exists := s.pending[q.SessionID]; exists {
 		s.mu.Unlock()
@@ -75,6 +77,8 @@ func (s *Questions) Ask(ctx context.Context, q Question) (string, error) {
 	select {
 	case <-ctx.Done():
 		return "", ctx.Err()
+	case <-lapse():
+		return "", fmt.Errorf("no answer in %ds. %s", config.Get().Runtime.WaitSeconds, unattended)
 	case text := <-p.answer:
 		if err := ctx.Err(); err != nil {
 			return "", err
@@ -150,6 +154,18 @@ func validNotes(choices, notes []string) error {
 		if len(note) > 160 {
 			return fmt.Errorf("each question note must contain at most 160 bytes")
 		}
+	}
+	return nil
+}
+
+// unattended tells the model how to go on when nobody can answer.
+const unattended = "Nobody is available to answer; no answer or permission was granted. Choose the most reasonable option yourself, record it as an assumption in the final report, and continue; if the task cannot go on without the person, finish it as blocked and say what you need."
+
+// lapse fires when runtime.waitSeconds passes without an answer; with 0 the
+// question waits for the person.
+func lapse() <-chan time.Time {
+	if cfg := config.Get(); cfg != nil && cfg.Runtime.WaitSeconds > 0 {
+		return time.After(time.Duration(cfg.Runtime.WaitSeconds) * time.Second)
 	}
 	return nil
 }

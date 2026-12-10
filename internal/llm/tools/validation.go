@@ -156,3 +156,25 @@ func makeCheckCandidates(manifest string, raw []byte) []checkCandidate {
 	}
 	return result
 }
+
+// AdoptDetectedChecks, with runtime.autoChecks on and no checks configured,
+// makes the checks found in the project's manifests the configured ones for
+// this process: run_checks can run them and a task needs them to pass. They
+// are never written to the configuration file.
+func AdoptDetectedChecks(ctx context.Context) {
+	cfg := config.Get()
+	if cfg == nil || !cfg.Runtime.AutoChecks || len(cfg.Checks) > 0 {
+		return
+	}
+	candidates, err := discoverCheckCandidates(ctx)
+	if err != nil || len(candidates) == 0 {
+		return
+	}
+	checks := map[string]config.CheckConfig{}
+	for _, candidate := range candidates {
+		if _, taken := checks[candidate.Name]; !taken {
+			checks[candidate.Name] = config.CheckConfig{Command: candidate.Command}
+		}
+	}
+	cfg.Checks = checks
+}

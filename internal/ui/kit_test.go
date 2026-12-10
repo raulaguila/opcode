@@ -233,3 +233,23 @@ func TestResumeNoteShowsAsOneLine(t *testing.T) {
 	msg.Parts = []message.ContentPart{message.TextContent{Origin: "application", Text: "Application validation: fix it"}}
 	require.Empty(t, resumeLine(msg))
 }
+
+func TestContextStepsReachOneMillionAndBeyond(t *testing.T) {
+	require.Equal(t, int64(1<<20), nextContext(524288, 1))
+	require.Equal(t, int64(1<<20), nextContext(1_000_000, 1), "a provider's 1,000,000 steps up to 1M")
+	require.Equal(t, int64(524288), nextContext(1_000_000, -1))
+	require.Equal(t, int64(2<<20), nextContext(0, -1))
+	require.Zero(t, nextContext(2<<20, 1))
+}
+
+func TestTypedContextAcceptsUnitsAndRejectsNonsense(t *testing.T) {
+	for text, want := range map[string]int64{"700k": 700_000, "1M": 1_000_000, "1.5m": 1_500_000, "700000": 700_000, "": 0} {
+		got, err := parseContext(text)
+		require.NoError(t, err, text)
+		require.Equal(t, want, got, text)
+	}
+	for _, text := range []string{"abc", "500", "20M", "1kk"} {
+		_, err := parseContext(text)
+		require.Error(t, err, text)
+	}
+}

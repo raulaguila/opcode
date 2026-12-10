@@ -70,6 +70,9 @@ type Result struct {
 	SessionID    string   `json:"session_id"`
 	FilesChanged []string `json:"files_changed"`
 	Checks       []Check  `json:"checks"`
+	Resumes      int      `json:"resumes"`     // automatic resumes after the agent's own stops
+	Compactions  int      `json:"compactions"` // automatic summaries of a full context
+	Cost         float64  `json:"cost"`        // dollars the session has spent
 }
 
 // FormatOutput is the reply alone as text, or the whole result as JSON.

@@ -2,9 +2,11 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +33,8 @@ type modelPicker struct {
 	loading   bool
 	refreshed bool // the last load came from Ctrl+R
 	onProviders bool // Tab moved the cursor to the providers column
+	typing      bool   // Ctrl+T: the context is being typed
+	draft       string // the context typed so far
 	err       error
 	role      config.AgentName // which job the chosen model does; Ctrl+A cycles it
 }
@@ -333,7 +337,15 @@ func providerHost(p models.ModelProvider) string {
 }
 
 func (p *modelPicker) keys(m *Model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	if p.typing {
+		return p.typeContext(m, msg), true
+	}
 	switch msg.String() {
+	case "ctrl+t":
+		if item, ok := p.list.Current(); ok && !item.Faint {
+			p.typing, p.draft = true, ""
+		}
+		return nil, true
 	case "shift+left", "shift+right":
 		if p.role != config.AgentCoder || m.app == nil || m.app.CoderAgent == nil {
 			return nil, true
@@ -448,7 +460,7 @@ func effortName(effort string) string {
 }
 
 // contextWindows are the context sizes ←→ step through; 0 is automatic.
-var contextWindows = []int64{0, 8192, 16384, 32768, 65536, 131072, 262144}
+var contextWindows = []int64{0, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1 << 20, 2 << 20}
 
 // stepContext moves the selected model's context one size; it belongs to the
 // model, whichever provider serves it. The model in use is chosen again so the
@@ -463,11 +475,67 @@ func (p *modelPicker) stepContext(m *Model, step int) tea.Cmd {
 		return nil
 	}
 	model := item.Value.(models.Model)
-	at := 0
-	if current := config.ModelWithProviderDefaults(model); !current.UsesAutomaticContext() {
-		at = max(0, slices.Index(contextWindows, current.ContextWindow))
+	var current int64
+	if resolved := config.ModelWithProviderDefaults(model); !resolved.UsesAutomaticContext() {
+		current = resolved.ContextWindow
 	}
-	next := contextWindows[(at+step+len(contextWindows))%len(contextWindows)]
+	return p.setContext(m, model, nextContext(current, step))
+}
+
+// typeContext edits the Ctrl+T field: digits and k/M, Enter saves, Esc leaves.
+func (p *modelPicker) typeContext(m *Model, msg tea.KeyPressMsg) tea.Cmd {
+	switch key := msg.String(); key {
+	case "esc":
+		p.typing = false
+	case "backspace":
+		if p.draft != "" {
+			p.draft = p.draft[:len(p.draft)-1]
+		}
+	case "enter":
+		window, err := parseContext(p.draft)
+		if err != nil {
+			m.notice = err.Error()
+			return nil
+		}
+		p.typing = false
+		item, ok := p.list.Current()
+		if !ok {
+			return nil
+		}
+		return p.setContext(m, item.Value.(models.Model), window)
+	default:
+		if len(msg.Text) == 1 && strings.ContainsAny(msg.Text, "0123456789kKmM.") && len(p.draft) < 12 {
+			p.draft += msg.Text
+		}
+	}
+	return nil
+}
+
+// parseContext reads 700k, 1M, 1.5M or 700000; empty is automatic. k and M
+// are decimal (1M = 1,000,000), as model cards state them: a typed size never
+// passes the model's real window.
+func parseContext(text string) (int64, error) {
+	text = strings.TrimSpace(strings.ToLower(text))
+	if text == "" {
+		return 0, nil
+	}
+	unit := 1.0
+	switch {
+	case strings.HasSuffix(text, "k"):
+		unit, text = 1e3, strings.TrimSuffix(text, "k")
+	case strings.HasSuffix(text, "m"):
+		unit, text = 1e6, strings.TrimSuffix(text, "m")
+	}
+	n, err := strconv.ParseFloat(text, 64)
+	window := int64(n * unit)
+	if err != nil || window < 1000 || window > 16e6 {
+		return 0, errors.New(textFor("Contexto inválido: use 700k, 1M ou 700000 (de 1k a 16M)", "Invalid context: use 700k, 1M or 700000 (1k to 16M)"))
+	}
+	return window, nil
+}
+
+// setContext saves a context size on the model; 0 is automatic.
+func (p *modelPicker) setContext(m *Model, model models.Model, next int64) tea.Cmd {
 	if m.app != nil && m.app.CoderAgent != nil && model.ID == m.app.CoderAgent.Model().ID {
 		model.ContextWindow, model.ContextAuto, model.ContextEstimated, model.ContextSource = next, next == 0, false, ""
 		if _, err := m.app.CoderAgent.SelectModel(config.AgentCoder, model); err != nil {
@@ -480,6 +548,30 @@ func (p *modelPicker) stepContext(m *Model, step int) tea.Cmd {
 		return nil
 	}
 	return p.load()
+}
+
+// nextContext is the size after (step > 0) or before current, wrapping
+// through automatic (0); a size off the list, like 1,000,000, steps to
+// its neighbours instead of restarting.
+func nextContext(current int64, step int) int64 {
+	sizes := contextWindows[1:]
+	if step > 0 {
+		for _, size := range sizes {
+			if size > current {
+				return size
+			}
+		}
+		return 0
+	}
+	if current == 0 {
+		return sizes[len(sizes)-1]
+	}
+	for i := len(sizes) - 1; i >= 0; i-- {
+		if sizes[i] < current {
+			return sizes[i]
+		}
+	}
+	return 0
 }
 
 // cycleReasoning changes the active model's reasoning (R), saved with the

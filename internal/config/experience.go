@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -94,6 +95,10 @@ var UserSettings = []Setting{
 	{"runtime.toolBudget", "execution", "Saída de ferramentas / Tool output budget", "4096–1048576 bytes", 384000, true},
 	{"runtime.firstTokenTimeout", "execution", "Primeiro token / First token timeout", "1–1800 seconds", 300, true},
 	{"runtime.idleTimeout", "execution", "Inatividade / Idle timeout", "1–600 seconds", 90, true},
+	{"runtime.maxCost", "execution", "Custo máximo / Cost limit", "Dollars per turn; 0: no cap", 0.0, true},
+	{"runtime.autoChecks", "execution", "Checks detectados / Detected checks", "true, false: with no checks configured, use the ones found in go.mod, package.json, Cargo.toml, pyproject.toml or Makefile, and require them to finish; applies at next start", false, true},
+	{"runtime.checkpoints", "execution", "Commit por etapa / Commit per step", "true, false: commit the task's files when a plan step finishes, on an opcode/ branch, never the default one", false, true},
+	{"runtime.waitSeconds", "execution", "Espera por você / Wait for you", "0–86400 seconds; 0 waits. Then approvals are denied and questions answered by assumption", 0, true},
 	{"runtime.embeddingModel", "execution", "Busca semântica / Semantic search", "Embedding model in the local Ollama, e.g. nomic-embed-text; empty turns it off", "", false},
 	{"runtime.webSearch", "execution", "Busca web / Web search", "Optional external search; each destination still requires network approval", false, true},
 }
@@ -484,6 +489,12 @@ func editableSettingValue(setting *Setting, input string) (any, error) {
 		var n int
 		if _, e := fmt.Sscanf(input, "%d", &n); e != nil || fmt.Sprint(n) != strings.TrimSpace(input) {
 			return nil, fmt.Errorf("use an integer")
+		}
+		value = n
+	case float64:
+		n, e := strconv.ParseFloat(strings.TrimSpace(input), 64)
+		if e != nil || n < 0 {
+			return nil, fmt.Errorf("use a number, 0 or more")
 		}
 		value = n
 	default:

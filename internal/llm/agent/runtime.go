@@ -467,6 +467,7 @@ func (a *agent) workflowUpdatePlan(run *generationRun, session string, ctx conte
 		}
 	} else if task, err := a.workflow.Get(ctx, session); err == nil {
 		steps = carryPlanProgress(task.Steps, steps)
+		defer a.checkpoint(ctx, session, task.Steps) // after the plan is saved, if it was
 		if task.Objective == objective && slices.Equal(task.Steps, steps) {
 			return map[string]string{"status": "plan unchanged", "next": "Work on the in_progress step with tools. Call update_plan only when a step changes."}, nil
 		}

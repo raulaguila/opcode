@@ -864,6 +864,20 @@
           "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
           "type": "integer"
         },
+        "waitSeconds": {
+          "anyOf": [
+            {
+              "const": 0
+            },
+            {
+              "maximum": 86400,
+              "minimum": 1
+            }
+          ],
+          "default": 0,
+          "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
+          "type": "integer"
+        },
         "webSearch": {
           "default": false,
           "description": "Opt-in external web_search tool; network approval, private-address policy and output bounds still apply.",

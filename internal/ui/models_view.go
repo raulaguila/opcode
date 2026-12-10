@@ -53,8 +53,8 @@ func (p *modelPicker) view(m *Model) string {
 	rows = append(rows, on(bg, P.Rule).Render(strings.Repeat("─", inner)))
 	rows = append(rows, p.modelSheet(inner, bg)...)
 	rows = append(rows, "")
-	legend := textFor("Tab provedor/modelo · Enter usar · ←→ contexto · Shift+←→ raciocínio · Ctrl+R atualizar lista · Ctrl+A função · Ctrl+E conexão · Esc fechar",
-		"Tab provider/model · Enter use · ←→ context · Shift+←→ reasoning · Ctrl+R refresh list · Ctrl+A role · Ctrl+E connection · Esc close")
+	legend := textFor("Tab provedor/modelo · Enter usar · ←→ contexto · Ctrl+T digitar contexto · Shift+←→ raciocínio · Ctrl+R atualizar lista · Ctrl+A função · Ctrl+E conexão · Esc fechar",
+		"Tab provider/model · Enter use · ←→ context · Ctrl+T type context · Shift+←→ reasoning · Ctrl+R refresh list · Ctrl+A role · Ctrl+E connection · Esc close")
 	rows = append(rows, KeyRow(legend, inner, bg)...)
 	for i := range rows {
 		rows[i] = Line(rows[i], inner, bg)
@@ -223,7 +223,12 @@ func (p *modelPicker) modelSheet(width int, bg color.Color) []string {
 		held, isLoaded := p.loaded[model.APIModel]
 		source = p.contextLabel(model, held, isLoaded) + textFor(" informado pelo provedor", " reported by the provider")
 	}
-	rows = append(rows, Spread(key(textFor("Contexto", "Context"))+value(window)+note(source), on(bg, P.Faint).Render("←→"), width, bg))
+	if p.typing {
+		field := on(P.Field, P.Strong).Render(" "+p.draft) + on(P.Field, P.Ask).Render("▏")
+		rows = append(rows, Spread(key(textFor("Contexto", "Context"))+field+note(textFor("ex.: 700k, 1M, 700000 · vazio = automático", "e.g. 700k, 1M, 700000 · empty = automatic")), on(bg, P.Faint).Render(textFor("Enter salva · Esc volta", "Enter saves · Esc back")), width, bg))
+	} else {
+		rows = append(rows, Spread(key(textFor("Contexto", "Context"))+value(window)+note(source), on(bg, P.Faint).Render(textFor("←→ · Ctrl+T digitar", "←→ · Ctrl+T type")), width, bg))
+	}
 
 	reasoning := textFor("não ajusta", "not adjustable")
 	if choices := resolved.ReasoningChoices(); len(choices) > 0 {

@@ -259,9 +259,11 @@ func settingValue(s config.Setting, value string) string {
 		return fmt.Sprintf(textFor("%d colunas", "%d columns"), n)
 	case s.Path == "runtime.toolBudget":
 		return fmt.Sprintf("%d KiB", n/1024)
+	case n == 0 && s.Path == "runtime.waitSeconds":
+		return textFor("Espera você", "Waits for you")
 	case n == 0 && (s.Path == "runtime.maxSeconds" || s.Path == "runtime.maxSteps"):
 		return textFor("Sem limite", "No cap")
-	case s.Path == "runtime.maxSeconds" || s.Path == "runtime.firstTokenTimeout" || s.Path == "runtime.idleTimeout":
+	case s.Path == "runtime.maxSeconds" || s.Path == "runtime.waitSeconds" || s.Path == "runtime.firstTokenTimeout" || s.Path == "runtime.idleTimeout":
 		if n >= 60 && n%60 == 0 {
 			return fmt.Sprintf("%d min", n/60)
 		}
@@ -297,6 +299,14 @@ func settingHelp(s config.Setting) string {
 		return textFor("Segundos até o primeiro token · 1–1800", "Seconds to the first token · 1–1800")
 	case "runtime.idleTimeout":
 		return textFor("Segundos sem resposta do modelo · 1–600", "Seconds without model output · 1–600")
+	case "runtime.autoChecks":
+		return textFor("Sem checks configurados, usa os detectados · vale ao reiniciar", "With no checks configured, uses detected ones · applies on restart")
+	case "runtime.checkpoints":
+		return textFor("Commit a cada etapa do plano, numa branch opcode/", "Commit each plan step, on an opcode/ branch")
+	case "runtime.maxCost":
+		return textFor("Dólares por resposta · 0 sem limite", "Dollars per reply · 0 no cap")
+	case "runtime.waitSeconds":
+		return textFor("0 espera · depois nega aprovações e o modelo decide as perguntas", "0 waits · then approvals are denied and the model decides questions")
 	case "runtime.embeddingModel":
 		return textFor("Embeddings do Ollama, ex.: nomic-embed-text · vazio desliga", "Ollama embedding model, e.g. nomic-embed-text · empty: off")
 	case "runtime.webSearch":

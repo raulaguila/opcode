@@ -496,6 +496,8 @@ func failureTitle(reason string) string {
 		return textFor("O modelo repetiu a mesma ação sem progresso", "The model repeated the same action without progress")
 	case strings.Contains(lower, "step limit"), strings.Contains(lower, "max steps"):
 		return textFor("Limite de etapas atingido", "Step limit reached")
+	case strings.Contains(lower, "cost budget"):
+		return textFor("Limite de custo do turno atingido", "This turn's cost limit was reached")
 	case strings.Contains(lower, "tool result budget"):
 		return textFor("Limite de saída de ferramentas do turno atingido", "This turn's tool output limit was reached")
 	case strings.Contains(lower, "context budget exceeded"):
@@ -544,6 +546,8 @@ func cause(reason string) string {
 		return textFor("A mesma ação falhou várias vezes do mesmo jeito.", "The same action failed the same way several times.")
 	case strings.Contains(lower, "step limit"), strings.Contains(lower, "max steps"):
 		return textFor("A tarefa usou todas as etapas permitidas.", "The task used every step it was allowed.")
+	case strings.Contains(lower, "cost budget"):
+		return textFor("Aumente runtime.maxCost em Configurações › Trabalho para continuar.", "Raise runtime.maxCost in Settings › Work to continue.")
 	case strings.Contains(lower, "tool result budget"):
 		return textFor("Retomar continua pelo plano salvo; em tarefas grandes, aumente runtime.toolBudget.", "Resume continues from the saved plan; for large tasks, raise runtime.toolBudget.")
 	case strings.Contains(lower, "context budget exceeded"):

@@ -2,8 +2,13 @@ package interaction
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/raulaguila/opcode/internal/config"
+	"github.com/spf13/viper"
 
 	"github.com/stretchr/testify/require"
 )
@@ -13,7 +18,7 @@ func TestQuestionRequiresActualAnswerAndRejectsStaleReplies(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	_, err := s.Ask(ctx, Question{SessionID: "s", Question: "Qual banco?"})
-	require.ErrorContains(t, err, "interactive")
+	require.ErrorContains(t, err, "Nobody is available")
 	s.SetInteractive(true)
 	done := make(chan string, 1)
 	go func() {
@@ -51,4 +56,23 @@ func TestCancellationReleasesPendingQuestion(t *testing.T) {
 	require.ErrorIs(t, <-done, context.Canceled)
 	_, ok := s.Pending("s")
 	require.False(t, ok)
+}
+
+func TestUnansweredQuestionLapsesIntoAnAssumption(t *testing.T) {
+	if config.Get() == nil {
+		dir := t.TempDir()
+		path := filepath.Join(dir, ".opcode.json")
+		require.NoError(t, os.WriteFile(path, []byte(`{"providers":{"openai":{"apiKey":"unit-test-key"}}}`), 0600))
+		viper.SetConfigFile(path)
+		_, err := config.Load(dir, false)
+		require.NoError(t, err)
+	}
+	cfg := config.Get()
+	saved := cfg.Runtime.WaitSeconds
+	cfg.Runtime.WaitSeconds = 1
+	t.Cleanup(func() { cfg.Runtime.WaitSeconds = saved })
+	q := NewQuestions()
+	q.SetInteractive(true)
+	_, err := q.Ask(context.Background(), Question{SessionID: "s", Question: "Qual?", Choices: []string{"a", "b"}})
+	require.ErrorContains(t, err, "record it as an assumption")
 }

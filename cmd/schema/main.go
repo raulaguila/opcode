@@ -226,6 +226,7 @@ func generateSchema() map[string]any {
 		{"toolBudget", 4096, 1048576, runtimeDefaults.ToolBudget},
 		{"firstTokenTimeout", 1, 1800, runtimeDefaults.FirstTokenTimeout},
 		{"idleTimeout", 1, 600, runtimeDefaults.IdleTimeout},
+		{"waitSeconds", 1, 86400, runtimeDefaults.WaitSeconds},
 	} {
 		runtimeProperties[limit.name] = map[string]any{"type": "integer", "anyOf": []map[string]any{{"const": 0}, {"minimum": limit.min, "maximum": limit.max}}, "default": limit.def, "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata."}
 	}

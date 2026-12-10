@@ -197,9 +197,13 @@ func TestVerifiedFilesRemainSeparateWhenConfiguredChecksCannotBeVerified(t *test
 	call = nextGeneration(t, p)
 	require.False(t, lastSent(call.history).ToolResults()[0].IsError)
 	call.reply <- provider.ProviderResponse{Content: "Arquivo criado; testes pendentes.", FinishReason: message.FinishReasonEndTurn}
+	// Giving up with a configured check unverified is sent back once.
+	call = nextGeneration(t, p)
+	require.Contains(t, lastSent(call.history).Content().String(), "You finished as partial while the configured checks have not passed")
+	call.reply <- provider.ProviderResponse{Content: "Ainda não consigo rodar os testes.", FinishReason: message.FinishReasonEndTurn}
 	result := finishGeneration(t, done)
 	require.NoError(t, result.Error)
-	require.Equal(t, "partial", result.Outcome)
+	require.Equal(t, "partial", result.Outcome, "the second partial is accepted")
 	task, err := a.workflow.Get(context.Background(), "s")
 	require.NoError(t, err)
 	require.True(t, task.HasFileChanges())
@@ -236,4 +240,29 @@ func TestScopedCreationStillRequiresPermission(t *testing.T) {
 	task, err := a.workflow.Get(context.Background(), "s")
 	require.NoError(t, err)
 	require.Empty(t, task.FileChanges)
+}
+
+// A model that verifies its work but forgets finish_task still leaves the
+// task completed: the agent records it through finish_task's own validation.
+func TestValidatedWorkWithoutFinishTaskIsRecordedAsCompleted(t *testing.T) {
+	a, p, _, _ := runtimeAgent(t, workflow.Execute)
+	config.Get().Data.Directory = t.TempDir()
+	config.Get().Security.Sandbox = "none"
+	config.Get().Checks = map[string]config.CheckConfig{"test": {Command: "printf validated"}}
+	permissions := permission.NewPermissionService()
+	permissions.AutoApproveSession("s")
+	a.tools = []tools.BaseTool{tools.SecureTool(tools.NewWriteTool(nil, permissions), permissions), tools.SecureTool(tools.NewChecksTool(permissions), permissions)}
+	done, err := a.Run(context.Background(), "s", "Crie um arquivo de texto")
+	require.NoError(t, err)
+	replyTools(nextGeneration(t, p), toolCall("request_tools", `{"names":["write","run_checks"]}`))
+	replyTools(nextGeneration(t, p), toolCall("write", `{"file_path":"notes.txt","content":"one"}`))
+	replyTools(nextGeneration(t, p), toolCall("run_checks", `{"names":["test"]}`))
+	last := nextGeneration(t, p)
+	last.reply <- provider.ProviderResponse{Content: "Arquivo criado e verificado.", FinishReason: message.FinishReasonEndTurn}
+	result := finishGeneration(t, done)
+	require.NoError(t, result.Error)
+	require.Equal(t, "completed", result.Outcome)
+	task, err := a.workflow.Get(context.Background(), "s")
+	require.NoError(t, err)
+	require.Equal(t, "completed", task.Status)
 }

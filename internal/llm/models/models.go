@@ -10,25 +10,30 @@ type (
 )
 
 type Model struct {
-	API                 string        `json:"api,omitempty" mapstructure:"api"`
-	ReasoningLevels     []string      `json:"reasoning_levels,omitempty" mapstructure:"reasoning_levels"`
-	ThinkingMode        string        `json:"thinking_mode,omitempty" mapstructure:"thinking_mode"`
-	ID                  ModelID       `json:"id" mapstructure:"id"`
-	Name                string        `json:"name" mapstructure:"name"`
-	Provider            ModelProvider `json:"provider" mapstructure:"provider"`
-	ProviderProfile     string        `json:"provider_profile,omitempty" mapstructure:"provider_profile"`
-	APIModel            string        `json:"api_model" mapstructure:"api_model"`
-	CostPer1MIn         float64       `json:"cost_per_1m_in" mapstructure:"cost_per_1m_in"`
-	CostPer1MOut        float64       `json:"cost_per_1m_out" mapstructure:"cost_per_1m_out"`
-	CostPer1MInCached   float64       `json:"cost_per_1m_in_cached" mapstructure:"cost_per_1m_in_cached"`
-	CostPer1MOutCached  float64       `json:"cost_per_1m_out_cached" mapstructure:"cost_per_1m_out_cached"`
-	ContextEstimated    bool          `json:"context_estimated,omitempty" mapstructure:"context_estimated"`
-	ContextAuto         bool          `json:"context_auto,omitempty" mapstructure:"context_auto"`
-	ContextSource       string        `json:"context_source,omitempty" mapstructure:"context_source"`
-	ContextWindow       int64         `json:"context_window,omitempty" mapstructure:"context_window"`
-	DefaultMaxTokens    int64         `json:"default_max_tokens" mapstructure:"default_max_tokens"`
-	CanReason           bool          `json:"can_reason" mapstructure:"can_reason"`
-	SupportsAttachments bool          `json:"supports_attachments" mapstructure:"supports_attachments"`
+	API                string        `json:"api,omitempty" mapstructure:"api"`
+	ReasoningLevels    []string      `json:"reasoning_levels,omitempty" mapstructure:"reasoning_levels"`
+	ThinkingMode       string        `json:"thinking_mode,omitempty" mapstructure:"thinking_mode"`
+	ID                 ModelID       `json:"id" mapstructure:"id"`
+	Name               string        `json:"name" mapstructure:"name"`
+	Provider           ModelProvider `json:"provider" mapstructure:"provider"`
+	ProviderProfile    string        `json:"provider_profile,omitempty" mapstructure:"provider_profile"`
+	APIModel           string        `json:"api_model" mapstructure:"api_model"`
+	CostPer1MIn        float64       `json:"cost_per_1m_in" mapstructure:"cost_per_1m_in"`
+	CostPer1MOut       float64       `json:"cost_per_1m_out" mapstructure:"cost_per_1m_out"`
+	CostPer1MInCached  float64       `json:"cost_per_1m_in_cached" mapstructure:"cost_per_1m_in_cached"`
+	CostPer1MOutCached float64       `json:"cost_per_1m_out_cached" mapstructure:"cost_per_1m_out_cached"`
+	ContextEstimated   bool          `json:"context_estimated,omitempty" mapstructure:"context_estimated"`
+	ContextAuto        bool          `json:"context_auto,omitempty" mapstructure:"context_auto"`
+	ContextSource      string        `json:"context_source,omitempty" mapstructure:"context_source"`
+	ContextWindow      int64         `json:"context_window,omitempty" mapstructure:"context_window"`
+	// TrainedContext is a local model's own limit; KVBytesPerToken its cache
+	// cost per token of context. Both come from Ollama and size the memory a
+	// context choice takes on this machine.
+	TrainedContext      int64 `json:"trained_context,omitempty" mapstructure:"trained_context"`
+	KVBytesPerToken     int64 `json:"kv_bytes_per_token,omitempty" mapstructure:"kv_bytes_per_token"`
+	DefaultMaxTokens    int64 `json:"default_max_tokens" mapstructure:"default_max_tokens"`
+	CanReason           bool  `json:"can_reason" mapstructure:"can_reason"`
+	SupportsAttachments bool  `json:"supports_attachments" mapstructure:"supports_attachments"`
 	// Nil means the provider did not report tool capability. Metadata is not an
 	// inference test and never changes tool authorization.
 	SupportsTools *bool `json:"supports_tools,omitempty" mapstructure:"supports_tools"`

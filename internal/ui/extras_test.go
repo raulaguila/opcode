@@ -30,7 +30,7 @@ func (a *queueAgent) TakeInstruction(_, id string) (agent.QueuedInstruction, err
 	}
 	return agent.QueuedInstruction{}, nil
 }
-func (a *queueAgent) SendNow(string) (int, error) { return len(a.queued), nil }
+func (a *queueAgent) SendNow(string) (int, error)                        { return len(a.queued), nil }
 func (a *queueAgent) Skills(context.Context) ([]extensions.Skill, error) { return nil, nil }
 func (a *queueAgent) InvokeSkill(_ context.Context, _, name, args string) (<-chan agent.AgentEvent, bool, error) {
 	a.skilled = append(a.skilled, name, args)

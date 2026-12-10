@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "github.com/ncruces/go-sqlite3/driver"
 
@@ -44,6 +45,11 @@ func Connect() (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
+
+	// Each connection is its own WebAssembly SQLite whose memory only grows;
+	// keep one idle and close the rest once a burst is over.
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxIdleTime(time.Minute)
 
 	// Verify connection
 	if err = db.Ping(); err != nil {

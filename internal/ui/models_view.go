@@ -227,6 +227,14 @@ func (p *modelPicker) modelSheet(width int, bg color.Color) []string {
 		field := on(P.Field, P.Strong).Render(" "+p.draft) + on(P.Field, P.Ask).Render("▏")
 		rows = append(rows, Spread(key(textFor("Contexto", "Context"))+field+note(textFor("ex.: 700k, 1M, 700000 · vazio = automático", "e.g. 700k, 1M, 700000 · empty = automatic")), on(bg, P.Faint).Render(textFor("Enter salva · Esc volta", "Enter saves · Esc back")), width, bg))
 	} else {
+		if memory := p.localMemory(); memory > 0 && resolved.KVBytesPerToken > 0 {
+			used := resolved.ContextWindow
+			if safe := resolved.SafeContext(memory); !ownContext(model) && safe >= 4096 && used > safe {
+				used = safe
+				source = fmt.Sprintf(textFor("limitado a %s para caber em 1/4 da memória", "limited to %s to fit a quarter of memory"), compactTokens(safe))
+			}
+			source += " · cache ≈ " + gigabytes(resolved.ContextMemory(used))
+		}
 		rows = append(rows, Spread(key(textFor("Contexto", "Context"))+value(window)+note(source), on(bg, P.Faint).Render(textFor("←→ · Ctrl+T digitar", "←→ · Ctrl+T type")), width, bg))
 	}
 

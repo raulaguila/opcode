@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/raulaguila/opcode/internal/config"
+	"github.com/raulaguila/opcode/internal/llm/models"
 	"github.com/raulaguila/opcode/internal/llm/provider"
 	"github.com/raulaguila/opcode/internal/llm/tools"
 	"github.com/raulaguila/opcode/internal/message"
@@ -18,7 +19,9 @@ import (
 // the request no longer fits until the conversation is summarized.
 type growTool struct{ a *agent }
 
-func (g *growTool) Info() tools.ToolInfo { return tools.ToolInfo{Name: "view", Parameters: map[string]any{}} }
+func (g *growTool) Info() tools.ToolInfo {
+	return tools.ToolInfo{Name: "view", Parameters: map[string]any{}}
+}
 func (g *growTool) Run(context.Context, tools.ToolCall) (tools.ToolResponse, error) {
 	g.a.systemMessage = strings.Repeat("instruction", 30000)
 	return tools.NewTextResponse("grown"), nil
@@ -72,4 +75,14 @@ func TestTurnStopsAtItsCostBudget(t *testing.T) {
 	replyTools(first, toolCall("view", `{}`))
 	result := finishGeneration(t, done)
 	require.ErrorContains(t, result.Error, "cost budget reached ($1.20 of $1.00)")
+}
+
+func TestAutomaticLocalContextFitsAQuarterOfMemory(t *testing.T) {
+	model := models.Model{ContextAuto: true, ContextWindow: 1 << 20, KVBytesPerToken: 128 << 10}
+	capped := capLocalContext(model, 64<<30, "http://127.0.0.1:11434/v1")
+	require.EqualValues(t, 131072, capped.ContextWindow, "1M would take 128 GiB of cache")
+	require.Contains(t, capped.ContextSource, "quarter of this machine's memory")
+	require.EqualValues(t, 1<<20, capLocalContext(model, 64<<30, "http://10.0.0.5:11434").ContextWindow, "a server elsewhere has its own memory")
+	model.ContextAuto = false
+	require.EqualValues(t, 1<<20, capLocalContext(model, 64<<30, "http://127.0.0.1:11434").ContextWindow, "a chosen context stays")
 }

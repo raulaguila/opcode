@@ -111,6 +111,7 @@ type ollamaMetadataCacheKey struct {
 }
 type ollamaStaticMetadata struct {
 	context                    int64
+	kvBytes                    int64
 	source                     string
 	toolsKnown, toolsSupported bool
 	chatKnown, chatSupported   bool
@@ -144,6 +145,7 @@ func cachedOllamaMetadata(identity ollamaMetadataCacheKey, model *localModel) bo
 		return false
 	}
 	model.MaxContextLength = cached.context
+	model.KVBytesPerToken = cached.kvBytes
 	model.Hosting = cached.hosting
 	if cached.chatKnown {
 		supported := cached.chatSupported
@@ -162,7 +164,7 @@ func cachedOllamaMetadata(identity ollamaMetadataCacheKey, model *localModel) bo
 func cacheOllamaMetadata(identity ollamaMetadataCacheKey, model localModel) {
 	// Store only static normalized scalars, never the up-to-1MiB response or
 	// /api/ps allocation; loaded context and placement must stay current.
-	cached := ollamaStaticMetadata{context: model.MaxContextLength, source: model.ContextSource, observed: time.Now()}
+	cached := ollamaStaticMetadata{context: model.MaxContextLength, kvBytes: model.KVBytesPerToken, source: model.ContextSource, observed: time.Now()}
 	cached.hosting = model.Hosting
 	if model.SupportsChat != nil {
 		cached.chatKnown, cached.chatSupported = true, *model.SupportsChat
@@ -241,6 +243,7 @@ func applyOllamaMetadata(model *localModel, details ollamaMetadata) {
 	_ = json.Unmarshal(details.Info["general.architecture"], &architecture)
 	var maximum int64
 	_ = json.Unmarshal(details.Info[architecture+".context_length"], &maximum)
+	model.KVBytesPerToken = kvBytesPerToken(details.Info, architecture)
 	context, source := ollamaParameterContext(maximum, details.Parameters)
 	if context > 0 {
 		model.MaxContextLength, model.ContextSource = context, source

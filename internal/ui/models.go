@@ -25,18 +25,18 @@ type catalogMsg struct {
 // modelPicker holds the provider tabs and the catalog of the selected one.
 type modelPicker struct {
 	*listDialog
-	providers []models.ModelProvider
-	provider  models.ModelProvider
-	catalog   []models.Model
-	loaded    map[string]models.OllamaRuntime
-	active    models.ModelID
-	loading   bool
-	refreshed bool // the last load came from Ctrl+R
-	onProviders bool // Tab moved the cursor to the providers column
+	providers   []models.ModelProvider
+	provider    models.ModelProvider
+	catalog     []models.Model
+	loaded      map[string]models.OllamaRuntime
+	active      models.ModelID
+	loading     bool
+	refreshed   bool   // the last load came from Ctrl+R
+	onProviders bool   // Tab moved the cursor to the providers column
 	typing      bool   // Ctrl+T: the context is being typed
 	draft       string // the context typed so far
-	err       error
-	role      config.AgentName // which job the chosen model does; Ctrl+A cycles it
+	err         error
+	role        config.AgentName // which job the chosen model does; Ctrl+A cycles it
 }
 
 var roles = []config.AgentName{config.AgentCoder, config.AgentTask, config.AgentTitle, config.AgentSummarizer}
@@ -482,6 +482,44 @@ func (p *modelPicker) stepContext(m *Model, step int) tea.Cmd {
 	return p.setContext(m, model, nextContext(current, step))
 }
 
+// localMemory is this machine's RAM when the open provider is an Ollama
+// running here, so a context's cache is paid for here; 0 otherwise.
+func (p *modelPicker) localMemory() int64 {
+	if config.Get() == nil {
+		return 0
+	}
+	base, _, ok := config.OllamaConnection(p.provider)
+	if !ok || !models.OnThisMachine(base) {
+		return 0
+	}
+	return models.SystemMemory()
+}
+
+// contextProblem refuses a context the model cannot use or this machine
+// cannot hold: past the model's trained limit, or a cache over three
+// quarters of the memory.
+func contextProblem(model models.Model, window, memory int64) string {
+	if window == 0 {
+		return ""
+	}
+	if model.TrainedContext > 0 && window > model.TrainedContext {
+		return fmt.Sprintf(textFor("%s vai até %s de contexto; acima disso o modelo não usa e só gasta memória", "%s goes up to %s of context; past that the model gains nothing and only spends memory"), modelLabel(model), compactTokens(model.TrainedContext))
+	}
+	if memory > 0 && model.ContextMemory(window) > memory*3/4 {
+		fit := memory * 3 / 4 / model.KVBytesPerToken
+		return fmt.Sprintf(textFor("%s de contexto ocupam ≈ %s só de cache, e esta máquina tem %s; escolha até %s", "%s of context takes ≈ %s of cache alone, and this machine has %s; choose up to %s"), compactTokens(window), gigabytes(model.ContextMemory(window)), gigabytes(memory), compactTokens(fit))
+	}
+	return ""
+}
+
+// gigabytes is a byte count as a short GB figure.
+func gigabytes(n int64) string {
+	if n < 1<<30 {
+		return fmt.Sprintf("%d MB", n>>20)
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+}
+
 // typeContext edits the Ctrl+T field: digits and k/M, Enter saves, Esc leaves.
 func (p *modelPicker) typeContext(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	switch key := msg.String(); key {
@@ -536,6 +574,10 @@ func parseContext(text string) (int64, error) {
 
 // setContext saves a context size on the model; 0 is automatic.
 func (p *modelPicker) setContext(m *Model, model models.Model, next int64) tea.Cmd {
+	if problem := contextProblem(model, next, p.localMemory()); problem != "" {
+		m.notice = problem
+		return nil
+	}
 	if m.app != nil && m.app.CoderAgent != nil && model.ID == m.app.CoderAgent.Model().ID {
 		model.ContextWindow, model.ContextAuto, model.ContextEstimated, model.ContextSource = next, next == 0, false, ""
 		if _, err := m.app.CoderAgent.SelectModel(config.AgentCoder, model); err != nil {

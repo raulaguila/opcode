@@ -253,3 +253,15 @@ func TestTypedContextAcceptsUnitsAndRejectsNonsense(t *testing.T) {
 		require.Error(t, err, text)
 	}
 }
+
+func TestContextChoicesThisMachineCannotHoldAreRefused(t *testing.T) {
+	model := models.Model{APIModel: "llama3.1:8b", TrainedContext: 131072, KVBytesPerToken: 128 << 10}
+	require.Contains(t, contextProblem(model, 1<<20, 64<<30), "128k", "past the trained limit")
+	require.Empty(t, contextProblem(model, 131072, 64<<30))
+	model.TrainedContext = 0
+	problem := contextProblem(model, 1<<20, 64<<30) // 128 GiB of cache on 64 GiB
+	require.Contains(t, problem, "128.0 GB")
+	require.Contains(t, problem, "384k")
+	require.Empty(t, contextProblem(model, 1<<20, 0), "a server elsewhere: this machine's memory does not count")
+	require.Empty(t, contextProblem(model, 0, 64<<30), "automatic is always allowed")
+}

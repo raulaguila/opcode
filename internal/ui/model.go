@@ -669,7 +669,9 @@ func (m *Model) refresh() {
 	width := m.chatWidth()
 	key := paintKey{version: m.version, count: len(m.messages), width: width, failure: m.failure, showFailure: m.showFailure, waiting: m.approval != nil, model: m.hasModel()}
 	key.processVersion = m.processVersion
-	if m.busy || m.runningProcesses() {
+	// Only a running step shows a seconds count; while the reply streams,
+	// each update already bumps the version, so the clock alone redraws nothing.
+	if m.busy && m.activity != "" || m.runningProcesses() {
 		key.second = time.Now().Unix()
 	}
 	if len(m.messages) > 0 {

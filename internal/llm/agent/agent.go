@@ -576,6 +576,19 @@ func createAgentProvider(agentName config.AgentName) (provider.Provider, error) 
 	return createAgentProviderFor(agentName, agentConfig, model)
 }
 
+// capLocalContext keeps an automatic context on a server running here to what
+// a quarter of the memory holds: automatic means the model's trained limit,
+// whose cache can take more memory than the machine has. A context the user
+// chose is theirs; the picker already refused one that cannot fit.
+func capLocalContext(model models.Model, memory int64, baseURL string) models.Model {
+	safe := model.SafeContext(memory)
+	if safe >= 4096 && model.UsesAutomaticContext() && model.ContextWindow > safe && model.Hosting != "cloud" && models.OnThisMachine(baseURL) {
+		model.ContextWindow = safe
+		model.ContextSource = "limited to a quarter of this machine's memory"
+	}
+	return model
+}
+
 func createAgentProviderFor(agentName config.AgentName, agentConfig config.Agent, model models.Model) (provider.Provider, error) {
 	model = config.ModelWithProviderDefaults(model)
 	adaptiveWindow := false
@@ -592,6 +605,7 @@ func createAgentProviderFor(agentName config.AgentName, agentConfig config.Agent
 	if providerCfg.Disabled {
 		return nil, fmt.Errorf("provider %s is not enabled", model.Provider)
 	}
+	model = capLocalContext(model, models.SystemMemory(), providerCfg.BaseURL)
 	maxTokens := model.DefaultMaxTokens
 	if agentConfig.MaxTokens > 0 {
 		maxTokens = min(agentConfig.MaxTokens, model.ContextWindow/2)

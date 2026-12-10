@@ -114,6 +114,7 @@ type localModel struct {
 	SupportsChat        *bool           `json:"-"`
 	Hosting             string          `json:"-"`
 	TagContext          int64           `json:"-"` // Ollama /api/tags maximum, an estimate
+	KVBytesPerToken     int64           `json:"-"` // Ollama model_info: the cache one token of context takes
 }
 
 func listLocalModels(ctx context.Context, client *http.Client, endpoint, apiKey string, lmStudio bool) ([]localModel, error) {
@@ -180,6 +181,8 @@ func convertLocalModel(model localModel) Model {
 		SupportsTools:       model.SupportsTools,
 		SupportsChat:        cmp.Or(model.SupportsChat, chatCapability(reportedCapabilities(model.Capabilities))),
 		Hosting:             cmp.Or(model.Hosting, reportedHosting(model.RemoteHost)),
+		TrainedContext:      model.MaxContextLength,
+		KVBytesPerToken:     model.KVBytesPerToken,
 	}
 }
 

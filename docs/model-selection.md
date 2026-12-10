@@ -117,7 +117,10 @@ ou cancele a execução antes de tentar novamente.
 
 A escolha altera o agente `coder`. Os agentes auxiliares (títulos, resumos e
 tarefas) usam sempre o modelo do chat, a menos que um modelo tenha sido
-escolhido para a função (`"ownModel": true` no agente). O ID e a referência do modelo são salvos para reconhecê-lo na próxima
+escolhido para a função (`"ownModel": true` no agente). O título da conversa,
+por padrão, é a primeira mensagem (até 72 caracteres, sem credenciais) e não
+consulta modelo; `"preferences": {"modelTitles": true}` (Preferências → Título
+pelo modelo) volta a pedi-lo ao agente de títulos, uma consulta por conversa. O ID e a referência do modelo são salvos para reconhecê-lo na próxima
 inicialização. O contexto automático é consultado no provedor e fica em memória.
 Se o projeto já define `agents.coder.model`, a escolha vai para esse
 `.opcode/config.json` (ou o formato anterior em uso); caso contrário, vai para

@@ -100,8 +100,11 @@ type TUIConfig struct {
 
 // Preferences are user choices; resolved credentials never belong here.
 type Preferences struct {
-	ResumeLast     bool             `json:"resumeLast,omitempty"`
-	ShowProcess    *bool            `json:"showProcess,omitempty"`
+	ResumeLast  bool  `json:"resumeLast,omitempty"`
+	ShowProcess *bool `json:"showProcess,omitempty"`
+	// ModelTitles asks the title model to name each new conversation; off,
+	// the first message names it and costs no request.
+	ModelTitles    bool             `json:"modelTitles,omitempty"`
 	FavoriteModels []models.ModelID `json:"favoriteModels,omitempty"`
 	RecentModels   []models.ModelID `json:"recentModels,omitempty"`
 }

@@ -38,7 +38,7 @@ func settingOptions(path string) []string {
 		return []string{"off", "bell", "auto", "native", "osc"}
 	case "runtime.mode":
 		return []string{"ask", "plan", "execute"}
-	case "preferences.resumeLast", "preferences.showProcess", "runtime.webSearch":
+	case "preferences.resumeLast", "preferences.showProcess", "preferences.modelTitles", "runtime.webSearch":
 		return []string{"false", "true"}
 	}
 	return nil

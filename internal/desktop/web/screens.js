@@ -698,6 +698,7 @@ const helpText = {
   "tui.notifications": ["Ao terminar uma tarefa longa ou pedir aprovação", "When a long task ends or asks for approval"],
   "preferences.showProcess": ["Mostra cada ferramenta numa linha, sem agrupar", "Shows each tool on its own line, ungrouped"],
   "preferences.resumeLast": ["Abre a última conversa ao iniciar", "Opens the last conversation at start"],
+  "preferences.modelTitles": ["Uma consulta ao modelo por conversa · Não usa a primeira mensagem", "One model request per conversation · No uses the first message"],
   "runtime.mode": ["Modo das novas conversas", "Mode for new conversations"],
   "runtime.maxSteps": ["Etapas por resposta · 1–200", "Steps per reply · 1–200"],
   "runtime.maxSeconds": ["Segundos por resposta · 1–7200", "Seconds per reply · 1–7200"],

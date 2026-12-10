@@ -168,6 +168,7 @@ func testAuxiliaryPrivateError(t *testing.T, backend models.ModelProvider) {
 		require.ErrorIs(t, err, private.cause)
 	}
 	a.titleProvider = p
+	modelTitles(t)
 	a.generateInitialTitle(context.Background(), "session", "Hello")
 	require.Contains(t, logs.String(), "failed to generate title")
 	require.NotContains(t, logs.String(), secret)

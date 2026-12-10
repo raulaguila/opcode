@@ -152,7 +152,7 @@ func TestAuxiliaryPreparedRequestPreservesCancellation(t *testing.T) {
 }
 
 func TestTitleUsesPreparedEnvelopeWhenSeparatelySelected(t *testing.T) {
-	steeringAgent(t) // Initialize the isolated configuration required by task prompts.
+	modelTitles(t)
 	p := &auxiliaryPreparedProbe{}
 	sessions := &titleSessions{}
 	a := &agent{provider: &titleProbe{model: models.Model{ID: "main", Provider: models.ProviderLocal}}, titleProvider: p, sessions: sessions}
@@ -163,7 +163,7 @@ func TestTitleUsesPreparedEnvelopeWhenSeparatelySelected(t *testing.T) {
 }
 
 func TestTitleOutlivesTheTurnThatStartedIt(t *testing.T) {
-	steeringAgent(t) // Initialize the isolated configuration required by task prompts.
+	modelTitles(t)
 	sessions := &titleSessions{}
 	a := &agent{provider: &titleProbe{model: models.Model{ID: "main", Provider: models.ProviderLocal}}, titleProvider: &auxiliaryPreparedProbe{}, sessions: sessions}
 	turn, cancel := context.WithCancel(context.Background())

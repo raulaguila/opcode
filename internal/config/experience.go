@@ -86,6 +86,7 @@ var UserSettings = []Setting{
 	{"tui.language", "interface", "Idioma / Language", "pt, en", systemLanguage, false},
 	{"tui.notifications", "interface", "Notificações / Notifications", "off, bell, auto, native, osc (only when unfocused)", "off", false},
 	{"preferences.resumeLast", "sessions", "Retomar conversa / Resume last session", "true, false", false, false},
+	{"preferences.modelTitles", "sessions", "Título pelo modelo / Model-written titles", "true, false", false, false},
 	{"preferences.showProcess", "interface", "Mostrar processo / Show process", "true, false", false, false},
 	{"runtime.mode", "execution", "Modo inicial / Initial mode", "ask, plan, execute", "execute", false},
 	{"runtime.maxSteps", "execution", "Limite de etapas / Step limit", "1–200", 32, true},

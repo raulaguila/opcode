@@ -281,6 +281,8 @@ func settingHelp(s config.Setting) string {
 		return textFor("Abre as ferramentas enquanto o modelo trabalha", "Opens the tools while the model works")
 	case "preferences.resumeLast":
 		return textFor("Abre a última conversa ao iniciar", "Opens the last conversation at start")
+	case "preferences.modelTitles":
+		return textFor("Uma consulta ao modelo por conversa · Não usa a primeira mensagem", "One model request per conversation · No uses the first message")
 	case "runtime.mode":
 		return textFor("Modo das novas conversas", "Mode for new conversations")
 	case "runtime.maxSteps":

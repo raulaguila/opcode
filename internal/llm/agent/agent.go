@@ -227,9 +227,10 @@ func (a *agent) generateTitle(ctx context.Context, sessionID string, content str
 	if titleProvider == nil {
 		return nil
 	}
-	// Avoid queueing a second inference on the same local model merely to name
-	// the conversation. A separately selected title model keeps its old behavior.
-	if mainModel.Provider == models.ProviderLocal && mainModel.ID != "" && titleProvider.Model().ID == mainModel.ID {
+	// Naming a conversation is not worth a request unless the user asked for
+	// it, nor a second inference queued on the same local model.
+	sameLocal := mainModel.Provider == models.ProviderLocal && mainModel.ID != "" && titleProvider.Model().ID == mainModel.ID
+	if cfg := config.Get(); cfg == nil || !cfg.Preferences.ModelTitles || sameLocal {
 		title := localConversationTitle(content)
 		if title == "" {
 			return nil

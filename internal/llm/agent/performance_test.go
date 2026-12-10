@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/models"
 	"github.com/raulaguila/opcode/internal/llm/provider"
 	"github.com/raulaguila/opcode/internal/llm/tools"
@@ -50,6 +51,7 @@ func TestLocalTitleAvoidsSameModelInferenceAndBoundsText(t *testing.T) {
 }
 
 func TestSeparatelySelectedTitleModelStillUsesProvider(t *testing.T) {
+	modelTitles(t)
 	main := &titleProbe{model: models.Model{ID: "local.llama", Provider: models.ProviderLocal}}
 	title := &titleProbe{model: models.Model{ID: "local.title", Provider: models.ProviderLocal, ContextWindow: 16384, DefaultMaxTokens: 128}}
 	s := &titleSessions{}
@@ -105,4 +107,25 @@ func TestDeletedSessionStateIsForgotten(t *testing.T) {
 	a.contextMu.Lock()
 	defer a.contextMu.Unlock()
 	require.Equal(t, map[string]ContextStatus{"kept": {}}, a.contextStatuses)
+}
+
+// modelTitles turns on the opt-in model-written titles for one test.
+func modelTitles(t *testing.T) {
+	t.Helper()
+	steeringAgent(t) // Initialize the isolated configuration.
+	config.Get().Preferences.ModelTitles = true
+	t.Cleanup(func() { config.Get().Preferences.ModelTitles = false })
+}
+
+// By default the first message names the conversation: no title request,
+// even with a separate title model.
+func TestTitlesComeFromTheFirstMessageUnlessModelTitlesAreOn(t *testing.T) {
+	steeringAgent(t)
+	main := &titleProbe{model: models.Model{ID: "cloud.main", Provider: models.ProviderOpenAI}}
+	title := &titleProbe{model: models.Model{ID: "cloud.title", Provider: models.ProviderOpenAI}}
+	s := &titleSessions{}
+	a := &agent{provider: main, titleProvider: title, sessions: s}
+	require.NoError(t, a.generateTitle(context.Background(), "s", "Corrija o   bug\ndo login"))
+	require.Zero(t, title.calls)
+	require.Equal(t, "Corrija o bug do login", s.saved.Title)
 }

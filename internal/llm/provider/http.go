@@ -63,7 +63,7 @@ func newAPITransport(baseURL string) *apiTransport {
 }
 
 func (t *apiTransport) postBytes(ctx context.Context, path string, body []byte, stream bool) (*http.Response, error) {
-	endpoint, err := providerRequestURL(t.baseURL + path)
+	endpoint, err := providerRequestURL(joinEndpoint(t.baseURL, path))
 	if err != nil {
 		return nil, err
 	}
@@ -254,6 +254,29 @@ func toolSchema(tool tools.BaseTool) object {
 
 func functionArgumentsValid(raw []byte) bool {
 	return strings.HasPrefix(strings.TrimSpace(string(raw)), "{") && json.Valid(raw)
+}
+
+// joinEndpoint appends the request path to the base URL's path, keeping the
+// base's query (an api-version, a gateway key) after it, merged with any query
+// the path brings (Gemini's alt=sse).
+func joinEndpoint(base, path string) string {
+	u, err := url.Parse(base)
+	if err != nil || (u.RawQuery == "" && u.Fragment == "") {
+		return base + path
+	}
+	path, pathQuery, _ := strings.Cut(path, "?")
+	query := u.RawQuery
+	if query == "" || pathQuery == "" {
+		query += pathQuery
+	} else {
+		query += "&" + pathQuery
+	}
+	u.RawQuery, u.ForceQuery, u.Fragment = "", false, ""
+	joined := strings.TrimRight(u.String(), "/") + path
+	if query == "" {
+		return joined
+	}
+	return joined + "?" + query
 }
 
 func providerRequestURL(endpoint string) (string, error) {

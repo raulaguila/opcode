@@ -186,6 +186,19 @@ func TestWrongEndpointErrorsNameTheURLWithoutItsQuery(t *testing.T) {
 	require.ErrorAs(t, err, &failure)
 	require.Contains(t, err.Error(), "405")
 	require.NotContains(t, err.Error(), "secret")
-	require.Equal(t, "https://provider.test/api", failure.Endpoint)
+	require.Equal(t, "https://provider.test/api/chat/completions", failure.Endpoint)
 	require.NotContains(t, (&HTTPError{StatusCode: 500, Endpoint: "https://provider.test/x"}).Error(), "provider.test")
+}
+
+// The path goes before the base URL's query, not into it.
+func TestRequestPathsJoinBeforeTheBaseQuery(t *testing.T) {
+	for base, want := range map[string]string{
+		"https://p.test/v1":                       "https://p.test/v1/models/m:streamGenerateContent?alt=sse",
+		"https://p.test/v1?api-version=2024":      "https://p.test/v1/models/m:streamGenerateContent?api-version=2024&alt=sse",
+		"https://p.test/v1/?api-version=2024#top": "https://p.test/v1/models/m:streamGenerateContent?api-version=2024&alt=sse",
+	} {
+		require.Equal(t, want, joinEndpoint(base, "/models/m:streamGenerateContent?alt=sse"), base)
+	}
+	require.Equal(t, "https://p.test/v1/chat/completions?k=1", joinEndpoint("https://p.test/v1?k=1", "/chat/completions"))
+	require.Equal(t, "https://p.test/v1/chat/completions", joinEndpoint("https://p.test/v1#x", "/chat/completions"))
 }

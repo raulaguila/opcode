@@ -18,7 +18,7 @@ var helpGroups = []struct {
 }{
 	{"setup", "Set up:", []string{"provider", "model", "config", "doctor"}},
 	{"interfaces", "Window, server and sessions:", []string{"app", "serve", "attach", "watch"}},
-	{"project", "Project and integrations:", []string{"index", "mcp"}},
+	{"project", "Project and integrations:", []string{"index", "mcp", "skill"}},
 	{"evaluation", "Evaluation:", []string{"evaluate"}},
 }
 

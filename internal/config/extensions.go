@@ -2,7 +2,9 @@ package config
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -49,5 +51,49 @@ func validateHook(hook HookConfig) error {
 	if len(hook.Tool) > 100 || strings.ContainsAny(hook.Tool, "\n\r\x00") {
 		return fmt.Errorf("invalid hook tool filter")
 	}
+	return nil
+}
+
+// SkillsDirectory is where opcode skill add copies single skills. Not under
+// ~/.opcode or ~/.config: those hold credentials and are closed to the agent.
+func SkillsDirectory() (string, error) {
+	if data := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(data) {
+		return filepath.Join(data, appName, "skills"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "", fmt.Errorf("cannot determine the home directory")
+	}
+	return filepath.Join(home, ".local", "share", appName, "skills"), nil
+}
+
+// SaveSkillDirectories replaces the user-global skill directories.
+func SaveSkillDirectories(dirs []string) error {
+	if cfg == nil {
+		return fmt.Errorf("config not loaded")
+	}
+	next := cfg.Extensions
+	next.Skills = slices.Clone(dirs)
+	if err := next.Validate(); err != nil {
+		return err
+	}
+	if err := updateCfgFile(func(file *Config) { file.Extensions.Skills = slices.Clone(dirs) }); err != nil {
+		return err
+	}
+	cfg.Extensions = next
+	return nil
+}
+
+// DeleteIntegration removes an MCP server from the user configuration.
+func DeleteIntegration(name string) error {
+	if cfg == nil {
+		return fmt.Errorf("config not loaded")
+	}
+	if err := updateCfgFile(func(file *Config) { delete(file.MCPServers, name) }); err != nil {
+		return err
+	}
+	credentialMu.Lock()
+	delete(cfg.MCPServers, name)
+	credentialMu.Unlock()
 	return nil
 }

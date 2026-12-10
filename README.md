@@ -306,8 +306,20 @@ Para manter a aplicação e os PTYs abertos enquanto um cliente desconecta, use
 `opcode serve` e `opcode attach`. A autenticação vem de `OPCODE_SERVER_TOKEN`;
 o servidor aceita somente loopback e nunca autoaprova ferramentas. Leia o
 [guia do servidor e OAuth](docs/server-and-auth.md) antes de usar a API.
-OAuth de integrações MCP é iniciado explicitamente por `opcode mcp login NOME`
-ou pelo cadastro da integração. Não concede permissão de executar ferramentas.
+Servidores MCP (os mesmos que Claude e ChatGPT usam como plugins) e skills
+valem para qualquer provedor:
+
+```sh
+opcode mcp add arquivos -- npx -y @modelcontextprotocol/server-filesystem ~/docs
+opcode mcp add github --url https://api.githubcopilot.com/mcp/ --header-env Authorization=GITHUB_MCP_AUTH
+opcode mcp list
+opcode skill add ~/.claude/skills
+```
+
+Segredos vêm de variáveis (`--env-from`, `--header-env`), nunca da linha de
+comando. OAuth de integrações MCP é iniciado explicitamente por
+`opcode mcp login NOME` ou pelo cadastro da integração. Não concede permissão de
+executar ferramentas.
 
 Arquivos e checksums locais são gerados por `make release-local`, conforme
 [builds reproduzíveis](docs/local-release.md). Isso não publica uma release.

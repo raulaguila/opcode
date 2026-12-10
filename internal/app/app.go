@@ -175,6 +175,13 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	var done <-chan agent.AgentEvent
 	if control, ok := a.CoderAgent.(agent.AuditControl); ok && agent.IsAuditCommand(prompt) {
 		done, err = control.Audit(ctx, sess.ID)
+	} else if skill, ok := strings.CutPrefix(strings.TrimSpace(prompt), "/skill "); ok {
+		control, ok := a.CoderAgent.(agent.ExtensionControl)
+		if !ok {
+			return failed(sess.ID, errors.New("skills are not available"))
+		}
+		name, args, _ := strings.Cut(strings.TrimSpace(skill), " ")
+		done, _, err = control.InvokeSkill(ctx, sess.ID, name, strings.TrimSpace(args))
 	} else {
 		done, err = a.CoderAgent.Run(ctx, sess.ID, prompt)
 	}

@@ -64,21 +64,34 @@ mensagem diretamente no histórico. A fila mantém os limites de oito itens/1 Mi
 
 ## Skills explícitas
 
-Configure os diretórios somente no JSON global do usuário. Cada subdiretório
-contém um `SKILL.md` com metadados simples `name` e `description` no frontmatter.
+Configure os diretórios somente no JSON global do usuário, à mão ou com
+`opcode skill`. Cada subdiretório contém um `SKILL.md` com metadados simples
+`name` e `description` no frontmatter. Skills são texto: a mesma skill vale para
+qualquer provedor e modelo.
+
+```sh
+opcode skill add ./minha-skill      # copia para ~/.local/share/opcode/skills
+opcode skill add ~/.claude/skills   # usa uma pasta de skills onde está
+opcode skill list
+opcode "/skill minha-skill revise o último commit"
+opcode skill remove minha-skill     # apaga só cópias feitas pelo opcode
+```
+
+`~/.opcode` e `~/.config` guardam credenciais e são fechados ao agente; uma pasta
+de skills ali não é lida.
 A descoberta permite até 16 diretórios, 64 skills e 16 KiB por arquivo; não segue
 um `SKILL.md` que seja link simbólico nem aceita arquivos binários.
 
 ```json
 {
   "extensions": {
-    "skills": ["/home/usuario/.config/opcode/skills"]
+    "skills": ["/home/usuario/.local/share/opcode/skills"]
   }
 }
 ```
 
 O catálogo mostra nome, descrição, caminho e SHA256. `get_skills_catalog` consulta
-apenas metadados. Ativar usa a API de usuário `InvokeSkill`, que relê o arquivo,
+apenas metadados. Ativar (`opcode "/skill NOME pedido"`) usa a API de usuário `InvokeSkill`, que relê o arquivo,
 registra a invocação e envia seu texto pelo fluxo comum de instruções. Não existe
 ferramenta para o modelo ativar uma skill por conta própria. Texto de skills é
 orientação não confiável: não concede permissões, não altera o modo e não

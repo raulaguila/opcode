@@ -59,7 +59,7 @@ func connectionView(state dialog.ProviderFormState, screenWidth int) string {
 		}
 	}
 	for _, warning := range state.Warnings {
-		rows = append(rows, on(P.Surface, P.Plan).Render("▲ "+warning))
+		rows = append(rows, on(P.Surface, P.Warning).Render("▲ "+warning))
 	}
 	advanced := textFor("› Avançado: janela de contexto, tokens de saída, TLS · Ctrl+A", "› Advanced: context window, output tokens, TLS · Ctrl+A")
 	if state.Advanced {

@@ -43,7 +43,7 @@ func TestWidePanelShowsPlanChangesChecksAndQueueBesideTheChat(t *testing.T) {
 	require.True(t, m.panelShown())
 	require.Equal(t, 140-panelWidth, m.transcript.Width(), "the chat gives the panel its column")
 	screen := ansi.Strip(m.View().Content)
-	for _, want := range []string{"PLAN", "1 of 3", "✓ Ler", "● Ligar", "○ Testar", "CHANGES", "csv.go", "+14 −1", "✓ go vet ./...", "✗ go test ./...", "QUEUE", "1 também exporte o total"} {
+	for _, want := range []string{"PLAN", "check failed", "✓ Ler", "■ Ligar", "○ Testar", "CHANGES", "csv.go", "+14 −1", "✓ go vet ./...", "✗ go test ./...", "QUEUE", "1 também exporte o total"} {
 		require.Contains(t, screen, want)
 	}
 	panel := ansi.Strip(strings.Join(m.panelRows(m.transcript.Height()), "\n"))
@@ -128,4 +128,23 @@ func TestHeaderNamesANewConversation(t *testing.T) {
 	m.width, m.height = 100, 30
 	require.Contains(t, ansi.Strip(m.header()), "conversation new")
 	require.NotZero(t, m.zones.title[1], "the slot opens the conversations")
+}
+
+// The plan's header says what it waits on: running, a paused run, a proposal.
+func TestPanelPlanSaysWhatItWaitsOn(t *testing.T) {
+	m := panelModel(140)
+	m.task.Validation = nil
+	m.busy = true
+	panel := ansi.Strip(strings.Join(m.panelRows(30), "\n"))
+	require.Contains(t, panel, "1 of 3")
+	require.Contains(t, panel, "● Ligar")
+	m.busy = false
+	panel = ansi.Strip(strings.Join(m.panelRows(30), "\n"))
+	require.Contains(t, panel, "paused 1 of 3")
+	require.Contains(t, panel, "‖ Ligar")
+	m.task.Mode, m.task.Steps = workflow.Plan, []workflow.Step{{Title: "Ler", Status: "pending"}, {Title: "Ligar", Status: "pending"}}
+	panel = ansi.Strip(strings.Join(m.panelRows(30), "\n"))
+	require.Contains(t, panel, "awaits you")
+	require.Contains(t, panel, "2 Ligar")
+	require.NotContains(t, panel, "now", "a proposal has no step under way")
 }

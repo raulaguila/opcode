@@ -85,7 +85,7 @@ type settingsPanel struct {
 func (m *Model) openSettingsAt(section int) tea.Cmd {
 	p := &settingsPanel{section: section, inside: true, probes: map[models.ModelProvider]probeMsg{}}
 	if m.app != nil && m.app.CoderAgent != nil {
-		p.active = m.app.CoderAgent.Model().Provider
+		p.active = pickerProvider(m.app.CoderAgent.Model())
 	}
 	p.reload()
 	m.dialog = p
@@ -361,9 +361,9 @@ func (p *settingsPanel) navRows(width int) []string {
 		}
 		count := on(bg, P.Muted).Render(counts[i] + " ")
 		if n := integrationWarnings(); i == sectionIntegrations && n > 0 {
-			count = on(bg, P.Plan).Render(fmt.Sprintf(textFor("%d aviso", "%d warning"), n))
+			count = on(bg, P.Warning).Render(fmt.Sprintf(textFor("%d aviso", "%d warning"), n))
 			if n > 1 {
-				count = on(bg, P.Plan).Render(fmt.Sprintf(textFor("%d avisos", "%d warnings"), n))
+				count = on(bg, P.Warning).Render(fmt.Sprintf(textFor("%d avisos", "%d warnings"), n))
 			}
 			count += on(bg, bg).Render(" ")
 		}
@@ -438,7 +438,9 @@ func (p *settingsPanel) connectionCard(c connection, i, width int) []string {
 		return []string{quietRow(body[0], i == p.selected, width, bg), ""}
 	}
 	if !off {
-		body = append(body, pad+indent+p.connectionDetailRow(c, bg))
+		for _, row := range p.connectionDetailRows(c, bg, inner-5) {
+			body = append(body, pad+indent+row)
+		}
 	}
 	if deleting {
 		body = append(body, pad+indent+on(bg, P.Danger).Render(textFor("Excluir esta conexão? Enter confirma · Esc cancela", "Delete this connection? Enter confirms · Esc cancels")))
@@ -450,7 +452,7 @@ func (p *settingsPanel) connectionCard(c connection, i, width int) []string {
 func (p *settingsPanel) connectionState(c connection) (string, color.Color, string, color.Color) {
 	switch {
 	case keyMissing(c):
-		return "▲", P.Plan, textFor("chave ausente", "key missing"), P.Plan
+		return "▲", P.Warning, textFor("chave ausente", "key missing"), P.Warning
 	case c.raw.Disabled:
 		return "○", P.Faint, textFor("desativada", "disabled"), P.Muted
 	case c.provider == p.active:
@@ -459,16 +461,23 @@ func (p *settingsPanel) connectionState(c connection) (string, color.Color, stri
 	return "●", P.Success, "", P.Muted
 }
 
-func (p *settingsPanel) connectionDetailRow(c connection, bg color.Color) string {
+// connectionDetailRows is the address and key, then the last test's result,
+// on a line of its own when both do not fit.
+func (p *settingsPanel) connectionDetailRows(c connection, bg color.Color, width int) []string {
 	detail := on(bg, P.Muted).Render(connectionDetail(c))
-	if probe, ok := p.probes[c.provider]; ok {
-		tint := P.Muted
-		if !probe.ok {
-			tint = P.Danger
-		}
-		detail += on(bg, P.Muted).Render(" · ") + on(bg, tint).Render(probe.text)
+	probe, ok := p.probes[c.provider]
+	if !ok {
+		return []string{detail}
 	}
-	return detail
+	tint := P.Muted
+	if !probe.ok {
+		tint = P.Danger
+	}
+	result := on(bg, tint).Render(probe.text)
+	if joined := detail + on(bg, P.Muted).Render(" · ") + result; ansi.StringWidth(joined) <= width {
+		return []string{joined}
+	}
+	return []string{detail, result}
 }
 
 // quietRow is a card reduced to its first line, with the selection bar.
@@ -812,7 +821,7 @@ func (p *settingsPanel) deleteKey(m *Model, key string) tea.Cmd {
 // setDisabled turns a connection off or back on. The stored key is written
 // back as it was in the file, never a key resolved from the environment.
 func (p *settingsPanel) setDisabled(m *Model, c connection, disabled bool) {
-	if m.app != nil && m.app.CoderAgent != nil && disabled && m.app.CoderAgent.Model().Provider == c.provider {
+	if m.app != nil && m.app.CoderAgent != nil && disabled && pickerProvider(m.app.CoderAgent.Model()) == c.provider {
 		p.status, p.failed = textFor("Troque o modelo antes de desativar a conexão em uso", "Switch models before disabling the connection in use"), true
 		return
 	}

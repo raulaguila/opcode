@@ -94,7 +94,12 @@ func (b Box) Render(body string) string {
 	for range b.PadY {
 		rows = append(rows, blank)
 	}
-	rows = append(rows, line("▔", b.Legend, "", func(s string) string { return label(s, P.Muted, false) }))
+	// ▔ hugs the fill above; under a legend, ─ runs through the middle of the text.
+	bottom := "▔"
+	if b.Legend != "" {
+		bottom = "─"
+	}
+	rows = append(rows, line(bottom, b.Legend, "", func(s string) string { return label(s, P.Muted, false) }))
 	return strings.Join(rows, "\n")
 }
 

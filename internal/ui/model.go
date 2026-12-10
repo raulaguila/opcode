@@ -365,7 +365,14 @@ func (m *Model) agentEvent(event agent.AgentEvent) (tea.Cmd, bool) {
 	return nil, false
 }
 
+func clearDraftHint() string {
+	return textFor("Esc de novo apaga o rascunho", "Esc again clears the draft")
+}
+
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	if msg.String() != "esc" && m.info == clearDraftHint() {
+		m.info = "" // any other key disarms the second Esc
+	}
 	if cmd, handled := m.overlayKey(msg); handled {
 		return cmd
 	}
@@ -457,9 +464,24 @@ func (m *Model) shortcut(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		if strings.TrimSpace(m.composer.Value()) == "" {
 			return m.openPalette(), true
 		}
+	case "?":
+		if strings.TrimSpace(m.composer.Value()) == "" {
+			return m.openHelp(), true
+		}
 	case "esc":
 		if m.busy && m.app.CoderAgent != nil {
 			m.app.CoderAgent.Cancel(m.session.ID)
+			return nil, true
+		}
+		// Two presses in a row, so a stray Esc never loses a draft.
+		if !m.busy && m.composer.Value() != "" {
+			if m.info == clearDraftHint() {
+				m.composer.Reset()
+				m.recall, m.info = 0, ""
+				m.layout()
+			} else {
+				m.info = clearDraftHint()
+			}
 		}
 		return nil, true
 	case "shift+tab":

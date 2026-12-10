@@ -437,7 +437,7 @@ function renderFrame() {
   else $("hint").append(el("b", {}, "Shift+Tab"), t(" modo · ", " mode · "), el("b", {}, "/"), t(" comandos · ", " commands · "), el("b", {}, "@"), t(" arquivos · ", " files · "), el("b", {}, "Shift+Enter"), t(" nova linha", " new line"));
   $("input").placeholder = deciding ? t("Rascunho preservado enquanto você decide", "Draft kept while you decide") : busy ? t("Mensagem entra na fila", "Message joins the queue") : "";
   const narrow = window.innerWidth < 760; // the proposal's compact screen abbreviates
-  const policy = view.policy === "auto" ? "Auto" : t("Pedir", "Ask");
+  const policy = view.policy === "auto" ? "Auto" : "Sandbox";
   $("policy").replaceChildren(...(narrow ? [el("b", {}, policy), " ▾"] : [t("Aprovação: ", "Approval: "), el("b", {}, policy), " ▾"]));
   const activity = $("activity");
   activity.className = "";

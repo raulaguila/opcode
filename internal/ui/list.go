@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
 	"strings"
 
@@ -71,8 +72,40 @@ func (l *List) SetQuery(query string) {
 }
 
 // layout maps rows to items: -1 is a group heading, -2 the blank row
-// that separates one group from the one above.
+// that separates one group from the one above, -3 and -4 say more items
+// sit above and below.
 func (l *List) layout(rows int) []int {
+	n := len(l.Visible())
+	for budget := rows; budget > 0; budget-- {
+		out := l.fill(budget)
+		last := -1
+		for _, i := range out {
+			last = max(last, i)
+		}
+		above, below := l.Offset > 0, last < n-1
+		need := budget
+		if above {
+			need++
+		}
+		if below {
+			need++
+		}
+		if need > rows && rows >= 4 { // a short list just cuts off
+			continue
+		}
+		if above && rows >= 4 {
+			out = append([]int{-3}, out...)
+		}
+		if below && rows >= 4 {
+			out = append(out, -4)
+		}
+		return out
+	}
+	return nil
+}
+
+// fill lays the items from Offset into rows, headings included.
+func (l *List) fill(rows int) []int {
 	items := l.Visible()
 	grouped := l.Grouped && strings.TrimSpace(l.Query) == ""
 	var out []int
@@ -145,6 +178,14 @@ func (l *List) Render(width, rows int) []string {
 			out = append(out, "")
 		case i == -1:
 			out = append(out, on(P.Surface, P.Muted).Render("  "+strings.ToUpper(items[layout[k+1]].Group)))
+		case i == -3:
+			out = append(out, on(P.Surface, P.Faint).Render(fmt.Sprintf(textFor("  ↑ mais %d", "  ↑ %d more"), l.Offset)))
+		case i == -4:
+			last := 0
+			for _, j := range layout {
+				last = max(last, j)
+			}
+			out = append(out, on(P.Surface, P.Faint).Render(fmt.Sprintf(textFor("  ↓ mais %d", "  ↓ %d more"), len(items)-1-last)))
 		default:
 			out = append(out, l.row(items[i], i == l.Selected, marks, width, column))
 		}

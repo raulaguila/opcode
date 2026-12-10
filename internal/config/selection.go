@@ -70,6 +70,43 @@ func UpdateAgentModelDefinition(name AgentName, model models.Model) error {
 	return nil
 }
 
+// SetModelContext saves one model's context window without choosing the
+// model; 0 returns it to what its provider reports.
+func SetModelContext(model models.Model, window int64) error {
+	if cfg == nil {
+		return fmt.Errorf("config not loaded")
+	}
+	configured, saved := cfg.Models[model.ID]
+	if !saved {
+		if window == 0 {
+			return nil // nothing saved, so it already follows the provider
+		}
+		configured = model
+	}
+	configured.ContextWindow, configured.ContextSource, configured.ContextEstimated, configured.ContextAuto = window, "", false, false
+	runtime := model
+	if window > 0 {
+		configured.DefaultMaxTokens = min(configured.DefaultMaxTokens, window/2)
+		normalized, err := normalizeModel(model.ID, configured)
+		if err != nil {
+			return err
+		}
+		runtime = normalized
+	} else {
+		runtime.ContextAuto = true
+	}
+	if err := updateCfgFile(func(file *Config) {
+		ensureModelSelectionMaps(file)
+		file.Models[model.ID] = configured
+	}); err != nil {
+		return err
+	}
+	ensureModelSelectionMaps(cfg)
+	cfg.Models[model.ID] = configured
+	models.SupportedModels[model.ID] = runtime
+	return nil
+}
+
 func updateModelSelectionFile(name AgentName, update func(*Config)) error {
 	// A project agent setting overrides the global one at load time. Save back
 	// to that project file when present so a restart keeps the user's choice.

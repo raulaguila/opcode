@@ -41,7 +41,7 @@ func TestChangesUndoAndRedoATurnThroughApproval(t *testing.T) {
 	m.openChanges()
 	view := ansi.Strip(m.View().Content)
 	require.Contains(t, view, "main.go")
-	require.Contains(t, view, "Enter undoes:")
+	require.Contains(t, view, "Enter undoes the turn:")
 	cmd := m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.NotNil(t, cmd)
 	m.Update(cmd())

@@ -92,6 +92,8 @@ func (m *Model) questionKey(msg tea.KeyPressMsg) tea.Cmd {
 	case len(key) == 1 && key[0] >= '1' && key[0] <= '9' && int(key[0]-'0') <= count && q.cursor != count:
 		q.cursor = int(key[0] - '1')
 		q.pick()
+	case len(key) == 1 && count > 0 && count < 9 && int(key[0]-'0') == count+1 && q.cursor != count:
+		q.cursor = count // the number of "your answer" moves there to type
 	case key == "space" && q.cursor >= 0 && q.cursor < count:
 		q.pick()
 	case key == "enter":
@@ -191,9 +193,7 @@ func (m *Model) questionView() string {
 	if q.required {
 		rows = append(rows, on(bg0, P.Danger).Render(textFor("Escolha uma opção ou escreva uma resposta", "Choose an option or write an answer")))
 	}
-	if item.Type == "multi_choice" { // Space and the count are not obvious
-		rows = append(append(rows, ""), KeyRow(q.legend(item), inner, bg0)...)
-	}
+	rows = append(append(rows, ""), KeyRow(q.legend(item), inner, bg0)...) // the card takes the input's place, so it says the keys
 	for i := range rows {
 		rows[i] = Line(rows[i], inner, bg0)
 	}

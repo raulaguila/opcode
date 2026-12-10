@@ -104,7 +104,8 @@ func (m *Model) openHelp() tea.Cmd {
 		{textFor("Inserir arquivo", "Insert file"), "", keyLabel(binding("files")) + " · @", "", (*Model).insertMention},
 		{textFor("Trocar modo", "Switch mode"), "", "Shift+Tab", "", func(m *Model) tea.Cmd { m.cycleMode(); return nil }},
 		{textFor("Enviar · nova linha", "Send · new line"), "", "Enter · Alt+Enter", "", none},
-		{textFor("Cancelar execução", "Cancel run"), "", "Esc", "", none},
+		{textFor("Cancelar execução · apagar rascunho", "Cancel run · clear draft"), "", "Esc · Esc Esc", "", none},
+		{textFor("Esta ajuda", "This help"), "", "F1 · ?", "", none},
 		{textFor("Rolar a conversa", "Scroll the conversation"), "", "PgUp PgDn · Alt+↑↓", "", none},
 		{textFor("Nova conversa", "New conversation"), "", "Ctrl+N", "", (*Model).newConversation},
 		{textFor("Sair", "Quit"), "", "Ctrl+C", "", func(m *Model) tea.Cmd { m.dialog = confirmQuit{}; return nil }},
@@ -197,7 +198,7 @@ func approvalName(policy permission.ApprovalPolicy) string {
 	case permission.ApprovalFull:
 		return textFor("Acesso total", "Full access")
 	}
-	return textFor("Pedir aprovação", "Ask for approval")
+	return "Sandbox"
 }
 
 // approvalLevels go from least to most autonomy.

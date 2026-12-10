@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/agent"
 	"github.com/raulaguila/opcode/internal/llm/tools"
+	"github.com/raulaguila/opcode/internal/workflow"
 )
 
 const (
@@ -202,37 +204,32 @@ func (m *Model) panelRows(height int) []string {
 	hint := func(text string) { body = append(body, on(bg, P.Faint).Render(text)) }
 
 	if steps := m.task.Steps; len(steps) > 0 {
-		done := 0
-		for _, step := range steps {
-			if step.Status == "completed" {
-				done++
-			}
+		state := m.planState()
+		section(textFor("PLANO", "PLAN"), "")
+		body[len(body)-1] = Spread(on(bg, P.Strong).Bold(true).Render(textFor("PLANO", "PLAN")), on(bg, state.tone).Render(state.meta), inner, bg)
+		if objective := strings.Join(strings.Fields(m.task.Objective), " "); objective != "" {
+			body = append(body, on(bg, P.Text).Render(objective))
 		}
-		section(textFor("PLANO", "PLAN"), fmt.Sprintf(textFor("%d de %d", "%d of %d"), done, len(steps)))
-		filled := inner * done / len(steps)
-		tone := P.Plan
-		if planDone(steps) {
-			tone = P.Success
-		}
-		body = append(body, on(bg, tone).Render(strings.Repeat("━", filled))+on(bg, P.Rule).Render(strings.Repeat("━", inner-filled)))
+		filled := inner * state.done / len(steps)
+		body = append(body, on(bg, state.tone).Render(strings.Repeat("━", filled))+on(bg, P.Rule).Render(strings.Repeat("━", inner-filled)))
 		first, last := planWindow(steps, panelItems)
 		current := true // the first unfinished step is the one under way
 		for i, step := range steps {
-			mark, tint, text := "○", P.Faint, P.Muted
+			mark, tint, text, row, tag, tagColor := "○", P.Faint, P.Muted, bg, "", P.Faint
 			switch {
 			case step.Status == "completed":
 				mark, tint, text = "✓", P.Success, P.Text
 			case step.Status == "blocked":
 				mark, tint, text, current = "■", P.Danger, P.Text, false
 			case current:
-				mark, tint, text, current = "●", P.Plan, P.Strong, false
+				mark, tint, text, row, tag, tagColor, current = state.mark, state.tone, P.Strong, state.row, state.tag, state.tone, false
+			}
+			if state.proposed { // a proposal lists its steps by number; none is under way yet
+				mark, tint, text, row, tag = fmt.Sprint(i+1), P.Plan, P.Text, bg, ""
 			}
 			if i >= first && i < last {
-				row := bg
-				if mark == "●" {
-					row = P.PlanStep // the step under way stands out
-				}
-				body = append(body, Line(on(row, tint).Render(mark)+on(row, text).Render(" "+step.Title), inner, row))
+				left := on(row, tint).Render(mark) + on(row, text).Render(" "+step.Title)
+				body = append(body, Spread(left, on(row, tagColor).Render(tag), inner, row))
 			}
 		}
 		if hidden := len(steps) - (last - first); hidden > 0 {
@@ -240,6 +237,9 @@ func (m *Model) panelRows(height int) []string {
 		}
 		if len(m.task.Criteria) > 0 {
 			hint(textFor("Resultado esperado: ", "Expected outcome: ") + strings.Join(m.task.Criteria, ", "))
+		}
+		if state.alert != "" {
+			body = append(body, "", on(bg, state.tone).Bold(true).Render(state.alert))
 		}
 	}
 
@@ -316,6 +316,48 @@ func (m *Model) panelRows(height int) []string {
 		rows[i] = rule + Line(ansi.Truncate(text, inner, "…"), inner, bg) + edge
 	}
 	return rows
+}
+
+// planLook is how the panel draws the plan in its current situation.
+type planLook struct {
+	done        int
+	meta, alert string
+	tone, row   color.Color
+	mark, tag   string // of the step under way
+	proposed    bool   // nothing done yet in Plan mode: numbered, waiting on you
+}
+
+// planState reads the plan's situation: done, waiting on an approval, failed
+// a check, proposed, paused or running.
+func (m *Model) planState() planLook {
+	steps := m.task.Steps
+	look := planLook{tone: P.Plan, row: P.PlanStep, mark: "●", tag: textFor("agora", "now")}
+	for _, step := range steps {
+		if step.Status == "completed" {
+			look.done++
+		}
+	}
+	look.meta = fmt.Sprintf(textFor("%d de %d", "%d of %d"), look.done, len(steps))
+	receipts := m.task.Validation
+	failed := len(receipts) > 0 && !receipts[len(receipts)-1].Passed
+	switch {
+	case planDone(steps):
+		look.meta, look.tone = fmt.Sprintf(textFor("%d de %d ✓", "%d of %d ✓"), look.done, len(steps)), P.Success
+	case m.approval != nil:
+		look.meta, look.tone, look.row, look.mark, look.tag = textFor("aguarda aprovação", "awaits approval"), P.Warning, P.ApprovalCard, "▲", textFor("aguarda", "waiting")
+		look.alert = textFor("▲ Responda a aprovação abaixo", "▲ Answer the approval below")
+	case failed && !m.busy: // while running, the agent is still fixing it
+		look.meta, look.tone, look.row, look.mark, look.tag = textFor("verificação falhou", "check failed"), P.Danger, P.DangerCard, "■", textFor("falhou", "failed")
+		look.alert = "✗ " + receipts[len(receipts)-1].Name
+	case m.task.Mode == workflow.Plan && look.done == 0:
+		look.proposed = true
+		if !m.busy {
+			look.meta = textFor("aguarda você", "awaits you")
+		}
+	case !m.busy && look.done > 0:
+		look.meta, look.tone, look.row, look.mark, look.tag = fmt.Sprintf(textFor("pausado %d de %d", "paused %d of %d"), look.done, len(steps)), P.Muted, P.Selected, "‖", textFor("pausada", "paused")
+	}
+	return look
 }
 
 // shortDuration reads like the proposal: "0,8s" under ten seconds, "12s", "1m5s".

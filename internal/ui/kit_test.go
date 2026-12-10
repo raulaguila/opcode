@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/fileutil"
+	"github.com/raulaguila/opcode/internal/llm/agent"
+	"github.com/raulaguila/opcode/internal/llm/models"
 	"github.com/raulaguila/opcode/internal/llm/tools"
 	"github.com/raulaguila/opcode/internal/permission"
 	"github.com/stretchr/testify/require"
@@ -33,7 +35,7 @@ func TestBoxDrawsTitleMetaLegendAndExactWidth(t *testing.T) {
 	}
 	require.True(t, strings.HasPrefix(lines[0], " ▁ Escolher modelo "))
 	require.True(t, strings.HasSuffix(lines[0], " Ollama · 7 de 8 ▁ "))
-	require.True(t, strings.HasPrefix(lines[5], " ▔ Enter usar · Esc fechar "))
+	require.True(t, strings.HasPrefix(lines[5], " ─ Enter usar · Esc fechar "))
 	require.Contains(t, lines[3], "…")
 }
 
@@ -160,4 +162,49 @@ func TestModelPickerCtrlACyclesTheRoleItChoosesFor(t *testing.T) {
 	}
 	require.Equal(t, config.AgentCoder, picker.role)
 	require.NotContains(t, picker.title, "·")
+}
+
+// A reload (Ctrl+R, or ←→ saving a context) keeps the search and the model
+// under the cursor; the arrows skip embedding models.
+func TestModelPickerReloadKeepsSearchAndSelection(t *testing.T) {
+	m := &Model{}
+	m.openModels()
+	picker := m.dialog.(*modelPicker)
+	picker.provider = "p"
+	catalog := []models.Model{{ID: "a", APIModel: "alpha"}, {ID: "b", APIModel: "beta"}, {ID: "c", APIModel: "beta-2"}}
+	picker.accept(m, catalogMsg{provider: "p", models: catalog})
+	picker.list.SetQuery("beta")
+	picker.list.Move(1, 10)
+	current, _ := picker.list.Current()
+	require.Equal(t, "c", current.ID)
+	picker.accept(m, catalogMsg{provider: "p", models: append(catalog, models.Model{ID: "d", APIModel: "beta-3"})})
+	require.Equal(t, "beta", picker.list.Query)
+	current, _ = picker.list.Current()
+	require.Equal(t, "c", current.ID)
+
+	embedding := models.Model{ID: "e", APIModel: "embed", SupportsChat: new(bool)}
+	picker.accept(m, catalogMsg{provider: "p", models: []models.Model{embedding}})
+	picker.setDetails(true)
+	picker.list.SetQuery("")
+	cmd, done := picker.keys(m, tea.KeyPressMsg{Code: tea.KeyRight})
+	require.True(t, done)
+	require.Nil(t, cmd, "an embedding model has no context to step")
+}
+
+// During a run Enter keeps working and the dialog says what a quit loses;
+// idle, Enter quits.
+func TestQuitDialogEnterStaysDuringARun(t *testing.T) {
+	m := &Model{width: 100, height: 30}
+	m.queued = make([]agent.QueuedInstruction, 1)
+	m.busy, m.dialog = true, confirmQuit{}
+	view := ansi.Strip(m.dialog.view(m))
+	require.Contains(t, view, "1 queued message(s) are not sent")
+	require.Contains(t, view, "Stay · Enter")
+	cmd, _ := m.dialog.key(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Nil(t, cmd)
+	require.Nil(t, m.dialog)
+	m.busy, m.dialog = false, confirmQuit{}
+	require.NotContains(t, ansi.Strip(m.dialog.view(m)), "not sent")
+	cmd, _ = m.dialog.key(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.NotNil(t, cmd)
 }

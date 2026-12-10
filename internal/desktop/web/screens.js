@@ -827,7 +827,7 @@ async function openSettings(section = 0) {
   };
   const drawApproval = () => {
     const seg = el("span", { class: "seg" },
-      el("button", { type: "button", class: view.policy === "sandboxed" ? "on" : "", onclick: () => { view.policy = "sandboxed"; renderFrame(); draw(); } }, t("Pedir aprovação", "Ask for approval")),
+      el("button", { type: "button", class: view.policy === "sandboxed" ? "on" : "", onclick: () => { view.policy = "sandboxed"; renderFrame(); draw(); } }, "Sandbox"),
       el("button", { type: "button", class: view.policy === "auto" ? "on" : "", onclick: () => { view.policy = "auto"; renderFrame(); draw(); } }, t("Aprovar por mim", "Approve for me")));
     content.append(el("div", { class: `pref${pane === "content" ? " sel" : ""}` }, el("span", { class: "name" }, t("Política desta conversa", "This conversation's policy")), seg,
       el("span", { class: "desc" }, t("Aprovar por mim também baixa as dependências declaradas do projeto", "Approve for me also fetches the project's declared dependencies")), el("span", {})),

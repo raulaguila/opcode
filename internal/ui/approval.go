@@ -44,14 +44,14 @@ func (m *Model) approvalView() string {
 		verb = config.Text("Liberar rede para este comando", "Allow network for this command")
 	}
 	bg := P.ApprovalCard
-	box := Box{Width: m.chatWidth() - 2*gutter + 2, PadX: 2, PadY: 1, Accent: P.Plan, Background: bg, Outer: P.Ground}
+	box := Box{Width: m.chatWidth() - 2*gutter + 2, PadX: 2, PadY: 1, Accent: P.Warning, Background: bg, Outer: P.Ground}
 	inner := box.Inner()
 	limit := diffRows
 	if m.fullDiff {
 		limit = max(diffRows, m.height-20) // the whole change, as far as the screen allows
 	}
 	preview, added, removed := diffPreview(diff, inner, limit)
-	title := on(bg, P.Plan).Bold(true).Render("! ") + on(bg, P.Strong).Bold(true).Render(verb)
+	title := on(bg, P.Warning).Bold(true).Render("! ") + on(bg, P.Strong).Bold(true).Render(verb)
 	if file != "" {
 		name := file
 		if rel, err := filepath.Rel(config.WorkingDirectory(), file); err == nil && !strings.HasPrefix(rel, "..") {
@@ -78,8 +78,8 @@ func (m *Model) approvalView() string {
 	}
 	gap := on(bg, bg).Render("  ")
 	lines = append(lines, "",
-		Button(config.Text("1 Permitir uma vez", "1 Allow once"), true, P.Plan)+gap+
-			Button(scope, false, P.Plan)+gap+
+		Button(config.Text("1 Permitir uma vez", "1 Allow once"), true, P.Warning)+gap+
+			Button(scope, false, P.Warning)+gap+
 			on(P.Raised, P.Danger).Render(" "+config.Text("3 Recusar", "3 Deny")+" "),
 		on(bg, P.Faint).Render(config.Text("1 · 2 · 3 respondem com o campo vazio. Enter nunca aprova.", "1 · 2 · 3 answer while the composer is empty. Enter never approves.")),
 	)

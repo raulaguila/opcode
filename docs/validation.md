@@ -78,7 +78,7 @@ ou validar citações. Espaços isolados não contam como resposta. Expansão ma
 e leitura anterior mantêm a escolha e a posição; uma nova chamada do modelo
 não reabre raciocínios antigos. O conteúdo persistido e a cópia permanecem iguais.
 
-O menu de modo oferece Pedir aprovação (padrão) e Permitir edições no projeto.
+O menu de modo oferece Sandbox (padrão) e Permitir edições no projeto.
 A segunda opção só autoriza criação/edição pelas ferramentas nativas no projeto
 autorizado, em Executar. Movimentos, exclusões, comandos, rede e caminhos
 externos/sensíveis/com symlinks mantêm as aprovações existentes. Os testes cobrem

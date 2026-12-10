@@ -113,24 +113,37 @@ func modeLabel(mode string) string {
 // The title opens the conversations, the right side the models.
 func (m *Model) header() string {
 	muted, dot := on(P.Ground, P.Muted), on(P.Ground, P.Dim).Render(" · ")
-	left := on(P.Ground, P.Strong).Bold(true).Render(" opcode")
-	if config.Get() != nil {
-		left += dot + muted.Render(fileutil.HomeRelative(config.WorkingDirectory()))
-		if branch := fileutil.GitBranch(config.WorkingDirectory()); branch != "" {
-			left += dot + on(P.Ground, P.Success).Render("⎇ "+branch)
-		}
-	}
 	// Before the first message the slot still says where you are, and opens
 	// the list of conversations like a title would.
 	title := on(P.Ground, P.Faint).Render(textFor("nova", "new"))
 	if name := strings.TrimSpace(m.session.Title); name != "" {
 		title = on(P.Ground, P.Strong).Bold(true).Render(name)
 	}
-	left += dot + muted.Render(textFor("conversa ", "conversation "))
-	start := ansi.StringWidth(left)
-	left += title
-	m.zones.title = [2]int{start, ansi.StringWidth(left)}
 	model, reasoning, context, cost := m.headerChips()
+	// The full path gives way to the folder's name before the title is cut.
+	var left, branch string
+	places := []string{""}
+	if config.Get() != nil {
+		dir := config.WorkingDirectory()
+		places, branch = []string{fileutil.HomeRelative(dir), filepath.Base(dir)}, fileutil.GitBranch(dir)
+	}
+	start := 0
+	for _, where := range places {
+		left = on(P.Ground, P.Strong).Bold(true).Render(" opcode")
+		if where != "" {
+			left += dot + muted.Render(where)
+			if branch != "" {
+				left += dot + on(P.Ground, P.Success).Render("⎇ "+branch)
+			}
+		}
+		left += dot + muted.Render(textFor("conversa ", "conversation "))
+		start = ansi.StringWidth(left)
+		left += title
+		if ansi.StringWidth(left)+ansi.StringWidth(model)+3 <= m.width {
+			break
+		}
+	}
+	m.zones.title = [2]int{start, ansi.StringWidth(left)}
 	right := ""
 	// A narrow screen drops the money first, then reasoning, then context.
 	for _, chips := range [][]string{{model, reasoning, context, cost}, {model, reasoning, context}, {model, context}, {model}} {
@@ -151,7 +164,7 @@ func (m *Model) headerChips() (model, reasoning, context, cost string) {
 		return
 	}
 	if !m.hasModel() {
-		return on(P.Ground, P.Plan).Render(textFor("escolher modelo ▾", "choose a model ▾")), "", "", ""
+		return on(P.Ground, P.Warning).Render(textFor("escolher modelo ▾", "choose a model ▾")), "", "", ""
 	}
 	current := m.app.CoderAgent.Model()
 	chip := func(text string) string { return on(P.Raised, P.Text).Render(" " + text + " ") }
@@ -558,7 +571,7 @@ func (r stepRun) row(width int, waiting bool, bg color.Color) string {
 	icon, tint, status := "✓", P.Success, ""
 	switch r.state {
 	case "running":
-		icon, tint = "●", P.Plan
+		icon, tint = "●", P.Execute
 		if waiting {
 			status = on(bg, P.Muted).Render(config.Text(" · aguardando sua aprovação", " · waiting for your approval"))
 		} else if r.since > 0 {
@@ -752,7 +765,7 @@ func (m *Model) footer() string {
 	case m.question != nil:
 		activity = on(P.Ground, P.Ask).Render("? ") + muted.Render(config.Text("aguardando sua resposta", "waiting for your answer"))
 	case m.approval != nil:
-		activity = on(P.Ground, P.Plan).Render("! ") + muted.Render(config.Text("aguardando sua aprovação", "waiting for your approval"))
+		activity = on(P.Ground, P.Warning).Render("! ") + muted.Render(config.Text("aguardando sua aprovação", "waiting for your approval"))
 	case m.busy:
 		now := m.activity
 		if now == config.Text("Trabalhando", "Working") {
@@ -849,7 +862,7 @@ func approvalShort(policy permission.ApprovalPolicy) string {
 	case permission.ApprovalFull:
 		return textFor("Total", "Full")
 	}
-	return textFor("Pedir", "Ask")
+	return "Sandbox" // edits and sandboxed commands run freely; "Ask" read as asking for everything
 }
 
 // tokenRate is "42 tok/s" or "1,8k tok/s".

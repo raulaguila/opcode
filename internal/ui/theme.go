@@ -38,7 +38,7 @@ var P = Palette{
 	Faint:            lipgloss.Color("#7c819d"), // ≥4.5:1 on Ground, 4.4:1 on panels
 	Dim:              lipgloss.Color("#4d5069"),
 	Ask:              lipgloss.Color("#7aa2f7"),
-	Plan:             lipgloss.Color("#e0af68"),
+	Plan:             lipgloss.Color("#73daca"), // teal: amber stays Warning
 	Execute:          lipgloss.Color("#ff9e64"),
 	User:             lipgloss.Color("#bb9af7"),
 	Info:             lipgloss.Color("#7dcfff"),
@@ -51,7 +51,7 @@ var P = Palette{
 	ApprovalCard:     lipgloss.Color("#1a1924"),
 	DangerCard:       lipgloss.Color("#1d1a26"),
 	DangerEdge:       lipgloss.Color("#4a2b38"),
-	PlanStep:         lipgloss.Color("#262420"),
+	PlanStep:         lipgloss.Color("#1c2a2b"),
 	Added:            lipgloss.Color("#18261c"),
 	AddedText:        lipgloss.Color("#b5e08a"),
 	AddedNumber:      lipgloss.Color("#6f9a5a"),
@@ -69,7 +69,7 @@ func on(bg, fg color.Color) lipgloss.Style {
 	return lipgloss.NewStyle().Background(bg).Foreground(fg)
 }
 
-// ModeColor is the accent of a work mode: Ask blue, Plan amber, Execute orange.
+// ModeColor is the accent of a work mode: Ask blue, Plan teal, Execute orange.
 func ModeColor(mode string) color.Color {
 	switch mode {
 	case "ask":

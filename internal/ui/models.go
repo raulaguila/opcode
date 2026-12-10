@@ -106,17 +106,26 @@ func providerName(p models.ModelProvider) string {
 	return string(p)
 }
 
+// pickerProvider is the picker tab a model belongs to: its connection profile
+// when it has one, since profiles share backends such as "local".
+func pickerProvider(model models.Model) models.ModelProvider {
+	if model.ProviderProfile != "" {
+		return models.ModelProvider("profile:" + model.ProviderProfile)
+	}
+	return model.Provider
+}
+
 func (m *Model) openModels() tea.Cmd {
 	picker := &modelPicker{providers: enabledProviders(), role: config.AgentCoder}
 	if m.app != nil && m.app.CoderAgent != nil {
-		picker.provider = m.app.CoderAgent.Model().Provider
+		picker.provider = pickerProvider(m.app.CoderAgent.Model())
 	}
 	if !slices.Contains(picker.providers, picker.provider) && len(picker.providers) > 0 {
 		picker.provider = picker.providers[0]
 	}
 	picker.listDialog = &listDialog{
 		title:        textFor("Escolher modelo", "Choose model"),
-		legend:       textFor("Enter usar · Tab provedor · Ctrl+D detalhes · Ctrl+E conexão · Esc fechar", "Enter use · Tab provider · Ctrl+D details · Ctrl+E connection · Esc close"),
+		legend:       textFor("Enter usar · Tab provedor · ←→ contexto · Ctrl+R atualizar · Ctrl+D detalhes · Esc fechar", "Enter use · Tab provider · ←→ context · Ctrl+R refresh · Ctrl+D details · Esc close"),
 		searchPrompt: "⌕",
 		placeholder:  textFor("Buscar por nome ou ID", "Search by name or ID"),
 		width:        96,
@@ -168,9 +177,23 @@ func (p *modelPicker) accept(m *Model, msg catalogMsg) {
 	if msg.provider != p.provider {
 		return
 	}
+	current, _ := p.list.Current()
+	query := p.list.Query
 	p.loading, p.err, p.catalog, p.loaded = false, msg.err, msg.models, msg.loaded
 	p.markActive(m)
 	p.fill()
+	p.list.Query = query // a reload (Ctrl+R, ←→) keeps the search and the selected model
+	p.reselect(current.ID)
+}
+
+// reselect moves the cursor back to the model with this ID, when listed.
+func (p *modelPicker) reselect(id string) {
+	for i, item := range p.list.Visible() {
+		if item.ID == id {
+			p.list.Selected = i
+			p.list.keepVisible(min(listRows, 20))
+		}
+	}
 }
 
 // markActive checks the model doing the picker's role.
@@ -264,6 +287,16 @@ func compactTokens(n int64) string {
 	return fmt.Sprint(n)
 }
 
+// ownContext says the user set this model's context window.
+func ownContext(model models.Model) bool {
+	cfg := config.Get()
+	if cfg == nil {
+		return false
+	}
+	saved, ok := cfg.Models[model.ID]
+	return ok && !saved.UsesAutomaticContext()
+}
+
 // modelFacts is the row's right side: "16k · ferramentas · em uso".
 func modelFacts(model models.Model, active bool) string {
 	var facts []string
@@ -271,6 +304,9 @@ func modelFacts(model models.Model, active bool) string {
 		context := compactTokens(model.ContextWindow)
 		if model.ContextEstimated {
 			context = "~" + context
+		}
+		if ownContext(model) {
+			context += "*" // set on the model, not reported by the provider
 		}
 		facts = append(facts, context)
 	}
@@ -360,10 +396,19 @@ func (p *modelPicker) tabs(_ *Model, width int) []string {
 }
 
 func (p *modelPicker) keys(m *Model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	if p.details && p.role == config.AgentCoder && (msg.String() == "c" || msg.String() == "r") && m.app != nil && m.app.CoderAgent != nil {
-		return p.cycleKnob(m, msg.String()), true
+	if p.details && p.role == config.AgentCoder && msg.String() == "r" && m.app != nil && m.app.CoderAgent != nil {
+		return p.cycleReasoning(m), true
 	}
 	switch msg.String() {
+	case "left", "right": // the search field has no cursor, so the arrows are free
+		step := 1
+		if msg.String() == "left" {
+			step = -1
+		}
+		return p.stepContext(m, step), true
+	case "ctrl+r":
+		p.loading = true
+		return p.load(), true
 	case "tab", "shift+tab":
 		if len(p.providers) < 2 {
 			return nil, true
@@ -397,22 +442,17 @@ func (p *modelPicker) setDetails(on bool) {
 	current, _ := p.list.Current()
 	p.details, p.noSearch, p.side, p.split, p.width = on, on, nil, 0, 96
 	p.title = textFor("Escolher modelo", "Choose model")
-	p.legend = textFor("Enter usar · Tab provedor · Ctrl+A função · Ctrl+D detalhes · Ctrl+E conexão · Esc fechar", "Enter use · Tab provider · Ctrl+A role · Ctrl+D details · Ctrl+E connection · Esc close")
+	p.legend = textFor("Enter usar · Tab provedor · ←→ contexto · Ctrl+R atualizar · Ctrl+A função · Ctrl+D detalhes · Ctrl+E conexão · Esc fechar", "Enter use · Tab provider · ←→ context · Ctrl+R refresh · Ctrl+A role · Ctrl+D details · Ctrl+E connection · Esc close")
 	if on {
 		p.side, p.split, p.width = p.detailColumn, 36, 120
 		p.title = textFor("Escolher modelo · detalhes", "Choose model · details")
-		p.legend = textFor("Enter usar · C contexto · R raciocínio · Ctrl+D ocultar detalhes · Tab provedor · Esc fechar", "Enter use · C context · R reasoning · Ctrl+D hide details · Tab provider · Esc close")
+		p.legend = textFor("Enter usar · ←→ contexto · R raciocínio · Ctrl+R atualizar · Ctrl+D ocultar detalhes · Tab provedor · Esc fechar", "Enter use · ←→ context · R reasoning · Ctrl+R refresh · Ctrl+D hide details · Tab provider · Esc close")
 	}
 	if p.role != config.AgentCoder {
 		p.title += " · " + roleName(p.role)
 	}
 	p.fill()
-	for i, item := range p.list.Visible() {
-		if item.ID == current.ID {
-			p.list.Selected = i
-			p.list.keepVisible(min(listRows, 20))
-		}
-	}
+	p.reselect(current.ID)
 }
 
 func (p *modelPicker) choose(m *Model, item Item) tea.Cmd {
@@ -480,19 +520,24 @@ func (p *modelPicker) contextLabel(model models.Model, held models.OllamaRuntime
 	return textFor("não informado", "not reported")
 }
 
-// modelKnobs are the controls of the model in use: C cycles its context, R its
-// reasoning.
-func modelKnobs(model models.Model) string {
-	gap := on(P.Surface, P.Surface).Render(" ")
+// contextKnob is the model's own context: ←→ step it, for any model listed.
+func contextKnob(model models.Model) string {
 	window := textFor("automático", "automatic")
 	if current := config.ModelWithProviderDefaults(model); !current.UsesAutomaticContext() {
 		window = compactTokens(current.ContextWindow)
 	}
+	return Button(textFor("Contexto: ‹ ", "Context: ‹ ")+window+" ›", false, P.Ask) + on(P.Surface, P.Muted).Render(" ←→")
+}
+
+// modelKnobs are the controls of the model in use: ←→ step its context, R its
+// reasoning.
+func modelKnobs(model models.Model) string {
+	gap := on(P.Surface, P.Surface).Render(" ")
 	effort := textFor("não suportado", "not supported")
 	if choices := config.ModelWithProviderDefaults(model).ReasoningChoices(); len(choices) > 0 {
 		effort = effortName(config.Get().Agents[config.AgentCoder].ReasoningEffort)
 	}
-	return Button(textFor("Contexto: ", "Context: ")+window+" ▾", false, P.Ask) + on(P.Surface, P.Muted).Render(" C") + gap + gap +
+	return contextKnob(model) + gap + gap +
 		Button(textFor("Raciocínio: ", "Reasoning: ")+effort+" ▾", false, P.Ask) + on(P.Surface, P.Muted).Render(" R")
 }
 
@@ -535,8 +580,8 @@ func (p *modelPicker) detailColumn(m *Model, item Item, width int) []string {
 	if model.EmbeddingOnly() {
 		return append(rows, on(P.Surface, P.Muted).Render(textFor("Gera embeddings; não serve para conversar.", "Makes embeddings; not for chat.")))
 	}
-	if window := config.ModelWithProviderDefaults(model).ContextWindow; model.ID == p.active && window > 0 && window < 32768 {
-		advice := fmt.Sprintf(textFor("Janela pequena para o projeto: %s cabe poucos arquivos de contexto. C aumenta.", "Small window for the project: %s holds few context files. C raises it."), compactTokens(window))
+	if window := config.ModelWithProviderDefaults(model).ContextWindow; window > 0 && window < 32768 {
+		advice := fmt.Sprintf(textFor("Janela pequena para o projeto: %s cabe poucos arquivos de contexto. → aumenta.", "Small window for the project: %s holds few context files. → raises it."), compactTokens(window))
 		for _, line := range strings.Split(ansi.Wrap(advice, width-2, ""), "\n") {
 			rows = append(rows, Line(on(P.Raised, P.Muted).Render(" "+line), width, P.Raised))
 		}
@@ -544,9 +589,9 @@ func (p *modelPicker) detailColumn(m *Model, item Item, width int) []string {
 	}
 	rows = append(rows, Button(textFor("Usar este modelo", "Use this model"), true, P.Ask))
 	if model.ID == p.active {
-		rows = append(rows, "", modelKnobs(model))
+		return append(rows, "", modelKnobs(model))
 	}
-	return rows
+	return append(rows, "", contextKnob(model))
 }
 
 func effortName(effort string) string {
@@ -565,44 +610,61 @@ func effortName(effort string) string {
 	return effort
 }
 
-// contextWindows are the context sizes C cycles through; 0 is automatic.
-var contextWindows = []int64{0, 8192, 16384, 32768, 65536, 131072}
+// contextWindows are the context sizes ←→ step through; 0 is automatic.
+var contextWindows = []int64{0, 8192, 16384, 32768, 65536, 131072, 262144}
 
-// cycleKnob changes the active model's context (C) or reasoning (R), saved
-// with the model as the terminal saves any choice of model.
-func (p *modelPicker) cycleKnob(m *Model, knob string) tea.Cmd {
+// stepContext moves the selected model's context one size; it belongs to the
+// model, whichever provider serves it. The model in use is chosen again so the
+// run picks the new size up.
+func (p *modelPicker) stepContext(m *Model, step int) tea.Cmd {
+	item, ok := p.list.Current()
+	if !ok || item.Faint {
+		return nil
+	}
 	if err := m.saveGuard(); err != nil {
 		m.notice = err.Error()
 		return nil
 	}
-	model := m.app.CoderAgent.Model()
-	switch knob {
-	case "c":
-		current := config.ModelWithProviderDefaults(model)
-		at := 0
-		if !current.UsesAutomaticContext() {
-			at = slices.Index(contextWindows, current.ContextWindow)
-		}
-		next := contextWindows[(at+1)%len(contextWindows)]
+	model := item.Value.(models.Model)
+	at := 0
+	if current := config.ModelWithProviderDefaults(model); !current.UsesAutomaticContext() {
+		at = max(0, slices.Index(contextWindows, current.ContextWindow))
+	}
+	next := contextWindows[(at+step+len(contextWindows))%len(contextWindows)]
+	if m.app != nil && m.app.CoderAgent != nil && model.ID == m.app.CoderAgent.Model().ID {
 		model.ContextWindow, model.ContextAuto, model.ContextEstimated, model.ContextSource = next, next == 0, false, ""
 		if _, err := m.app.CoderAgent.SelectModel(config.AgentCoder, model); err != nil {
 			m.notice = err.Error()
 			return nil
 		}
-	case "r":
-		choices := config.ModelWithProviderDefaults(model).ReasoningChoices()
-		coder, ok := m.app.CoderAgent.(interface {
-			SetReasoning(config.AgentName, models.ModelID, string) error
-		})
-		if len(choices) == 0 || !ok {
-			m.info = textFor("Este modelo não ajusta raciocínio", "This model does not adjust reasoning")
-			return nil
-		}
-		at := slices.Index(choices, config.Get().Agents[config.AgentCoder].ReasoningEffort)
-		if err := coder.SetReasoning(config.AgentCoder, model.ID, choices[(at+1)%len(choices)]); err != nil {
-			m.notice = err.Error()
-			return nil
-		}
+		p.active = m.app.CoderAgent.Model().ID
+	} else if err := config.SetModelContext(model, next); err != nil {
+		m.notice = err.Error()
+		return nil
+	}
+	return p.load()
+}
+
+// cycleReasoning changes the active model's reasoning (R), saved with the
+// model as the terminal saves any choice of model.
+func (p *modelPicker) cycleReasoning(m *Model) tea.Cmd {
+	if err := m.saveGuard(); err != nil {
+		m.notice = err.Error()
+		return nil
+	}
+	model := m.app.CoderAgent.Model()
+	choices := config.ModelWithProviderDefaults(model).ReasoningChoices()
+	coder, ok := m.app.CoderAgent.(interface {
+		SetReasoning(config.AgentName, models.ModelID, string) error
+	})
+	if len(choices) == 0 || !ok {
+		m.info = textFor("Este modelo não ajusta raciocínio", "This model does not adjust reasoning")
+		return nil
+	}
+	at := slices.Index(choices, config.Get().Agents[config.AgentCoder].ReasoningEffort)
+	if err := coder.SetReasoning(config.AgentCoder, model.ID, choices[(at+1)%len(choices)]); err != nil {
+		m.notice = err.Error()
+		return nil
 	}
 	p.active = m.app.CoderAgent.Model().ID
 	return p.load()

@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/raulaguila/opcode/internal/config"
+	"github.com/raulaguila/opcode/internal/diff"
+	"github.com/raulaguila/opcode/internal/llm/tools"
 	"github.com/raulaguila/opcode/internal/permission"
 	"github.com/raulaguila/opcode/internal/review"
 )
@@ -45,23 +46,39 @@ func (m *Model) openChangesAt(file string) tea.Cmd {
 	}
 	var items []Item
 	selected := -1
+	root := config.Get().WorkingDir
 	for _, turn := range slices.Backward(turns) {
 		preview, err := store.Preview(m.session.ID, turn.ID, turn.Undone)
 		if err != nil {
 			continue
 		}
-		var names []string
-		for _, change := range turn.Changes {
-			names = append(names, filepath.Base(change.Path))
-			if selected < 0 && file != "" && (change.Path == file || strings.HasSuffix(change.Path, string(filepath.Separator)+file)) {
-				selected = len(items) // the newest turn that touched it
-			}
-		}
 		state := textFor("aplicada", "applied")
 		if turn.Undone {
 			state = textFor("desfeita", "undone")
 		}
-		items = append(items, Item{ID: turn.ID, Title: time.Unix(turn.CreatedAt, 0).Format("02/01 15:04"), Desc: strings.Join(names, ", "), Right: state, Faint: turn.Undone, Value: preview})
+		group := time.Unix(turn.CreatedAt, 0).Format("02/01 15:04") + " · " + state
+		for _, change := range preview.Changes { // one row per file, under its turn
+			name := change.Path
+			if relative, err := filepath.Rel(root, change.Path); err == nil && filepath.IsLocal(relative) {
+				name = filepath.ToSlash(relative)
+			}
+			if selected < 0 && file != "" && (change.Path == file || name == file) {
+				selected = len(items) // the newest turn that touched it
+			}
+			before, after := "", ""
+			if change.Before != nil {
+				before = *change.Before
+			}
+			if change.After != nil {
+				after = *change.After
+			}
+			if !preview.Redo { // an undo preview runs backwards; the row shows what the turn did
+				before, after = after, before
+			}
+			text, added, removed := diff.GenerateDiff(before, after, change.Path)
+			items = append(items, Item{ID: turn.ID + "\x00" + change.Path, Group: group, Title: name, Right: fmt.Sprintf("+%d −%d", added, removed), Faint: turn.Undone,
+				Value: changeRow{preview: preview, diff: tools.RedactCredentials(text)}})
+		}
 	}
 	if len(items) == 0 {
 		m.info = textFor("Nenhuma alteração de arquivo nesta conversa", "No file changes in this conversation")
@@ -74,23 +91,32 @@ func (m *Model) openChangesAt(file string) tea.Cmd {
 		noSearch: true,
 		width:    110,
 		split:    40,
-		list:     List{Items: items, Cursor: "◆", Selected: max(0, selected)},
-		meta:     func(d *listDialog) string { return fmt.Sprint(len(d.list.Items)) },
+		list:     List{Items: items, Grouped: true, Cursor: "◆", Selected: max(0, selected)},
+		meta:     func(d *listDialog) string { return fmt.Sprintf(textFor("%d interações", "%d turns"), len(turns)) },
 		side: func(m *Model, item Item, width int) []string {
-			p := item.Value.(review.Preview)
-			head := textFor("Enter desfaz:", "Enter undoes:")
-			if p.Redo {
-				head = textFor("Enter refaz:", "Enter redoes:")
+			row := item.Value.(changeRow)
+			head := textFor("Enter desfaz a interação", "Enter undoes the turn")
+			if row.preview.Redo {
+				head = textFor("Enter refaz a interação", "Enter redoes the turn")
 			}
-			rows, _, _ := diffPreview(p.Diff, width, listRows)
-			return append([]string{Line(on(P.Surface, P.Muted).Render(head), width, P.Surface)}, rows...)
+			if n := len(row.preview.Changes); n > 1 {
+				head += fmt.Sprintf(textFor(" (%d arquivos)", " (%d files)"), n)
+			}
+			rows, _, _ := diffPreview(row.diff, width, listRows)
+			return append([]string{Line(on(P.Surface, P.Muted).Render(head+":"), width, P.Surface)}, rows...)
 		},
 		choose: func(m *Model, item Item) tea.Cmd {
 			m.dialog = nil
-			return m.applyReview(item.Value.(review.Preview))
+			return m.applyReview(item.Value.(changeRow).preview)
 		},
 	}
 	return nil
+}
+
+// changeRow is one file of a turn: the diff shown and the turn Enter acts on.
+type changeRow struct {
+	preview review.Preview
+	diff    string
 }
 
 // undoLast undoes the newest applied turn, or redoes the undone one; each

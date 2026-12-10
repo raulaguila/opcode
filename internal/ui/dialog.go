@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"image/color"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -154,30 +156,67 @@ func (m *Model) overlay(base string) string {
 	return layout.PlaceOverlay(x, y, panel, base, false)
 }
 
-// confirmQuit asks before closing; Enter, S/Y or a second Ctrl+C quits.
+// confirmQuit asks before closing and says what stays and what is lost. Idle,
+// Enter quits; during a run Enter stays, P pauses and quits, a second Ctrl+C
+// quits at once.
 type confirmQuit struct{}
 
 func (confirmQuit) view(m *Model) string {
-	box := Box{Title: textFor("Sair do opcode?", "Quit opcode?"), Width: min(60, m.width-4), PadX: 2, PadY: 1}
+	box := Box{Title: textFor("Sair do opcode?", "Quit opcode?"), Meta: textFor("Ctrl+C de novo sai", "Ctrl+C again quits"), Width: min(72, m.width-4), PadX: 2, PadY: 1}
 	inner := box.Inner()
-	text := textFor("A conversa fica salva para retomar depois.", "The conversation is kept to resume later.")
+	bg := P.Surface
+	var rows []string
+	row := func(mark string, tone color.Color, text, note string) {
+		rows = append(rows, Line(on(bg, tone).Render(mark+" ")+on(bg, P.Text).Render(text)+on(bg, P.Faint).Render(note), inner, bg))
+	}
 	if m.busy {
-		text = textFor("Há uma execução em andamento: ela será interrompida.", "A run is in progress: it will be stopped.")
+		rows = append(rows, Line(on(bg, P.Warning).Bold(true).Render("▲ "+textFor("Execução em andamento: ", "A run is in progress: "))+on(bg, P.Text).Render(textFor("ela para no meio.", "it stops midway.")), inner, bg), "")
 	}
-	gap := on(P.Surface, P.Surface).Render("  ")
-	rows := []string{
-		Line(on(P.Surface, P.Text).Render(text), inner, P.Surface),
-		Line("", inner, P.Surface),
-		Line(Button(textFor("Sair · Enter", "Quit · Enter"), true, P.Danger)+gap+Button(textFor("Ficar · Esc", "Stay · Esc"), false, P.Ask), inner, P.Surface),
+	title := strings.TrimSpace(m.session.Title)
+	if title != "" {
+		title = " · " + title
 	}
+	row("✓", P.Success, textFor("Conversa salva", "Conversation saved"), title)
+	if len(m.task.Steps) > 0 && !planDone(m.task.Steps) {
+		row("✓", P.Success, textFor("Plano salvo", "Plan saved"), textFor(" · /resume retoma", " · /resume picks it up"))
+	}
+	if files := len(m.changedFiles()); files > 0 {
+		row("✓", P.Success, textFor("Alterações ficam no disco", "Changes stay on disk"), fmt.Sprintf(textFor(" · %d arquivo(s)", " · %d file(s)"), files))
+	}
+	if m.busy {
+		checks, background, _ := m.panelProcesses()
+		for _, process := range append(checks, background...) {
+			row("✗", P.Danger, strings.Join(strings.Fields(process.Command), " "), textFor(" é encerrado", " is stopped"))
+		}
+		if n := len(m.queued); n > 0 {
+			row("✗", P.Danger, fmt.Sprintf(textFor("%d mensagem(ns) na fila não são enviadas", "%d queued message(s) are not sent"), n), "")
+		}
+	}
+	gap := on(bg, bg).Render("  ")
+	buttons := Button(textFor("Sair · Enter", "Quit · Enter"), true, P.Danger) + gap + Button(textFor("Ficar · Esc", "Stay · Esc"), false, P.Ask)
+	if m.busy { // Enter stays: a stray key must not stop the work
+		buttons = Button(textFor("Ficar · Enter", "Stay · Enter"), true, P.Ask) + gap + Button(textFor("Pausar e sair · P", "Pause and quit · P"), false, P.Ask) + gap +
+			on(P.DangerCard, P.Danger).Render(" "+textFor("Sair agora · Ctrl+C", "Quit now · Ctrl+C")+" ")
+	}
+	rows = append(rows, Line("", inner, bg), Line(buttons, inner, bg))
 	return box.Render(strings.Join(rows, "\n"))
 }
 
 func (confirmQuit) key(m *Model, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.String() {
-	case "enter", "s", "y", "ctrl+c":
+	key := msg.String()
+	switch {
+	case key == "ctrl+c":
 		return tea.Quit, true
-	case "esc", "n":
+	case m.busy && (key == "enter" || key == "esc" || key == "n"):
+		m.dialog = nil
+	case m.busy && key == "p":
+		if m.app != nil && m.app.CoderAgent != nil {
+			m.app.CoderAgent.Cancel(m.session.ID) // stop cleanly, so the plan keeps its place
+		}
+		return tea.Quit, true
+	case key == "enter" || key == "s" || key == "y":
+		return tea.Quit, true
+	case key == "esc" || key == "n":
 		m.dialog = nil
 	}
 	return nil, true

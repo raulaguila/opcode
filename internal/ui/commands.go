@@ -250,7 +250,7 @@ func (m *Model) runningProcesses() bool {
 func commandRows(entry commandEntry, width int, waiting bool) []string {
 	icon, color := "✓", P.Success
 	if entry.state == "running" {
-		icon, color = "●", P.Plan
+		icon, color = "●", P.Execute
 	} else if entry.state == "unknown" {
 		icon, color = "?", P.Muted
 	} else if entry.state != "ok" {

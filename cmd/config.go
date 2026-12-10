@@ -13,7 +13,14 @@ import (
 
 func newConfigCommand() *cobra.Command {
 	var file, cwd string
-	root := &cobra.Command{Use: "config", Short: "Locate, validate and safely migrate configuration without inference"}
+	root := &cobra.Command{Use: "config", Short: "Find, check and show the configuration",
+		Long: `The global configuration is ~/.opcode/config.json; ./.opcode/config.json in a project
+adds to or overrides it. These commands read it offline; secrets are never shown.
+To add connections and choose models use opcode provider and opcode model.`,
+		Example: `  opcode config path
+  opcode config validate
+  opcode config show
+  opcode config migrate   # private backup first`}
 	root.PersistentFlags().StringVar(&file, "file", "", "Explicit configuration file")
 	root.PersistentFlags().StringVarP(&cwd, "cwd", "c", "", "Project directory")
 	paths := func() (string, string, error) {

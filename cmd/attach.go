@@ -24,35 +24,40 @@ import (
 func newAttachCommand() *cobra.Command {
 	var base string
 	var once bool
-	c := &cobra.Command{Use: "attach [SESSION]", Short: "Reconectar ao servidor local sem repetir comandos", Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
-		c.SilenceUsage = true
-		client, err := server.NewClient(base, os.Getenv("OPCODE_SERVER_TOKEN"))
-		if err != nil {
-			return err
-		}
-		defer client.Close()
-		ctx, cancel := signal.NotifyContext(c.Context(), os.Interrupt)
-		defer cancel()
-		request := map[string]string{"title": "Sessão remota"}
-		if len(args) > 0 {
-			request["resume"] = args[0]
-		}
-		var created struct {
-			ID string `json:"id"`
-		}
-		if err := client.Do(ctx, "POST", "/v1/sessions", request, &created); err != nil {
-			return err
-		}
-		if once {
-			var snapshot server.Snapshot
-			if err := client.Do(ctx, "GET", "/v1/sessions/"+created.ID, nil, &snapshot); err != nil {
+	c := &cobra.Command{Use: "attach [SESSION]", Short: "Reconnect to a session on opcode serve",
+		Long: `Connect to opcode serve (token in OPCODE_SERVER_TOKEN) and open a new session, or
+resume SESSION, without repeating commands that already ran.`,
+		Example: `  opcode attach
+  opcode attach SESSION_ID
+  opcode attach SESSION_ID --once   # print a JSON snapshot and disconnect`, Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, args []string) error {
+			c.SilenceUsage = true
+			client, err := server.NewClient(base, os.Getenv("OPCODE_SERVER_TOKEN"))
+			if err != nil {
 				return err
 			}
-			return printSnapshotJSON(c.OutOrStdout(), snapshot)
-		}
-		fmt.Fprintf(c.OutOrStdout(), "Sessão %s · /help mostra ações · /quit desconecta e mantém a execução\n", created.ID)
-		return attachLoop(ctx, cancel, client, created.ID, c.InOrStdin(), c.OutOrStdout())
-	}}
+			defer client.Close()
+			ctx, cancel := signal.NotifyContext(c.Context(), os.Interrupt)
+			defer cancel()
+			request := map[string]string{"title": "Sessão remota"}
+			if len(args) > 0 {
+				request["resume"] = args[0]
+			}
+			var created struct {
+				ID string `json:"id"`
+			}
+			if err := client.Do(ctx, "POST", "/v1/sessions", request, &created); err != nil {
+				return err
+			}
+			if once {
+				var snapshot server.Snapshot
+				if err := client.Do(ctx, "GET", "/v1/sessions/"+created.ID, nil, &snapshot); err != nil {
+					return err
+				}
+				return printSnapshotJSON(c.OutOrStdout(), snapshot)
+			}
+			fmt.Fprintf(c.OutOrStdout(), "Sessão %s · /help mostra ações · /quit desconecta e mantém a execução\n", created.ID)
+			return attachLoop(ctx, cancel, client, created.ID, c.InOrStdin(), c.OutOrStdout())
+		}}
 	c.Flags().StringVar(&base, "url", "http://127.0.0.1:4096", "Servidor local")
 	c.Flags().BoolVar(&once, "once", false, "Mostrar snapshot JSON e desconectar")
 	return c

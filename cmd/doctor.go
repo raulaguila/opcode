@@ -43,7 +43,15 @@ type doctorOptions struct {
 
 func newDoctorCommand() *cobra.Command {
 	o := &doctorOptions{}
-	command := &cobra.Command{Use: "doctor", Short: "Diagnose configuration and execution readiness without starting an agent", Args: cobra.NoArgs, RunE: o.run}
+	command := &cobra.Command{Use: "doctor", Short: "Check configuration, connections and sandbox before a run",
+		Long: `Check what a run needs without starting the agent: configuration, the selected
+model, credentials (never printed), sandbox and tools. Nothing reaches a provider unless
+asked: --check-provider queries a catalog, --probe-model makes one real request.`,
+		Example: `  opcode doctor
+  opcode doctor --check-provider --profile nvidia
+  opcode doctor --probe-model          # one real request; may cost
+  opcode doctor --ollama-status        # context and CPU/GPU of loaded models
+  opcode doctor --languages --json`, Args: cobra.NoArgs, RunE: o.run}
 	command.Flags().BoolVar(&o.ollamaStatus, "ollama-status", false, "Opt in to GET /api/ps for actual model context and CPU/GPU allocation; no inference or model load")
 	command.Flags().BoolVar(&o.jsonOutput, "json", false, "Print a structured report without credentials")
 	command.Flags().StringP("cwd", "c", "", "Workspace to diagnose")

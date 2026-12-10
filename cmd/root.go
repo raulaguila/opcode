@@ -24,38 +24,22 @@ import (
 )
 
 var rootCmd = &cobra.Command{
-	Use:   "opcode",
+	Use:   "opcode [flags] TASK",
 	Short: "An agent you run by command: it reads the project, does the task and reports",
-	Long: `Opcode runs a request against the current project: it reads the code, does the work and
-reports the result. People, scripts, CI and other agents call it the same way; -f json gives
-programs a versioned report and exit codes say how the task ended. Connections, models and
-conversations also have a window: opcode app.`,
-	Example: `
-  # Run with debug logging
-  opcode -d "explain the build"
+	Long: `Opcode does a task on the current project and reports: it reads the code, makes the
+changes it is allowed to, runs the checks and prints the answer. People, scripts, CI and
+other agents call it the same way.
 
-  # Back up and reset global configuration
-  opcode --reset
+  opcode "TASK"                 run a task (also -p TASK, or TASK on stdin)
+  opcode continue [ID] "TASK"   go on with the last conversation, or a given one
 
-  # Run with debug logging in a specific directory
-  opcode -d -c /path/to/project "explain the build"
-
-  # Print version
-  opcode -v
-
-  # Run a task; the words are the prompt, as with -p
-  opcode "Explain the use of context in Go"
-
-  # Continue the last conversation, or a given one, with a new request
-  opcode continue "now add tests for it"
-  opcode continue SESSION_ID "now add tests for it"
-
-  # Run a prompt given with -p
-  opcode -p "Explain the use of context in Go"
-
-  # Print a versioned JSON report (for programs and agents)
-  opcode -p "Explain the use of context in Go" -f json
-  `,
+First time: opcode provider add, then opcode model use.
+Modes, approvals, the JSON report, exit codes and every flag: opcode help run`,
+	Example: `  opcode "explain how the cache is invalidated"
+  opcode --mode execute --approval sandbox "fix the failing test in internal/app"
+  opcode continue "now run the linter and fix what it reports"
+  git diff | opcode "review this diff"
+  opcode -f json "list the TODOs" | jq -r .response`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// If the help flag is set, show the help message
 		if cmd.Flag("help").Changed {
@@ -274,6 +258,7 @@ func initMCPTools(ctx context.Context, app *app.App) {
 }
 
 func Execute() {
+	organizeHelp(rootCmd)
 	rootCmd.SilenceErrors, rootCmd.SilenceUsage = true, true // printed here, so an exit code can come without a message
 	err := rootCmd.Execute()
 	if err == nil {
@@ -299,7 +284,7 @@ func init() {
 	rootCmd.Flags().BoolP("version", "v", false, "Version")
 	rootCmd.Flags().BoolP("debug", "d", false, "Write a debug log to debug.log in the data directory")
 	rootCmd.Flags().Bool("reset", false, "Back up and reset global configuration before starting (preserves project data)")
-	rootCmd.Flags().StringP("cwd", "c", "", "Current working directory")
+	rootCmd.Flags().StringP("cwd", "c", "", "Project directory (default: current)")
 	rootCmd.Flags().StringP("prompt", "p", "", "The request (also accepted as words after the flags, or on stdin)")
 
 	// Add format flag with validation logic
@@ -307,7 +292,7 @@ func init() {
 		"Output format: text, or json for a versioned report")
 
 	// -q: no progress lines and no prompts (requests needing approval are refused)
-	rootCmd.Flags().BoolP("quiet", "q", false, "No progress lines and no questions at the terminal; requests that need approval are refused")
+	rootCmd.Flags().BoolP("quiet", "q", false, "No progress and no questions; what needs approval is refused")
 	rootCmd.Flags().String("mode", "", "Mode: ask (reads), plan (prepares) or execute (changes files)")
 	addResumeFlag(rootCmd)
 	rootCmd.Flags().Int("max-steps", 0, "Maximum model requests per turn (0–500; 0: no cap)")
@@ -316,7 +301,7 @@ func init() {
 	rootCmd.Flags().Int("first-token-timeout", 0, "Maximum wait for initial model output (seconds, 1–1800)")
 	rootCmd.Flags().Int("idle-timeout", 0, "Maximum model streaming inactivity (seconds, 1–600)")
 	rootCmd.Flags().Bool("auto-approve", false, "Approve all tool permissions (unsafe)")
-	rootCmd.Flags().String("approval", "", "Approval without asking: sandbox edits the project and runs sandboxed commands without asking; auto also restores declared dependencies; anything else is refused")
+	rootCmd.Flags().String("approval", "", "Approve without asking: sandbox (edits and sandboxed commands) or auto (also restores dependencies)")
 	rootCmd.Flags().Float64("max-cost", 0, "Stop once the estimated cost passes this many dollars (exit 3)")
 
 	// Register custom validation for the format flag

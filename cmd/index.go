@@ -13,7 +13,17 @@ import (
 )
 
 func newIndexCommand() *cobra.Command {
-	command := &cobra.Command{Use: "index [status|update|rebuild|pause|resume|clear|explain] [path]", Short: "Manage derived project index without model inference", Args: cobra.RangeArgs(0, 2)}
+	command := &cobra.Command{Use: "index [status|update|rebuild|pause|resume|clear|explain] [path]", Short: "Manage the project's search index (no model calls)",
+		Long: `The index speeds up code search; it is derived from the files and can be rebuilt at
+any time. Without an action it shows the status.
+
+  status    what is indexed and how fresh it is
+  update    index what changed            rebuild   start over
+  pause     stop updating                 resume    update again
+  clear     delete the index              explain   why a path is or is not indexed`,
+		Example: `  opcode index
+  opcode index update
+  opcode index explain internal/app/app.go`, Args: cobra.RangeArgs(0, 2)}
 	command.RunE = func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cwd, _ := cmd.Flags().GetString("cwd")

@@ -12,7 +12,14 @@ import (
 )
 
 func newModelCommand() *cobra.Command {
-	root := &cobra.Command{Use: "model", Short: "List the connections' models and choose the one opcode uses"}
+	root := &cobra.Command{Use: "model", Short: "List models and choose the one opcode uses",
+		Long: `List the models of the enabled connections (each catalog is queried; nothing is
+downloaded and no inference runs) and choose one. --role picks a model for a side job:
+task (subtasks), title or summarizer; by default they follow the main model.`,
+		Example: `  opcode model list
+  opcode model list --provider ollama
+  opcode model use profile.ollama.llama3.1:8b
+  opcode model use profile.ollama.llama3.2:3b --role title`}
 	root.PersistentFlags().StringP("cwd", "c", "", "Project directory")
 	root.PersistentFlags().String("provider", "", "Only this connection (ID from opcode provider list)")
 

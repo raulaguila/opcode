@@ -74,6 +74,10 @@ agente são feitas ali mesmo (`[s/N]`, escolhas numeradas ou texto livre). Num
 pipe ou chamado por outro programa, sai só o resultado, e ninguém aprova nada:
 use `--approval` para permitir alterações.
 
+`opcode --help` mostra o essencial; `opcode help run` detalha modos,
+aprovações, relatório JSON, códigos de saída e todas as flags, e cada comando
+tem a sua ajuda com exemplos (`opcode provider --help`, `opcode provider add --help`).
+
 O binário comum não depende de bibliotecas gráficas, para rodar também em
 servidores. Nele, `opcode app` abre uma janela de app do Chrome, Chromium, Edge
 ou Brave, quando houver um instalado, e senão o navegador padrão.

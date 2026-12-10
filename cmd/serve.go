@@ -16,11 +16,16 @@ import (
 
 func newServeCommand() *cobra.Command {
 	var address, cwd string
-	c := &cobra.Command{Use: "serve", Short: "Servidor local autenticado para sessões e terminais reconectáveis", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		return runServe(c, address, cwd)
-	}}
-	c.Flags().StringVar(&address, "listen", "127.0.0.1:4096", "IP loopback e porta")
-	c.Flags().StringVarP(&cwd, "cwd", "c", "", "Workspace servido")
+	c := &cobra.Command{Use: "serve", Short: "Keep sessions and terminals running for clients to reconnect",
+		Long: `Run a local server that keeps sessions and terminals alive while clients come and
+go (see opcode attach). It listens on loopback only, requires the token in
+OPCODE_SERVER_TOKEN and never approves tools on its own.`,
+		Example: `  OPCODE_SERVER_TOKEN=$(openssl rand -hex 32) opcode serve
+  opcode serve --listen 127.0.0.1:5000 -c ~/src/project`, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+			return runServe(c, address, cwd)
+		}}
+	c.Flags().StringVar(&address, "listen", "127.0.0.1:4096", "Loopback address and port")
+	c.Flags().StringVarP(&cwd, "cwd", "c", "", "Project directory served")
 	return c
 }
 

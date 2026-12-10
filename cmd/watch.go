@@ -56,29 +56,34 @@ type watchSnapshot struct {
 
 func newWatchCommand() *cobra.Command {
 	o := watchOptions{}
-	c := &cobra.Command{Use: "watch", Short: "Observe saved sessions without starting an agent or granting permissions", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		c.SilenceUsage = true
-		if o.Database == "" {
-			return fmt.Errorf("--database must name an existing Opcode SQLite file")
-		}
-		if o.Limit < 1 || o.Limit > 50 || o.Offset < 0 || o.Offset > 10000 {
-			return fmt.Errorf("--limit must be 1–50 and --offset 0–10000")
-		}
-		if o.Format != "text" && o.Format != "json" {
-			return fmt.Errorf("--format must be text or json")
-		}
-		if len(o.Session) > 128 {
-			return fmt.Errorf("session ID is too long")
-		}
-		ctx, cancel := signal.NotifyContext(c.Context(), os.Interrupt)
-		defer cancel()
-		conn, err := openWatchDatabase(ctx, o.Database)
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		return streamWatch(ctx, conn, o, c.OutOrStdout(), time.Second)
-	}}
+	c := &cobra.Command{Use: "watch", Short: "Read saved sessions as they change (read-only)",
+		Long: `List recent sessions, or follow one, from the database without starting an agent or
+granting anything. Useful to watch a run started by a script or another agent.`,
+		Example: `  opcode watch
+  opcode watch --session SESSION_ID --follow
+  opcode watch --session SESSION_ID -f json`, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+			c.SilenceUsage = true
+			if o.Database == "" {
+				return fmt.Errorf("--database must name an existing Opcode SQLite file")
+			}
+			if o.Limit < 1 || o.Limit > 50 || o.Offset < 0 || o.Offset > 10000 {
+				return fmt.Errorf("--limit must be 1–50 and --offset 0–10000")
+			}
+			if o.Format != "text" && o.Format != "json" {
+				return fmt.Errorf("--format must be text or json")
+			}
+			if len(o.Session) > 128 {
+				return fmt.Errorf("session ID is too long")
+			}
+			ctx, cancel := signal.NotifyContext(c.Context(), os.Interrupt)
+			defer cancel()
+			conn, err := openWatchDatabase(ctx, o.Database)
+			if err != nil {
+				return err
+			}
+			defer conn.Close()
+			return streamWatch(ctx, conn, o, c.OutOrStdout(), time.Second)
+		}}
 	c.Flags().StringVar(&o.Database, "database", "", "Existing database file; opened read-only without migration")
 	c.Flags().StringVar(&o.Session, "session", "", "Session to observe; omit to list recent sessions")
 	c.Flags().BoolVar(&o.Follow, "follow", false, "Poll saved snapshots and emit only changed content; Ctrl+C stops")

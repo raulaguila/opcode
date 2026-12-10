@@ -32,7 +32,15 @@ func loadForSetup(cmd *cobra.Command) error {
 }
 
 func newProviderCommand() *cobra.Command {
-	root := &cobra.Command{Use: "provider", Short: "Add, list, test and remove model connections"}
+	root := &cobra.Command{Use: "provider", Short: "Add, list, test and remove model connections",
+		Long: `A connection is a server that hosts models: Ollama, LM Studio, OpenAI, Anthropic,
+Gemini, OpenRouter or any OpenAI-compatible endpoint. Add one, then choose a model
+with opcode model use. Keys are never printed and never go on the command line.`,
+		Example: `  opcode provider add ollama --preset ollama
+  opcode provider add nvidia --preset openai-compatible --url https://integrate.api.nvidia.com/v1 --key-env NVIDIA_API_KEY
+  opcode provider list
+  opcode provider test nvidia
+  opcode provider remove nvidia`}
 	root.PersistentFlags().StringP("cwd", "c", "", "Project directory")
 
 	root.AddCommand(&cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "List connections; keys are never shown", RunE: func(cmd *cobra.Command, _ []string) error {

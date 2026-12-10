@@ -18,11 +18,18 @@ import (
 func newAppCommand() *cobra.Command {
 	var cwd string
 	var noOpen bool
-	c := &cobra.Command{Use: "app", Short: "Abre a interface gráfica numa janela própria", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
-		return runApp(c, cwd, noOpen)
-	}}
-	c.Flags().StringVarP(&cwd, "cwd", "c", "", "Workspace")
-	c.Flags().BoolVar(&noOpen, "no-open", false, "Só mostra o endereço, sem abrir a janela")
+	c := &cobra.Command{Use: "app", Short: "Open the window: conversations, connections and models",
+		Long: `Open opcode in a window of its own, over the same agent, conversations and
+configuration as the command. The window is a local page served on loopback with a
+one-time token; it opens as a Chrome, Chromium, Edge or Brave app window when one is
+installed, otherwise in the default browser.`,
+		Example: `  opcode app
+  opcode app -c ~/src/project
+  opcode app --no-open   # print the address only`, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+			return runApp(c, cwd, noOpen)
+		}}
+	c.Flags().StringVarP(&cwd, "cwd", "c", "", "Project directory")
+	c.Flags().BoolVar(&noOpen, "no-open", false, "Print the address without opening a window")
 	return c
 }
 

@@ -17,9 +17,17 @@ func newEvaluateCommand() *cobra.Command {
 	var live, allowExecution bool
 	var repeat int
 	var caseIDs []string
-	command := &cobra.Command{Use: "evaluate", Short: "Validate reproducible fixtures, or explicitly run a real provider in disposable workspaces", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
-		return runEvaluation(command, casesPath, outputPath, providerPath, adapterPath, experiment, contextWindow, live, allowExecution, repeat, caseIDs)
-	}}
+	command := &cobra.Command{Use: "evaluate", Short: "Measure the agent on reproducible cases",
+		Long: `Without --live, validate the bundled (or --cases) fixtures offline. With --live, run
+each case against a real model in a disposable copy of its workspace and score it; this
+makes real, possibly paid, requests. --allow-execution lets approved tools run inside
+those copies, still sandboxed. Reports never contain credentials.`,
+		Example: `  opcode evaluate
+  opcode evaluate --live --provider-config model.json --output report.json
+  opcode evaluate --live --allow-execution --repeat 3 --case fix_failing_test --provider-config model.json
+  opcode evaluate compare before.json after.json`, Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
+			return runEvaluation(command, casesPath, outputPath, providerPath, adapterPath, experiment, contextWindow, live, allowExecution, repeat, caseIDs)
+		}}
 	command.Flags().StringVar(&adapterPath, "adapter", "", "Explicit trusted JSON adapter executable (opcode/codaro/crush); requires --live and --context-window")
 	command.Flags().StringVar(&experiment, "experiment", "", "Report label for an observed prompt/config variant; does not override prompts")
 	command.Flags().Int64Var(&contextWindow, "context-window", 0, "Explicit shared comparison context; 0 uses normal provider discovery for native Opcode")

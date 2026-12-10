@@ -11,10 +11,16 @@ import (
 
 func newMCPCommand() *cobra.Command {
 	var cwd string
-	root := &cobra.Command{Use: "mcp", Short: "Autenticação explícita de integrações MCP"}
-	root.PersistentFlags().StringVarP(&cwd, "cwd", "c", ".", "Workspace da configuração")
+	root := &cobra.Command{Use: "mcp", Short: "Log in to MCP integrations that use OAuth",
+		Long: `Authorize an MCP server configured in mcpServers through the browser (OAuth with
+PKCE), forget its local credentials, or check them without connecting. Logging in
+grants no permission to run tools.`,
+		Example: `  opcode mcp login github
+  opcode mcp status github
+  opcode mcp logout github`}
+	root.PersistentFlags().StringVarP(&cwd, "cwd", "c", ".", "Project directory whose configuration is read")
 	for _, action := range []string{"login", "logout", "status"} {
-		c := &cobra.Command{Use: action + " SERVER", Short: map[string]string{"login": "Autorizar MCP no navegador com PKCE", "logout": "Esquecer credenciais OAuth locais", "status": "Verificar credenciais locais sem conectar"}[action], Args: cobra.ExactArgs(1)}
+		c := &cobra.Command{Use: action + " SERVER", Short: map[string]string{"login": "Authorize in the browser (OAuth with PKCE)", "logout": "Forget the local OAuth credentials", "status": "Check the local credentials without connecting"}[action], Args: cobra.ExactArgs(1)}
 		c.RunE = func(c *cobra.Command, args []string) error {
 			return runMCP(c, args, action, cwd)
 		}

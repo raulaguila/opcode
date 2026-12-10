@@ -8,10 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/raulaguila/opcode/internal/app"
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/db"
@@ -19,10 +17,7 @@ import (
 	"github.com/raulaguila/opcode/internal/llm/mcp"
 	"github.com/raulaguila/opcode/internal/logging"
 	"github.com/raulaguila/opcode/internal/permission"
-	"github.com/raulaguila/opcode/internal/pubsub"
-	"github.com/raulaguila/opcode/internal/session"
 
-	"github.com/raulaguila/opcode/internal/ui"
 	"github.com/raulaguila/opcode/internal/version"
 	"github.com/raulaguila/opcode/internal/workflow"
 	"github.com/spf13/cobra"
@@ -30,25 +25,20 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:   "opcode",
-	Short: "Terminal-based AI assistant for software development",
-	Long: `Opcode is a powerful terminal-based AI assistant that helps with software development tasks.
-It provides an interactive chat interface with AI capabilities, code analysis, and LSP integration
-to assist developers in writing, debugging, and understanding code directly from the terminal.`,
+	Short: "An agent you run by command: it reads the project, does the task and reports",
+	Long: `Opcode runs a request against the current project: it reads the code, does the work and
+reports the result. People, scripts, CI and other agents call it the same way; -f json gives
+programs a versioned report and exit codes say how the task ended. Connections, models and
+conversations also have a window: opcode app.`,
 	Example: `
-  # Run in interactive mode
-  opcode
-
-  # Reopen the last conversation in this project
-  opcode --resume
-
   # Run with debug logging
-  opcode -d
+  opcode -d "explain the build"
 
-  # Back up and reset global configuration, then start
+  # Back up and reset global configuration
   opcode --reset
 
   # Run with debug logging in a specific directory
-  opcode -d -c /path/to/project
+  opcode -d -c /path/to/project "explain the build"
 
   # Print version
   opcode -v
@@ -104,7 +94,7 @@ to assist developers in writing, debugging, and understanding code directly from
 		approval, _ := cmd.Flags().GetString("approval")
 		maxCost, _ := cmd.Flags().GetFloat64("max-cost")
 		if (autoApprove || approval != "" || maxCost != 0) && prompt == "" {
-			return fmt.Errorf("--auto-approve, --approval and --max-cost require a non-interactive --prompt")
+			return fmt.Errorf("--auto-approve, --approval and --max-cost require a prompt")
 		}
 		policy := permission.ApprovalPolicy("")
 		switch approval {
@@ -146,6 +136,14 @@ to assist developers in writing, debugging, and understanding code directly from
 			if backup != "" {
 				fmt.Fprintf(cmd.ErrOrStderr(), "Private backup: %s\n", backup)
 			}
+		}
+		if prompt == "" {
+			// opcode runs a request; a screen of its own is another program's job.
+			if reset, _ := cmd.Flags().GetBool("reset"); !reset {
+				fmt.Fprintln(cmd.ErrOrStderr(), config.Text(`Diga o que fazer: opcode "pedido" · opcode continue "pedido" · opcode app para conexões e modelos · opcode --help`, `Say what to do: opcode "task" · opcode continue "task" · opcode app to set up connections and models · opcode --help`))
+				return &app.ExitError{Code: 1}
+			}
+			return nil
 		}
 		loadedConfig, err := config.Load(cwd, debug)
 		if err != nil {
@@ -221,7 +219,6 @@ to assist developers in writing, debugging, and understanding code directly from
 		}
 		app.HeadlessApproval, app.MaxCost = policy, maxCost
 
-		var initialSessions []session.Session
 		if resumeID != "" {
 			saved, err := resolveResumeSession(ctx, loadedConfig, resumeID, app.Sessions.Get, app.Sessions.List)
 			if err != nil {
@@ -239,7 +236,6 @@ to assist developers in writing, debugging, and understanding code directly from
 						return err
 					}
 				}
-				initialSessions = append(initialSessions, saved)
 			}
 		}
 		// Initialize MCP tools early for both modes
@@ -251,71 +247,6 @@ to assist developers in writing, debugging, and understanding code directly from
 			return app.RunNonInteractive(ctx, prompt, outputFormat, quiet, autoApprove, resumeID)
 		}
 
-		// Interactive mode
-		// Set up the TUI
-		output := ui.NewTerminalWriter(os.Stdout)
-		program := tea.NewProgram(ui.New(app, initialSessions...), tea.WithOutput(output))
-
-		// Setup the subscriptions, this will send services events to the TUI
-		ch, cancelSubs := setupSubscriptions(app, ctx)
-
-		// Create a context for the TUI message handler
-		tuiCtx, tuiCancel := context.WithCancel(ctx)
-		var tuiWg sync.WaitGroup
-		tuiWg.Add(1)
-
-		// Set up message handling for the TUI
-		go func() {
-			defer tuiWg.Done()
-			defer logging.RecoverPanic("TUI-message-handler", func() {
-				attemptTUIRecovery(program)
-			})
-
-			for {
-				select {
-				case <-tuiCtx.Done():
-					logging.Info("TUI message handler shutting down")
-					return
-				case msg, ok := <-ch:
-					if !ok {
-						logging.Info("TUI message channel closed")
-						return
-					}
-					program.Send(msg)
-				}
-			}
-		}()
-
-		// Cleanup function for when the program exits
-		cleanup := func() {
-			// Shutdown the app
-			app.Shutdown()
-
-			// Cancel subscriptions first
-			cancelSubs()
-
-			// Then cancel TUI message handler
-			tuiCancel()
-
-			// Wait for TUI message handler to finish
-			tuiWg.Wait()
-
-			logging.Info("All goroutines cleaned up")
-		}
-
-		// Run the TUI
-		result, err := program.Run()
-		cleanup()
-
-		if err != nil {
-			logging.Error("TUI error: %v", err)
-			if strings.Contains(err.Error(), "TTY") {
-				return errors.New(config.Text("sem terminal interativo: use -p \"pedido\" ou envie o pedido pela entrada padrão", "no interactive terminal: use -p \"request\" or pipe the request on standard input"))
-			}
-			return fmt.Errorf("TUI error: %v", err)
-		}
-
-		logging.Info("TUI exited with result: %v", result)
 		return nil
 	},
 }
@@ -339,15 +270,6 @@ func pipedInput(stdin *os.File) (string, error) {
 	return strings.TrimSpace(string(raw)), nil
 }
 
-// attemptTUIRecovery tries to recover the TUI after a panic
-func attemptTUIRecovery(program *tea.Program) {
-	logging.Info("Attempting to recover TUI after panic")
-
-	// We could try to restart the TUI or gracefully exit
-	// For now, we'll just quit the program to avoid further issues
-	program.Quit()
-}
-
 func initMCPTools(ctx context.Context, app *app.App) {
 	go func() {
 		defer logging.RecoverPanic("MCP-goroutine", nil)
@@ -360,84 +282,6 @@ func initMCPTools(ctx context.Context, app *app.App) {
 		mcp.GetMcpTools(ctxWithTimeout, app.Permissions)
 		logging.Info("MCP message handling goroutine exiting")
 	}()
-}
-
-func setupSubscriber[T any](
-	ctx context.Context,
-	wg *sync.WaitGroup,
-	name string,
-	subscriber func(context.Context) <-chan pubsub.Event[T],
-	outputCh chan<- tea.Msg,
-) {
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer logging.RecoverPanic(fmt.Sprintf("subscription-%s", name), nil)
-
-		subCh := subscriber(ctx)
-
-		for {
-			select {
-			case event, ok := <-subCh:
-				if !ok {
-					logging.Info("subscription channel closed", "name", name)
-					return
-				}
-
-				var msg tea.Msg = event
-
-				select {
-				case outputCh <- msg:
-				case <-time.After(2 * time.Second):
-					logging.Warn("message dropped due to slow consumer", "name", name)
-				case <-ctx.Done():
-					logging.Info("subscription cancelled", "name", name)
-					return
-				}
-			case <-ctx.Done():
-				logging.Info("subscription cancelled", "name", name)
-				return
-			}
-		}
-	}()
-}
-
-func setupSubscriptions(app *app.App, parentCtx context.Context) (chan tea.Msg, func()) {
-	ch := make(chan tea.Msg, 100)
-
-	wg := sync.WaitGroup{}
-	ctx, cancel := context.WithCancel(parentCtx) // Inherit from parent context
-
-	setupSubscriber(ctx, &wg, "logging", logging.Subscribe, ch)
-	setupSubscriber(ctx, &wg, "sessions", app.Sessions.Subscribe, ch)
-	setupSubscriber(ctx, &wg, "messages", app.Messages.Subscribe, ch)
-	setupSubscriber(ctx, &wg, "permissions", app.Permissions.Subscribe, ch)
-	setupSubscriber(ctx, &wg, "coderAgent", app.CoderAgent.Subscribe, ch)
-
-	var cleanupOnce sync.Once
-	cleanupFunc := func() { cleanupOnce.Do(func() { stopSubscriptions(cancel, &wg, ch, 5*time.Second) }) }
-
-	return ch, cleanupFunc
-}
-
-// The waiter exclusively owns closing the output: a timeout cannot prove that
-// all publishers have stopped. Late publishers must never encounter a closed
-// channel while the caller continues shutting down.
-func stopSubscriptions(cancel context.CancelFunc, wg *sync.WaitGroup, ch chan tea.Msg, timeout time.Duration) {
-	logging.Info("Cancelling all subscriptions")
-	cancel()
-	stopped := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(ch)
-		close(stopped)
-	}()
-	select {
-	case <-stopped:
-		logging.Info("All subscription goroutines completed successfully")
-	case <-time.After(timeout):
-		logging.Warn("Timed out waiting for subscriptions; output will close after publishers finish")
-	}
 }
 
 // positionalPrompt reads "opcode TASK" as -p TASK, and "opcode continue
@@ -494,7 +338,7 @@ func init() {
 
 	// Add quiet flag to hide spinner in non-interactive mode
 	rootCmd.Flags().BoolP("quiet", "q", false, "Hide spinner in non-interactive mode")
-	rootCmd.Flags().String("mode", "", "Initial mode: ask, plan or execute")
+	rootCmd.Flags().String("mode", "", "Mode: ask (reads), plan (prepares) or execute (changes files)")
 	addResumeFlag(rootCmd)
 	rootCmd.Flags().Int("max-steps", 0, "Maximum model requests per turn (0–500; 0: no cap)")
 	rootCmd.Flags().Int("max-seconds", 0, "Maximum turn duration including user waits (seconds, 0–86400; 0: no cap)")

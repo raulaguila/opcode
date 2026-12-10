@@ -1,46 +1,39 @@
 # Terminal e app
 
-O opcode tem duas interfaces sobre o mesmo agente, as mesmas conversas, as
-mesmas permissões e a mesma configuração. Uma conversa começada numa continua
-na outra.
+O opcode é um comando que recebe um pedido e devolve o resultado; a interface
+visual é o app. Os dois usam o mesmo agente, as mesmas conversas, as mesmas
+permissões e a mesma configuração: uma conversa começada no app continua com
+`opcode continue ID "pedido"`, e vice-versa.
 
 ```sh
-opcode       # no terminal; funciona também via SSH
-opcode app   # numa janela própria, fora do terminal
+opcode "pedido"   # no terminal, em scripts, CI ou chamado por outro agente
+opcode app        # numa janela própria: conexões, modelos e conversas
 ```
 
-As duas seguem a mesma proposta visual: transcrição com a sua mensagem numa
-barra violeta e a resposta numa barra azul, passos das ferramentas agrupados
-por resultado (`✓ editou store.go +14 −1`, `● go test ./... executando · 12s`),
-campo de mensagem com a cor do modo (Perguntar azul, Planejar âmbar, Executar
-laranja), um cabeçalho com pasta, branch, conversa, modelo, raciocínio,
-contexto e custo, e um rodapé com a política de aprovação, a atividade e a
-fila. No terminal com 120 colunas ou mais (no app, com 1000 px ou mais), um
-painel à direita reúne plano,
-alterações, verificações (com a duração de cada uma), fila e processos;
-`Enter` com o campo vazio abre o diff das alterações listadas. Perguntas e
-aprovações ficam acima do campo de mensagem.
+No terminal, cada passo aparece numa linha em stderr, e aprovações e perguntas
+são respondidas ali mesmo quando há uma pessoa nele (`[s/N]`, escolhas
+numeradas ou texto livre). O resultado sai em stdout, como texto ou, com
+`-f json`, como relatório versionado; veja [Automação](../README.md#automação).
 
-Os protótipos das duas estão em [docs/prototipos](prototipos/README.md).
+O app segue a proposta visual dos protótipos: transcrição com a sua mensagem
+numa barra violeta e a resposta numa barra azul, passos das ferramentas
+agrupados por resultado (`✓ editou store.go +14 −1`, `● go test ./...
+executando · 12s`), campo de mensagem com a cor do modo (Perguntar azul,
+Planejar âmbar, Executar laranja), um cabeçalho com pasta, branch, conversa,
+modelo, raciocínio, contexto e custo, e um rodapé com a política de aprovação,
+a atividade e a fila. Com 1000 px ou mais, um painel à direita reúne plano,
+alterações, verificações (com a duração de cada uma), fila e processos.
+Perguntas e aprovações ficam acima do campo de mensagem.
 
-## Qual escolher
-
-| | Terminal (`opcode`) | App (`opcode app`) |
-|---|---|---|
-| Onde roda | qualquer terminal, inclusive via SSH | janela própria na máquina local |
-| Memória | ~50 MB | ~50 MB do processo + a web view do sistema |
-| Abrir | instantâneo | cerca de meio segundo |
-| Tema | escuro | escuro, claro ou o do sistema |
-| Mouse | seleção no chat, rodapé e campo de mensagem | em todas as telas |
-
-O modelo e as ferramentas rodam igual nas duas; o que muda é o custo da janela.
+Os protótipos estão em [docs/prototipos](prototipos/README.md).
 
 ## Primeiro uso
 
-Sem modelo configurado, as duas abrem em **Nova conexão**: escolha um ponto de
-partida (Ollama, LM Studio, OpenAI, Anthropic, Gemini, OpenRouter ou compatível
-com OpenAI), revise, teste o catálogo com `Ctrl+T` e salve com `Ctrl+S`. Depois
-escolha o modelo com `Ctrl+O`.
+Sem modelo configurado, `opcode app` abre em **Nova conexão**: escolha um ponto
+de partida (Ollama, LM Studio, OpenAI, Anthropic, Gemini, OpenRouter ou
+compatível com OpenAI), revise, teste o catálogo com `Ctrl+T` e salve com
+`Ctrl+S`. Depois escolha o modelo com `Ctrl+O`. O comando `opcode` usa o que
+for salvo ali.
 
 ## Telas
 
@@ -89,26 +82,24 @@ escolha o modelo com `Ctrl+O`.
 
 ## Teclas
 
-| Tecla | Terminal | App |
-|---|---|---|
-| `Enter` | envia | envia |
-| `Alt+Enter`, `Shift+Enter` | nova linha (`Ctrl+J` também) | nova linha |
-| `Shift+Tab` | alterna o modo | alterna o modo |
-| `↑` `↓` no campo | mensagens que você enviou nesta conversa; depois da mais recente, volta o rascunho | idem |
-| `Ctrl+A` no seletor de modelos | modelo de tarefas, títulos ou resumos | idem |
-| `Ctrl+K`, `/` com o campo vazio | comandos | comandos |
-| `Ctrl+O` | escolher modelo | escolher modelo |
-| `Ctrl+S` | conversas | conversas |
-| `Ctrl+N` | nova conversa | nova conversa |
-| `Esc` | limpa a seleção; sem seleção, cancela a execução | cancela a execução |
-| `Ctrl+C` | copia a seleção; sem seleção, pede confirmação para sair | — |
-| `Ctrl+P` na conversa | detalhes dos comandos executados | — |
-| `1` `2` `3` | responde a aprovação | responde a aprovação |
-| `T` | mostra o diff inteiro na aprovação | mostra o diff inteiro na aprovação |
-| `@` | lista os arquivos do projeto para citar | lista os arquivos do projeto para citar |
-| `C` `R` nos detalhes do modelo em uso | contexto · raciocínio | seletores |
-| `PgUp` `PgDn` / `Alt+↑↓` | rolam a conversa | rolam a conversa |
-| `Ctrl+R` `Ctrl+E` no card Parado | retomar · detalhes | botões do card |
+| Tecla | App |
+|---|---|
+| `Enter` | envia |
+| `Alt+Enter`, `Shift+Enter` | nova linha |
+| `Shift+Tab` | alterna o modo |
+| `↑` `↓` no campo | mensagens que você enviou nesta conversa; depois da mais recente, volta o rascunho |
+| `Ctrl+A` no seletor de modelos | modelo de tarefas, títulos ou resumos |
+| `Ctrl+K`, `/` com o campo vazio | comandos |
+| `Ctrl+O` | escolher modelo |
+| `Ctrl+S` | conversas |
+| `Ctrl+N` | nova conversa |
+| `Esc` | cancela a execução |
+| `1` `2` `3` | responde a aprovação |
+| `T` | mostra o diff inteiro na aprovação |
+| `@` | lista os arquivos do projeto para citar |
+| `C` `R` nos detalhes do modelo em uso | seletores |
+| `PgUp` `PgDn` / `Alt+↑↓` | rolam a conversa |
+| `Ctrl+R` `Ctrl+E` no card Parado | botões do card |
 
 Nas janelas, `↑↓` andam pelos itens e `Enter` escolhe. Em Configurações, `↑↓`
 escolhem a seção, `→` entra nela e `←` volta ao menu; dentro, `→` ou `Espaço`
@@ -188,8 +179,8 @@ A janela e o processo do opcode conversam por HTTP local, e só eles:
 
 ## Onde está no código
 
-- `internal/ui`: a interface do terminal (Bubble Tea), sobre os mesmos serviços
-  do aplicativo.
+- `internal/app/console.go`: o progresso, as aprovações e as perguntas do
+  comando no terminal.
 - `internal/desktop`: o servidor local do app e a página (`web/`), embutida no
   binário.
 - `cmd/app.go`: o comando `opcode app`; `cmd/app_native.go` (tag `desktop`)

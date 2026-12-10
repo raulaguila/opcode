@@ -27,7 +27,6 @@ import (
 	"github.com/raulaguila/opcode/internal/message"
 	"github.com/raulaguila/opcode/internal/permission"
 	"github.com/raulaguila/opcode/internal/session"
-	"github.com/raulaguila/opcode/internal/ui/theme"
 	"github.com/raulaguila/opcode/internal/workflow"
 )
 
@@ -76,7 +75,6 @@ func New(ctx context.Context, conn *sql.DB) (*App, error) {
 	}
 
 	// Initialize theme based on configuration
-	app.initTheme()
 
 	if trimmed, err := shell.TrimCommandCache(config.WorkingDirectory()); err != nil {
 		logging.Warn("Command cache could not be trimmed", "error", err)
@@ -128,25 +126,6 @@ func (app *App) ConfigureCoderAgent() error {
 		_ = closer.Close()
 	}
 	return nil
-}
-
-// initTheme sets the application theme based on the configuration
-func (app *App) initTheme() {
-	if err := theme.LoadCustomTheme(); err != nil {
-		logging.Warn("Custom theme ignored", "error", err)
-	}
-	cfg := config.Get()
-	if cfg == nil || cfg.TUI.Theme == "" {
-		return // Use default theme
-	}
-
-	// Try to set the theme from config
-	err := theme.SetTheme(cfg.TUI.Theme)
-	if err != nil {
-		logging.Warn("Failed to set theme from config, using default theme", "theme", cfg.TUI.Theme, "error", err)
-	} else {
-		logging.Debug("Set theme from config", "theme", cfg.TUI.Theme)
-	}
 }
 
 // RunNonInteractive handles the execution flow when a prompt is provided via CLI flag.

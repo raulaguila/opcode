@@ -12,7 +12,7 @@ import (
 )
 
 func addResumeFlag(command *cobra.Command) {
-	command.Flags().String("resume", "", "Resume the last project session, or a saved session ID (also works with --prompt)")
+	command.Flags().String("resume", "", "Continue the last conversation in this project, or a saved session ID, with the prompt (see also: opcode continue)")
 	command.Flags().Lookup("resume").NoOptDefVal = "last"
 	command.Args = func(command *cobra.Command, args []string) error {
 		if !command.Flags().Changed("resume") {

@@ -25,7 +25,7 @@ por uma release estão no [guia de dependências](docs/dependencies.md).
 git clone --branch develop https://github.com/raulaguila/opcode.git
 cd opcode
 go build -o opcode .
-./opcode
+./opcode "explique a arquitetura deste projeto"
 ```
 
 Se `go run .` ou `go build` falhar com `disk quota exceeded`, confira o
@@ -47,7 +47,7 @@ Para instalar a partir da branch de desenvolvimento publicada:
 
 ```sh
 go install github.com/raulaguila/opcode@develop
-opcode
+opcode "explique a arquitetura deste projeto"
 ```
 
 O binário é instalado em `GOBIN`, quando definido, ou em `GOPATH/bin`; inclua esse
@@ -58,13 +58,22 @@ ou AUR configurada para este fork.
 
 ### Terminal ou app
 
-O opcode tem duas interfaces sobre o mesmo agente, as mesmas conversas e a mesma
-configuração. Escolha a que preferir; dá para alternar a qualquer momento.
+O opcode é um comando: recebe um pedido, lê o projeto, faz o trabalho e devolve
+o resultado. Pessoas, scripts, CI e outros agentes (Claude, GPT…) o chamam do
+mesmo jeito. A interface visual é o app, sobre o mesmo agente, as mesmas
+conversas e a mesma configuração.
 
 ```sh
-opcode       # no terminal; funciona também via SSH
-opcode app   # numa janela própria, fora do terminal
+opcode "corrija o teste que falha"       # um pedido; o progresso aparece em stderr
+opcode continue "agora rode o lint"      # continua a última conversa
+opcode continue ID "agora rode o lint"   # ou uma conversa específica
+opcode app                               # conexões, modelos e conversas numa janela
 ```
+
+Num terminal, cada passo aparece em uma linha, e aprovações e perguntas do
+agente são feitas ali mesmo (`[s/N]`, escolhas numeradas ou texto livre). Num
+pipe ou chamado por outro programa, sai só o resultado, e ninguém aprova nada:
+use `--approval` para permitir alterações.
 
 O binário comum não depende de bibliotecas gráficas, para rodar também em
 servidores. Nele, `opcode app` abre uma janela de app do Chrome, Chromium, Edge
@@ -141,7 +150,7 @@ Toda inicialização normal também garante um exemplo separado em
 ambiente, sem copiar suas credenciais. Se você apagar esse exemplo, ele será
 recriado na próxima abertura; arquivos existentes são preservados.
 
-Para recomeçar a configuração global e abrir a aplicação:
+Para recomeçar a configuração global:
 
 ```sh
 opcode --reset
@@ -151,16 +160,14 @@ O reset salva antes uma cópia exata em `~/.opcode/config-backups/`, informa o
 caminho no terminal e recria `~/.opcode/config.json` com os padrões. Também
 recupera um JSON inválido. Encerre outras instâncias antes de usar. Configurações
 do projeto e variáveis de ambiente continuam valendo; conversas e dados não são
-apagados. Sem modelo configurado nessas outras fontes, a configuração guiada
-será aberta.
+apagados.
 
-Sem modelo configurado, `opcode` e `opcode app` abrem em **Nova conexão**:
-escolha um ponto de partida, `Ctrl+T` testa o catálogo e `Ctrl+S` salva. Escolha
-então o modelo com `Ctrl+O`. A autenticação aceita chave direta em campo
+Conexões e modelo são configurados no app ou no JSON. Sem modelo configurado,
+`opcode app` abre em **Nova conexão**: escolha um ponto de partida, teste o
+catálogo, salve e escolha o modelo. A autenticação aceita chave direta em campo
 mascarado, variável de ambiente, o cofre do sistema ou nenhuma chave;
 [veja como configurar](docs/model-selection.md#informar-a-api-key-diretamente).
-O rodapé reúne a política de aprovação, a atividade, o uso do contexto, a
-velocidade da última resposta e o modelo. `~/.opcode/config.json` é reutilizado entre projetos;
+`~/.opcode/config.json` é reutilizado entre projetos;
 `./.opcode/config.json` pode acrescentar ou sobrescrever configurações do projeto.
 Os formatos anteriores `.opcode.json` e `.opencode.json` continuam reconhecidos
 e os arquivos do projeto permanecem no próprio caminho. Veja [precedência e compatibilidade](docs/migration.md).
@@ -189,11 +196,8 @@ e mostra suporte a ferramentas informado pelo provedor (ou desconhecido).
 A configuração básica inclui o estado ativo da conexão; salvar um perfil
 desativado não o ativa silenciosamente.
 Consultar o catálogo não baixa
-pesos nem gera respostas. Clique no modelo do rodapé ou pressione `Ctrl+O` para
-buscar e escolher: `Tab` troca de conexão, `Ctrl+D` mostra os detalhes (onde o
-modelo está carregado, velocidade, e no app os ajustes de contexto e
-raciocínio) e `Ctrl+P` abre as conexões. `✓` identifica o modelo ativo.
-A escolha é salva; o contexto descoberto fica em memória, sem serializar chaves
+pesos nem gera respostas. No app, o seletor de modelos busca e escolhe o modelo,
+mostra onde ele está carregado e ajusta contexto e raciocínio. A escolha é salva; o contexto descoberto fica em memória, sem serializar chaves
 resolvidas do ambiente.
 
 Provedores remotos podem usar `apiKeyEnv` com o nome de uma variável. As variáveis
@@ -206,25 +210,21 @@ Veja [configuração de provedores/modelos](docs/model-selection.md),
 [o schema JSON](opcode-schema.json) e
 [integrações MCP/LSP](docs/integrations-settings.md).
 
-As duas interfaces, suas telas, teclas e a segurança do app estão em
-[Terminal e app](docs/interfaces.md).
+O app, suas telas e sua segurança estão em [Terminal e app](docs/interfaces.md).
 
 Veja o [guia de uso diário](docs/daily-workflow.md) para configurar, definir o
 resultado esperado de tarefas e trabalhar com Git/worktrees.
 
-Para reabrir a última conversa disponível do projeto atual:
+Para continuar uma conversa com um novo pedido:
 
 ```sh
-opcode --resume
-opcode --resume ID_DA_SESSAO
+opcode continue "agora adicione os testes"
+opcode continue ID_DA_SESSAO "agora adicione os testes"
 ```
 
-`--resume=ID_DA_SESSAO` também é aceito. Sem conversa anterior disponível,
-`--resume` informa isso e abre uma nova. A retomada interativa abre histórico e
-rascunho, sem continuar ferramentas automaticamente nem restaurar aprovações.
-Na conversa, `/resume` pede a continuação da tarefa salva. `/quit` inicia o
-encerramento da interface, preservando o rascunho e as proteções de operações em
-andamento. No cliente `attach`, `/quit` apenas desconecta do servidor.
+Sem ID, continua a última conversa do projeto; sem conversa anterior, começa
+uma nova. `--resume` (ou `--resume=ID`) junto de um pedido faz o mesmo. O
+`session_id` do relatório JSON é o ID a usar.
 
 ## Recursos
 
@@ -273,9 +273,8 @@ catálogo aprovado não certifica a capacidade de executar tarefas.
 As preferências pesquisáveis mostram o valor efetivo e sua origem. Por exemplo,
 no JSON global, `"tui": {"language":"pt","notifications":"off"}` seleciona
 controles em português. Sem `language`, o idioma segue o locale (`LANG`).
-Atalhos podem ser alterados em `tui.keybindings` (`commands`, `models`,
-`sessions`, `terminal`, `files`) e a ajuda (`F1`) mostra os valores em uso; valores controlados por ambiente precisam ser alterados na
-variável correspondente. Alguns textos legados e mensagens técnicas mantêm o
+Valores controlados por ambiente precisam ser alterados na variável
+correspondente. Alguns textos legados e mensagens técnicas mantêm o
 idioma original.
 
 Para manter a aplicação e os PTYs abertos enquanto um cliente desconecta, use
@@ -288,8 +287,7 @@ ou pelo cadastro da integração. Não concede permissão de executar ferramenta
 Arquivos e checksums locais são gerados por `make release-local`, conforme
 [builds reproduzíveis](docs/local-release.md). Isso não publica uma release.
 
-Comece por [Terminal e app](docs/interfaces.md). Os principais controles das
-duas interfaces:
+Comece por [Terminal e app](docs/interfaces.md). Os principais controles do app:
 
 | Controle | Ação |
 | --- | --- |

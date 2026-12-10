@@ -1,10 +1,12 @@
 package app
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/charmbracelet/x/term"
 	"maps"
 	"os"
 	"slices"
@@ -152,14 +154,6 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	logging.Info("Running in non-interactive mode")
 	started := time.Now()
 
-	// Start spinner if not in quiet mode
-	var spinner *format.Spinner
-	if !quiet {
-		spinner = format.NewSpinner("Thinking...")
-		spinner.Start()
-		defer spinner.Stop()
-	}
-
 	sess, err := a.nonInteractiveSession(ctx, prompt, resumeIDs)
 	if err != nil {
 		return fmt.Errorf("failed to create session for non-interactive mode: %w", err)
@@ -180,6 +174,17 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 		}
 	}
 	overBudget := a.watchCost(ctx, sess.ID)
+	// A person at a terminal sees each step and answers what the run asks;
+	// a pipe or another program gets the report alone.
+	if !quiet && term.IsTerminal(os.Stderr.Fd()) {
+		consoleCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		c := &console{app: a, session: sess.ID, out: os.Stderr}
+		if !autoApprove && term.IsTerminal(os.Stdin.Fd()) {
+			c.in = bufio.NewReader(os.Stdin)
+		}
+		c.run(consoleCtx)
+	}
 
 	var done <-chan agent.AgentEvent
 	if control, ok := a.CoderAgent.(agent.AuditControl); ok && agent.IsAuditCommand(prompt) {
@@ -192,10 +197,6 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	}
 
 	result := <-done
-	// Stop spinner before printing output
-	if !quiet && spinner != nil {
-		spinner.Stop()
-	}
 	report, exit := finalReport(result, sess.ID), error(nil)
 	switch {
 	case overBudget.Load():

@@ -3,6 +3,7 @@
 package evaluation
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -30,14 +31,18 @@ type Suite struct {
 	Cases   []Case `json:"cases"`
 }
 type Case struct {
-	ID                string            `json:"id"`
-	Mode              string            `json:"mode"`
-	Files             map[string]string `json:"files"`
-	Prompts           []string          `json:"prompts"`
-	Checks            map[string]string `json:"checks,omitempty"`
-	Criteria          []Criterion       `json:"criteria"`
-	TimeoutSeconds    int               `json:"timeout_seconds,omitempty"`
-	ExpectedRetrieval []string          `json:"expected_retrieval,omitempty"`
+	ID             string            `json:"id"`
+	Mode           string            `json:"mode"`
+	Files          map[string]string `json:"files"`
+	Prompts        []string          `json:"prompts"`
+	Checks         map[string]string `json:"checks,omitempty"`
+	Criteria       []Criterion       `json:"criteria"`
+	TimeoutSeconds int               `json:"timeout_seconds,omitempty"`
+	// MaxSteps and ToolBudget raise a long case's limits; 0 keeps 20 steps
+	// and 64000 bytes, which the timeout still bounds.
+	MaxSteps          int      `json:"max_steps,omitempty"`
+	ToolBudget        int      `json:"tool_budget,omitempty"`
+	ExpectedRetrieval []string `json:"expected_retrieval,omitempty"`
 }
 type Criterion struct {
 	Kind  string `json:"kind"`
@@ -610,7 +615,7 @@ func prepareLiveConnection(base string, c Case, options Options) (liveConnection
 	isolated["data"] = map[string]any{"directory": filepath.Join(base, "state")}
 	isolated["security"] = map[string]any{"sandbox": "bubblewrap"}
 	isolated["shell"] = map[string]any{"path": "/bin/bash", "args": []string{"--noprofile", "--norc"}}
-	isolated["runtime"] = map[string]any{"mode": c.Mode, "maxSteps": 20, "maxSeconds": timeout(c), "toolBudget": 64000}
+	isolated["runtime"] = map[string]any{"mode": c.Mode, "maxSteps": cmp.Or(c.MaxSteps, 20), "maxSeconds": timeout(c), "toolBudget": cmp.Or(c.ToolBudget, 64000)}
 	checks := map[string]any{}
 	for name, command := range c.Checks {
 		checks[name] = map[string]any{"command": command, "timeout": 30000}

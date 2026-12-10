@@ -141,7 +141,9 @@
           "value": "part12 K444"
         }
       ],
-      "timeout_seconds": 600
+      "timeout_seconds": 600,
+      "max_steps": 150,
+      "tool_budget": 384000
     }
   ]
 }

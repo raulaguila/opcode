@@ -157,3 +157,13 @@ func TestCompletionClosesTheLastOpenStepAndNamesTheOthers(t *testing.T) {
 	_, err = finish("pending", workflow.Step{Title: "Rodar", Status: "completed"}, workflow.Step{Title: "Relatar", Status: "pending"})
 	require.ErrorContains(t, err, "1 incomplete step(s)", "work never started is not closed for it")
 }
+
+func TestAFailedCheckOnTheCurrentFilesBlocksCompletion(t *testing.T) {
+	task := workflow.Task{Mode: workflow.Execute, Digest: "d1", Validation: []workflow.Receipt{{Name: "config", Digest: "d1", Passed: false}}}
+	require.Contains(t, task.ValidationProblem(nil), "Check config failed")
+	task.Validation = append(task.Validation, workflow.Receipt{Name: "config", Digest: "d1", Passed: true})
+	require.Empty(t, task.ValidationProblem(nil), "a later pass settles it")
+	task.Digest = "d2"
+	task.Validation = append(task.Validation, workflow.Receipt{Name: "config", Digest: "d1", Passed: false})
+	require.Empty(t, task.ValidationProblem(nil), "a failure on older files says nothing about these")
+}

@@ -273,12 +273,22 @@ func (a *agent) processGeneration(ctx context.Context, sessionID, content string
 	}
 	g := generationState{agent: a, ctx: ctx, sessionID: sessionID, run: run, history: history, signatures: make([][32]byte, 0, 10), startCost: -1}
 	stopPreparation()
-	for resumes, compactions := 0, 0; ; {
+	for resumes, compactions, idle, seen := 0, 0, 0, 0; ; {
 		done, event := g.step()
 		if !done {
 			continue
 		}
-		if errors.Is(event.Error, ErrContextLimit) && compactions < 2 && ctx.Err() == nil && a.summarizeProvider != nil {
+		// A long task fills a small context again and again; it may compact
+		// as long as new work happened since the last time.
+		if errors.Is(event.Error, ErrContextLimit) && ctx.Err() == nil && a.summarizeProvider != nil {
+			if len(g.seen) > seen {
+				idle = 0
+			} else {
+				idle++
+			}
+			seen = len(g.seen)
+		}
+		if errors.Is(event.Error, ErrContextLimit) && idle < 2 && compactions < maxCompactions && ctx.Err() == nil && a.summarizeProvider != nil {
 			compactions++
 			if err := g.compactAndContinue(); err != nil {
 				return a.err(fmt.Errorf("%w; automatic compaction failed: %v", event.Error, err))
@@ -294,6 +304,9 @@ func (a *agent) processGeneration(ctx context.Context, sessionID, content string
 		}
 	}
 }
+
+// maxCompactions bounds one turn's summaries even while it keeps progressing.
+const maxCompactions = 20
 
 // autoResumes is how many times one turn picks itself up after a stop of its
 // own (a budget, or no progress) before it hands the stop to the user.

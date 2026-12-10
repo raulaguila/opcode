@@ -247,6 +247,23 @@ func (s *Store) RecordCheck(ctx context.Context, id string, r Receipt) error {
 	return err
 }
 func (t Task) ValidationProblem(commands map[string]string) string {
+	// A check that failed on these very files says the work is not done,
+	// whether or not anything changed.
+	latest := map[string]bool{}
+	var order []string
+	for _, r := range t.Validation {
+		if r.Digest != "" && r.Digest == t.Digest {
+			if _, seen := latest[r.Name]; !seen {
+				order = append(order, r.Name)
+			}
+			latest[r.Name] = r.Passed
+		}
+	}
+	for _, name := range order {
+		if !latest[name] {
+			return "Check " + name + " failed on the current files; fix what it reports and run it again, or finish with status partial"
+		}
+	}
 	required := t.requiredValidationNames()
 	if len(required) == 0 && t.Changed && !(t.HasFileChanges() && !t.WorkspaceRequired && len(commands) == 0) {
 		if len(commands) == 0 {

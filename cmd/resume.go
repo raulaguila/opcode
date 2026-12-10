@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/session"
@@ -15,27 +16,41 @@ func addResumeFlag(command *cobra.Command) {
 	command.Flags().String("resume", "", "Continue the last conversation in this project, or a saved session ID, with the prompt (see also: opcode continue)")
 	command.Flags().Lookup("resume").NoOptDefVal = "last"
 	command.Args = func(command *cobra.Command, args []string) error {
-		if !command.Flags().Changed("resume") {
-			return nil // the words are the prompt, or "continue [ID] prompt"
-		}
-		_, err := resumeRequest(command, args)
+		_, _, err := resumeRequest(command, args)
 		return err
 	}
 }
 
-func resumeRequest(command *cobra.Command, args []string) (string, error) {
+// resumeRequest reads --resume and splits the words after it: pflag hands
+// "--resume ID" its ID as a word, so a first word that is a session ID is
+// taken as one; the other words are the prompt.
+func resumeRequest(command *cobra.Command, args []string) (string, []string, error) {
 	id, err := command.Flags().GetString("resume")
 	if err != nil || !command.Flags().Changed("resume") {
-		return id, err
+		return id, args, err
 	}
-	// Optional flag values are positional in pflag; retain --resume ID compatibility.
-	if id == "last" && len(args) == 1 {
-		return args[0], nil
+	if id == "" {
+		return "", nil, fmt.Errorf("use --resume, --resume ID or --resume=ID")
 	}
-	if id == "" || len(args) != 0 {
-		return "", fmt.Errorf("use --resume, --resume ID or --resume=ID")
+	if id == "last" && len(args) > 0 && sessionID(args[0]) {
+		return args[0], args[1:], nil
 	}
-	return id, nil
+	return id, args, nil
+}
+
+// continueRequest reads "continue [ID] TASK": the conversation to go on
+// with ("last" without an ID) and the words of the task.
+func continueRequest(args []string) (string, []string) {
+	if len(args) > 0 && sessionID(args[0]) {
+		return args[0], args[1:]
+	}
+	return "last", args
+}
+
+// sessionID tells a saved conversation's ID from a word of the prompt.
+func sessionID(word string) bool {
+	_, err := uuid.Parse(word)
+	return err == nil
 }
 
 func resolveResumeSession(ctx context.Context, cfg *config.Config, requested string, get func(context.Context, string) (session.Session, error), list func(context.Context) ([]session.Session, error)) (session.Session, error) {

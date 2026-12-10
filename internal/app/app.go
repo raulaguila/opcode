@@ -132,16 +132,23 @@ func (app *App) ConfigureCoderAgent() error {
 func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat string, quiet, autoApprove bool, resumeIDs ...string) error {
 	logging.Info("Running in non-interactive mode")
 	started := time.Now()
+	// A run that cannot start still gives automation its report.
+	failed := func(session string, err error) error {
+		if json, _ := format.Parse(outputFormat); json == format.JSON {
+			fmt.Println(format.FormatOutput(format.Result{Outcome: "error", Error: err.Error(), SessionID: session, DurationMS: time.Since(started).Milliseconds()}, outputFormat))
+		}
+		return err
+	}
 
 	sess, err := a.nonInteractiveSession(ctx, prompt, resumeIDs)
 	if err != nil {
-		return fmt.Errorf("failed to create session for non-interactive mode: %w", err)
+		return failed("", fmt.Errorf("failed to create session: %w", err))
 	}
 	logging.Info("Created session for non-interactive run", "session_id", sess.ID)
 
 	if a.InitialContract != nil {
 		if _, err := a.Workflows.SetContract(ctx, sess.ID, a.InitialContract); err != nil {
-			return err
+			return failed(sess.ID, err)
 		}
 	}
 	if autoApprove {
@@ -149,7 +156,7 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	}
 	if policies, ok := a.Permissions.(permission.ApprovalPolicies); ok && a.HeadlessApproval != "" {
 		if err := policies.SetApprovalPolicy(sess.ID, a.HeadlessApproval, config.WorkingDirectory()); err != nil {
-			return err
+			return failed(sess.ID, err)
 		}
 	}
 	overBudget := a.watchCost(ctx, sess.ID)
@@ -172,7 +179,7 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 		done, err = a.CoderAgent.Run(ctx, sess.ID, prompt)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to start agent processing stream: %w", err)
+		return failed(sess.ID, fmt.Errorf("failed to start the agent: %w", err))
 	}
 
 	result := <-done

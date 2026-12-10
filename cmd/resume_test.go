@@ -17,14 +17,14 @@ func TestResumeFlagAcceptsLastAndExistingIDSyntax(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
 		want string
-	}{{nil, ""}, {[]string{"--resume"}, "last"}, {[]string{"--resume", "saved"}, "saved"}, {[]string{"--resume=saved"}, "saved"}, {[]string{"--resume", "--prompt", "continue"}, "last"}, {[]string{"--resume", "saved", "--prompt", "continue"}, "saved"}} {
+	}{{nil, ""}, {[]string{"--resume"}, "last"}, {[]string{"--resume", "4f8c1d2e-9a7b-4c3d-8e1f-0a2b3c4d5e6f"}, "4f8c1d2e-9a7b-4c3d-8e1f-0a2b3c4d5e6f"}, {[]string{"--resume=saved"}, "saved"}, {[]string{"--resume", "--prompt", "continue"}, "last"}, {[]string{"--resume", "4f8c1d2e-9a7b-4c3d-8e1f-0a2b3c4d5e6f", "--prompt", "continue"}, "4f8c1d2e-9a7b-4c3d-8e1f-0a2b3c4d5e6f"}, {[]string{"--resume", "explique", "isto"}, "last"}} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			command := &cobra.Command{Use: "opcode"}
 			command.AddCommand(&cobra.Command{Use: "doctor", Run: func(*cobra.Command, []string) { t.Fatal("unexpected subcommand") }})
 			addResumeFlag(command)
 			command.Flags().String("prompt", "", "")
 			command.RunE = func(cmd *cobra.Command, args []string) error {
-				got, err := resumeRequest(cmd, args)
+				got, _, err := resumeRequest(cmd, args)
 				require.NoError(t, err)
 				require.Equal(t, tc.want, got)
 				return nil
@@ -88,7 +88,7 @@ func TestExplicitResumePreservesMissingSessionError(t *testing.T) {
 }
 
 func TestResumeRejectsMalformedArguments(t *testing.T) {
-	for _, args := range [][]string{{"--resume="}, {"--resume", "one", "two"}} {
+	for _, args := range [][]string{{"--resume="}} {
 		command := &cobra.Command{Use: "opcode", SilenceErrors: true, SilenceUsage: true}
 		addResumeFlag(command)
 		command.RunE = func(*cobra.Command, []string) error { t.Fatal("invalid arguments reached startup"); return nil }
@@ -124,25 +124,20 @@ func TestResumeLastFallsBackToNewestRemainingConversation(t *testing.T) {
 	require.Equal(t, "new", saved.ID)
 }
 
-func TestWordsAreThePromptAndContinueResumes(t *testing.T) {
-	command := &cobra.Command{Use: "opcode"}
-	addResumeFlag(command)
-	prompt, err := positionalPrompt(command, []string{"explique", "o", "projeto"}, false)
-	require.NoError(t, err)
-	require.Equal(t, "explique o projeto", prompt)
-	require.False(t, command.Flags().Changed("resume"))
-
-	prompt, err = positionalPrompt(command, []string{"continue", "agora os testes"}, false)
-	require.NoError(t, err)
-	require.Equal(t, "agora os testes", prompt)
-	id, _ := command.Flags().GetString("resume")
-	require.Equal(t, "last", id, "without an ID the last conversation goes on")
-
-	_, err = positionalPrompt(command, []string{"continue", "abc123", "agora os testes"}, false)
-	require.NoError(t, err)
-	id, _ = command.Flags().GetString("resume")
-	require.Equal(t, "abc123", id)
-
-	_, err = positionalPrompt(command, []string{"continue"}, false)
-	require.Error(t, err, "continue says what to do next")
+func TestContinueTakesAnIDOnlyWhenItIsOne(t *testing.T) {
+	for _, tc := range []struct {
+		args  []string
+		id    string
+		words string
+	}{
+		{[]string{"agora", "os", "testes"}, "last", "agora os testes"},
+		{[]string{"agora os testes"}, "last", "agora os testes"},
+		{[]string{"4f8c1d2e-9a7b-4c3d-8e1f-0a2b3c4d5e6f", "agora os testes"}, "4f8c1d2e-9a7b-4c3d-8e1f-0a2b3c4d5e6f", "agora os testes"},
+		{[]string{"4f8c1d2e-9a7b-4c3d-8e1f-0a2b3c4d5e6f"}, "4f8c1d2e-9a7b-4c3d-8e1f-0a2b3c4d5e6f", ""}, // the task may come on stdin
+		{nil, "last", ""},
+	} {
+		id, words := continueRequest(tc.args)
+		require.Equal(t, tc.id, id, tc.args)
+		require.Equal(t, tc.words, strings.Join(words, " "), tc.args)
+	}
 }

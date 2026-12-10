@@ -50,10 +50,10 @@ conversations also have a window: opcode app.`,
   opcode continue "now add tests for it"
   opcode continue SESSION_ID "now add tests for it"
 
-  # Run a single non-interactive prompt
+  # Run a prompt given with -p
   opcode -p "Explain the use of context in Go"
 
-  # Run a single non-interactive prompt with JSON output format
+  # Print a versioned JSON report (for programs and agents)
   opcode -p "Explain the use of context in Go" -f json
   `,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -74,22 +74,26 @@ conversations also have a window: opcode app.`,
 		outputFormat, _ := cmd.Flags().GetString("output-format")
 		quiet, _ := cmd.Flags().GetBool("quiet")
 		autoApprove, _ := cmd.Flags().GetBool("auto-approve")
-		if !cmd.Flags().Changed("resume") && len(args) > 0 {
-			words, err := positionalPrompt(cmd, args, prompt != "")
-			if err != nil {
-				return err
-			}
-			prompt, args = strings.TrimSpace(prompt+"\n\n"+words), nil
+		resumeID, words, err := resumeRequest(cmd, args)
+		if err != nil {
+			return err
+		}
+		// "opcode TASK" is -p TASK; "opcode continue [ID] TASK" goes on with
+		// that conversation, or the last one.
+		if len(words) > 0 && words[0] == "continue" && resumeID == "" {
+			resumeID, words = continueRequest(words[1:])
 		}
 		if kind, _ := cmd.Flags().GetString("task-kind"); kind == "" && (cmd.Flags().Changed("target") || cmd.Flags().Changed("accept") || cmd.Flags().Changed("check")) {
 			return fmt.Errorf("--target, --accept and --check require --task-kind")
 		}
-		if piped, err := pipedInput(os.Stdin); err != nil {
+		piped, err := pipedInput(os.Stdin)
+		if err != nil {
 			return err
-		} else if piped != "" && prompt == "" {
-			prompt = piped
-		} else if piped != "" {
-			prompt += "\n\n" + piped
+		}
+		for _, part := range []string{strings.Join(words, " "), piped} {
+			if part = strings.TrimSpace(part); part != "" {
+				prompt = strings.TrimSpace(prompt + "\n\n" + part)
+			}
 		}
 		approval, _ := cmd.Flags().GetString("approval")
 		maxCost, _ := cmd.Flags().GetFloat64("max-cost")
@@ -121,7 +125,7 @@ conversations also have a window: opcode app.`,
 			}
 		}
 		// Always absolute: approvals compare file paths against this root.
-		cwd, err := os.Getwd()
+		cwd, err = os.Getwd()
 		if err != nil {
 			return fmt.Errorf("failed to get current working directory: %v", err)
 		}
@@ -153,10 +157,8 @@ conversations also have a window: opcode app.`,
 			// It holds prompts and tool output: say where, so it can be found and removed.
 			fmt.Fprintf(cmd.ErrOrStderr(), "debug log: %s\n", filepath.Join(loadedConfig.Data.Directory, "debug.log"))
 		}
-		if prompt != "" {
-			if err := loadedConfig.ValidateStartup(); err != nil {
-				return err
-			}
+		if err := loadedConfig.ValidateStartup(); err != nil {
+			return err
 		}
 
 		if cmd.Flags().Changed("mode") {
@@ -176,10 +178,6 @@ conversations also have a window: opcode app.`,
 			}
 		}
 		if err := loadedConfig.Runtime.Validate(); err != nil {
-			return err
-		}
-		resumeID, err := resumeRequest(cmd, args)
-		if err != nil {
 			return err
 		}
 		// Connect DB, this will also run migrations
@@ -206,9 +204,6 @@ conversations also have a window: opcode app.`,
 			contract := &workflow.Contract{Kind: kind, Targets: targets, Acceptance: criteria, Checks: checks}
 			if err := contract.Validate(); err != nil {
 				return err
-			}
-			if prompt == "" {
-				return fmt.Errorf("--task-kind requires --prompt; use /contract in interactive mode")
 			}
 			for _, name := range checks {
 				if loadedConfig.Checks[name].Command == "" {
@@ -238,16 +233,10 @@ conversations also have a window: opcode app.`,
 				}
 			}
 		}
-		// Initialize MCP tools early for both modes
+		// MCP tools load while the run starts.
 		initMCPTools(ctx, app)
 
-		// Non-interactive mode
-		if prompt != "" {
-			// Run non-interactive flow using the App method
-			return app.RunNonInteractive(ctx, prompt, outputFormat, quiet, autoApprove, resumeID)
-		}
-
-		return nil
+		return app.RunNonInteractive(ctx, prompt, outputFormat, quiet, autoApprove, resumeID)
 	},
 }
 
@@ -284,25 +273,6 @@ func initMCPTools(ctx context.Context, app *app.App) {
 	}()
 }
 
-// positionalPrompt reads "opcode TASK" as -p TASK, and "opcode continue
-// [ID] TASK" as --resume ID (the last conversation without one) -p TASK.
-func positionalPrompt(cmd *cobra.Command, args []string, hasPrompt bool) (string, error) {
-	if args[0] != "continue" {
-		return strings.Join(args, " "), nil
-	}
-	id, rest := "last", args[1:]
-	if len(rest) >= 2 {
-		id, rest = rest[0], rest[1:]
-	}
-	if len(rest) == 0 && !hasPrompt {
-		return "", fmt.Errorf(`continue needs what to do next: opcode continue [ID] "task"`)
-	}
-	if err := cmd.Flags().Set("resume", id); err != nil {
-		return "", err
-	}
-	return strings.Join(rest, " "), nil
-}
-
 func Execute() {
 	rootCmd.SilenceErrors, rootCmd.SilenceUsage = true, true // printed here, so an exit code can come without a message
 	err := rootCmd.Execute()
@@ -330,14 +300,14 @@ func init() {
 	rootCmd.Flags().BoolP("debug", "d", false, "Write a debug log to debug.log in the data directory")
 	rootCmd.Flags().Bool("reset", false, "Back up and reset global configuration before starting (preserves project data)")
 	rootCmd.Flags().StringP("cwd", "c", "", "Current working directory")
-	rootCmd.Flags().StringP("prompt", "p", "", "Prompt to run in non-interactive mode")
+	rootCmd.Flags().StringP("prompt", "p", "", "The request (also accepted as words after the flags, or on stdin)")
 
 	// Add format flag with validation logic
 	rootCmd.Flags().StringP("output-format", "f", format.Text.String(),
-		"Output format for non-interactive mode (text, json)")
+		"Output format: text, or json for a versioned report")
 
-	// Add quiet flag to hide spinner in non-interactive mode
-	rootCmd.Flags().BoolP("quiet", "q", false, "Hide spinner in non-interactive mode")
+	// -q: no progress lines and no prompts (requests needing approval are refused)
+	rootCmd.Flags().BoolP("quiet", "q", false, "No progress lines and no questions at the terminal; requests that need approval are refused")
 	rootCmd.Flags().String("mode", "", "Mode: ask (reads), plan (prepares) or execute (changes files)")
 	addResumeFlag(rootCmd)
 	rootCmd.Flags().Int("max-steps", 0, "Maximum model requests per turn (0–500; 0: no cap)")
@@ -345,9 +315,9 @@ func init() {
 	rootCmd.Flags().Int("tool-budget", 0, "Maximum bytes of tool results per turn (4096–1048576)")
 	rootCmd.Flags().Int("first-token-timeout", 0, "Maximum wait for initial model output (seconds, 1–1800)")
 	rootCmd.Flags().Int("idle-timeout", 0, "Maximum model streaming inactivity (seconds, 1–600)")
-	rootCmd.Flags().Bool("auto-approve", false, "Approve all tool permissions for a non-interactive prompt (unsafe)")
-	rootCmd.Flags().String("approval", "", "Approval for a non-interactive prompt: sandbox edits the project and runs sandboxed commands without asking; auto also restores declared dependencies; anything else is refused")
-	rootCmd.Flags().Float64("max-cost", 0, "Stop a non-interactive prompt once its estimated cost passes this many dollars (exit 3)")
+	rootCmd.Flags().Bool("auto-approve", false, "Approve all tool permissions (unsafe)")
+	rootCmd.Flags().String("approval", "", "Approval without asking: sandbox edits the project and runs sandboxed commands without asking; auto also restores declared dependencies; anything else is refused")
+	rootCmd.Flags().Float64("max-cost", 0, "Stop once the estimated cost passes this many dollars (exit 3)")
 
 	// Register custom validation for the format flag
 	rootCmd.RegisterFlagCompletionFunc("output-format", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

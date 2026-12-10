@@ -3,22 +3,22 @@
 ## Uso
 
 ```sh
-go run . --mode ask
-go run . --mode plan
-go run . --mode execute
-go run . --resume
-go run . --resume ID_DA_SESSAO
-go run . --resume ID_DA_SESSAO -p "Continue a tarefa e valide os arquivos atuais"
+opcode --mode ask "explique como o plano é salvo"
+opcode --mode plan "planeje a migração do cache"
+opcode --mode execute "aplique o plano e valide"
+opcode continue "continue a tarefa e valide os arquivos atuais"
+opcode continue ID_DA_SESSAO "continue a tarefa"
 ```
 
-Na interface, use a paleta `Ctrl+K` ou as sugestões de comandos com `/`.
+`continue` sem ID segue a última conversa disponível do projeto atual; sem
+conversa, começa uma nova. Com ID, escolhe uma sessão específica, e um ID
+inexistente é erro (`--resume ID -p "..."` faz o mesmo). O novo pedido é
+executado na sessão escolhida, sujeito ao modo, às permissões e às verificações
+atuais; ferramentas anteriores não são repetidas e aprovações não são
+restauradas.
 
-`--resume` sem ID reabre a última conversa disponível do projeto atual. Sem
-conversa disponível, informa isso e abre uma nova. As formas `--resume ID` e
-`--resume=ID` escolhem uma sessão específica; ID inexistente continua sendo erro.
-Reabrir interativamente não continua ferramentas automaticamente nem restaura
-aprovações. Com `--prompt`, o novo pedido explícito é executado na sessão
-escolhida, sujeito ao modo, às permissões e às verificações atuais.
+Os comandos com `/` abaixo valem no app (`opcode app`), onde a paleta `Ctrl+K`
+também os reúne.
 
 Digitar `/` no início de uma mensagem abre as sugestões acima do campo.
 Continue digitando para filtrar, use ↑/↓ para navegar, Tab para completar sem
@@ -32,7 +32,6 @@ preservam o comando no rascunho.
 - `/mode ask|plan|execute`: seleciona Perguntar, Planejar ou Executar.
 - `/plan` ou `/task`: mostra/recolhe objetivo, etapas, critérios, verificações e ID da sessão. `Alt+↑/↓` e a roda sobre o painel percorrem o plano.
 - `/resume`: pede continuação da tarefa salva, respeitando o modo atual.
-- `/quit`: inicia o encerramento normal da interface, salvando o rascunho e respeitando operações protegidas em andamento; não chama o modelo.
 - `/task new`: limpa o plano e os registros de validação, preservando a conversa e os arquivos. Revoga as autorizações lembradas e encerra processos anteriores.
 
 Trocas de modo são recusadas enquanto o agente trabalha. Pressione Esc para
@@ -266,8 +265,7 @@ go vet ./...
 
 A suíte cobre restrições dos modos, carregamento progressivo, contexto real,
 limites/repetição, perguntas, persistência/migração, invalidação por edição,
-recusa de comandos e recuperação do protocolo. O teste da TUI percorre plano,
-modo, pergunta e preservação do rascunho sem API externa.
+recusa de comandos e recuperação do protocolo.
 
 Os testes reais opt-in do Ollama permanecem em
 [ollama-live-tests.md](ollama-live-tests.md), executados separadamente por causa

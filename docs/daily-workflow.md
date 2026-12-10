@@ -23,43 +23,35 @@ Configurações de projeto e variáveis de ambiente continuam se aplicando;
 histórico, bancos e arquivos de trabalho são preservados. `--help` e `--version`
 não fazem o reset, mesmo quando combinados com a flag.
 
-Sem modelo, `opcode` e `opcode app` abrem em **Nova conexão**: escolha um ponto
-de partida, teste o catálogo com `Ctrl+T`, salve com `Ctrl+S` e escolha o modelo
-com `Ctrl+O`. As duas interfaces estão descritas em [Terminal e app](interfaces.md).
+Sem modelo, `opcode app` abre em **Nova conexão**: escolha um ponto de partida,
+teste o catálogo com `Ctrl+T`, salve com `Ctrl+S` e escolha o modelo com
+`Ctrl+O`. O comando `opcode` usa o que for salvo ali. O comando e o app estão
+descritos em [Terminal e app](interfaces.md).
 
-Idioma e preferências ficam em `/settings` → `P`.
+No dia a dia, peça pelo comando:
 
-No uso diário, o modo e o modelo ficam na barra inferior e abrem seus seletores
-ao clicar. O centro mostra comandos ou a atividade atual. `/` oferece as ações
-mais usadas; `/commands` e `Ctrl+K` abrem a busca por todas as ações. Detalhes de
-modelos usam `Ctrl+D` no seletor, e campos técnicos da conexão usam `Ctrl+A` no
-formulário. Processo e lateral começam recolhidos, respeitando preferências
-explicitamente salvas. `/plan` mostra o plano quando você precisar consultá-lo;
-perguntas, aprovações e erros continuam aparecendo durante o trabalho.
+```sh
+opcode "corrija o teste que falha em internal/app"
+opcode continue "agora rode o lint e corrija o que ele apontar"
+opcode continue ID "revise o que mudou"     # uma conversa específica
+opcode --mode ask "explique como a fila de mensagens funciona"
+```
 
-As mensagens públicas mantêm a ordem da conversa entre grupos recolhíveis de
-ferramentas. Um diagnóstico continua acessível depois de você responder à
-pergunta do modelo; o estado de citação acompanha o texto correspondente.
-Perguntas usam painel destacado, aguardam seleção ou texto explícito e não
-concedem autorização para ferramentas.
+Num terminal, cada passo aparece numa linha, e aprovações (`[s/N]`) e perguntas
+do agente (escolha numerada ou texto livre; `Enter` aceita a primeira opção)
+são respondidas ali. Num pipe, em CI ou chamado por outro agente, ninguém
+responde: as alterações exigem `--approval sandbox` ou `--approval auto`, e as
+perguntas viram suposições registradas pelo agente. `continue` não repete ações
+nem restaura aprovações; sem conversa anterior, começa uma nova.
 
-`/quit` salva o rascunho pelo fluxo normal de encerramento. Na próxima abertura,
-`opcode --resume` reabre a última conversa disponível do projeto atual;
-`opcode --resume ID` escolhe uma conversa específica. Isso não continua ações
-automaticamente nem restaura aprovações. Dentro da conversa, `/resume` pede a
-continuação da tarefa salva. Sem conversa anterior disponível, a flag informa
-isso e abre uma nova. No cliente `attach`, `/quit` apenas desconecta do servidor.
-
-O input começa com três linhas úteis e cresce até oito; `Shift+Enter` insere
-uma nova linha quando o terminal transmite o atalho. `Ctrl+J` e `Alt+Enter`
-também inserem uma linha. Colagem com múltiplas linhas preserva o texto sem enviar.
-Seletores mantêm o rascunho e recebem o foco enquanto abertos. No catálogo,
-`✓` marca o modelo ativo, `›` o destaque, e `PgUp`/`PgDn` navegam por páginas;
-`Alt+←`/`Alt+→` alternam provedores.
+No app, o modo e o modelo ficam na barra inferior e abrem seus seletores ao
+clicar; `/` oferece as ações mais usadas e `Ctrl+K` a busca por todas. Perguntas
+usam painel destacado, aguardam seleção ou texto explícito e não concedem
+autorização para ferramentas.
 
 LSP ausente gera um aviso curto com orientação para `/integrations`; não impede
 conversar com o modelo. A saída bruta de erro do servidor LSP é descartada para
-preservar o terminal e evitar expor conteúdo sensível. Durações ao lado das
+evitar expor conteúdo sensível. Durações ao lado das
 respostas usam segundos/minutos e medem aquela resposta, não a tarefa inteira.
 
 Os dois testes opcionais exigem confirmação. O probe faz uma inferência com uma

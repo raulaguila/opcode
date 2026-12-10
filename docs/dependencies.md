@@ -1,5 +1,10 @@
 # Dependências e migração da interface
 
+> **Desde 10/12/2026 o opcode não tem interface de terminal:** ele virou um
+> comando, e a interface visual é o app (`opcode app`). Bubble Tea, Bubbles,
+> Glamour e Lip Gloss saíram do `go.mod`, e a pendência do Lip Gloss abaixo não
+> se aplica mais. O restante desta página fica como registro da migração.
+
 Revisão de 30/10/2026, com Go 1.27.3. `go.mod`/`go.sum` fixam as versões.
 A atualização cobre as dependências diretas e transitivas usadas pela aplicação
 e seus testes. Não exige alterar a configuração pessoal.

@@ -113,3 +113,27 @@ func TestJSONReportIsPrintedWhenTheRunStopsEarly(t *testing.T) {
 	require.Contains(t, report["error"], "cost limit of $0.50")
 	require.EqualValues(t, 1, report["version"])
 }
+
+type busyAgent struct{ agent.Service }
+
+func (busyAgent) Run(context.Context, string, string, ...message.Attachment) (<-chan agent.AgentEvent, error) {
+	return nil, errors.New("session is busy")
+}
+
+func TestJSONReportIsPrintedWhenTheRunCannotStart(t *testing.T) {
+	app := &App{Sessions: promptSessions{}, Permissions: permission.NewPermissionService(), CoderAgent: busyAgent{}}
+	read, write, err := os.Pipe()
+	require.NoError(t, err)
+	stdout := os.Stdout
+	os.Stdout = write
+	runErr := app.RunNonInteractive(context.Background(), "test", "json", true, false)
+	os.Stdout = stdout
+	write.Close()
+	raw, _ := io.ReadAll(read)
+	require.ErrorContains(t, runErr, "session is busy")
+	var report map[string]any
+	require.NoError(t, json.Unmarshal(raw, &report), string(raw))
+	require.Equal(t, "error", report["outcome"])
+	require.Contains(t, report["error"], "session is busy")
+	require.EqualValues(t, 1, report["version"])
+}

@@ -17,14 +17,35 @@ máquinas. Casos presentes apenas no candidato também são rejeitados: copie as
 compatíveis para o baseline e preserve as mesmas condições antes de atribuir
 um ganho. Não remova casos para fazer o gate passar.
 
-Use exatamente as mesmas fixtures nos dois checkouts; um benchmark adicionado
-nesta revisão pode precisar ser copiado para a revisão anterior, desde que use
-as mesmas APIs/entradas. Não substitua o trabalho da versão anterior por uma
-operação menor. O benchmark de troca de conversa, por exemplo, executa os
-comandos retornados e mede a primeira apresentação concluída, incluindo a
-versão assíncrona. Preserve os logs brutos e a identificação dos commits.
+Use as mesmas entradas e o mesmo código de medição nos dois checkouts.
+Ao adicionar um caso, copie o arquivo de benchmark para a revisão anterior.
+Preserve os logs brutos e a identificação dos commits. O comando
+`make bench-compile` verifica a compilação dos pacotes antes de medir.
 
-Fixtures disponíveis:
+## Histórico incremental e revisão de código
+
+Para medir separadamente o custo da página completa e da atualização sem
+mudanças, o agrupamento de rótulos distintos e a busca por definições ausentes,
+execute os ensaios complementares com SQLite temporário e fontes sintéticas.
+
+```sh
+GOMAXPROCS=2 go test -p 1 -run '^$' -bench 'Benchmark(HistoryReload|DistinctAuditGroups|AbsentDefinitions)' -benchmem -benchtime=30x -count=3 ./internal/desktop ./internal/llm/agent
+```
+
+A revisão do chat vale para uma sessão e uma página. Escritas e eventos de
+streaming no serviço invalidam a reutilização. O servidor também confere a
+contagem de mensagens e a data da sessão e relê o banco na primeira consulta
+após dois segundos, para captar mudanças de outros processos. A interface
+renderiza até 300 mensagens por vez e preserva páginas anteriores durante a
+leitura. Ao acompanhar o fim, libera essas páginas quando a página recente
+avança. O cursor permite buscar o histórico novamente.
+
+A revisão de código ordena os caminhos uma vez. Para uma única análise com
+até dois identificadores usa busca direta. Nas demais, indexa as definições
+solicitadas e volta à busca direta se exceder 32.768 posições. Cada trecho
+de contexto tem até 6 KiB.
+
+## Casos medidos
 
 - Hash do workspace com 200 e 2.000 arquivos pequenos.
 - Busca aquecida com watcher ativo, mais edição de um arquivo, alteração de
@@ -36,15 +57,23 @@ Fixtures disponíveis:
   compressão de aproximadamente 1 MiB, sem envio ao provedor.
 - Projeção repetida de mensagens com redação e confirmação do último registro
   gravado; escrita do histórico autoritativo fica fora dos dois lados.
-- Eventos do chat, resposta crescente, histórico maior que os dois caches,
-  troca de conversa e Markdown com múltiplos blocos e larguras.
+- Recarga via HTTP local com SQLite e 100, 1.000 e 3.000 mensagens alternadas.
+  A medição inclui a construção do JSON e o buffer do servidor de teste.
+  A página inicial traz até 100 mensagens. O cursor permite carregar as demais.
+  A coluna `response-B` indica os bytes devolvidos. O ensaio solicita a página
+  inteira a cada iteração, sem usar a atualização incremental via `since`.
+- Projeção de 10, 50, 100 e 200 leituras distintas em um turno.
+- Contexto de revisão do comando `/auditoria` em 100 e 1.000 arquivos
+  sintéticos com 97 definições iguais por arquivo. É um teste de estresse
+  do limite de 6 KiB, fora da distribuição usual de nomes.
+- Tokenização local de 160 kB com texto estável e alteração da última mensagem.
+  Com `o200k_base` e `cl100k_base`, o contador reaproveita um prefixo
+  idêntico em um limite de tokenização conhecido. Testes comparam o resultado
+  à contagem integral do conteúdo serializado.
 
-`B/op` é o total de bytes alocados por operação; não é a memória residente do
-processo. Caches estáveis, atualizações reais, construção inicial e inferência
-são cargas diferentes. As fixtures de crescimento usam ciclos limitados com
-entradas iguais nos dois lados para não comparar tamanhos diferentes após a
-calibração do runner. O caso de overflow é propositalmente grande; uma melhora
-nele não é uma promessa de ganho igual em conversas pequenas.
+`B/op` soma os bytes alocados durante uma operação. Avalie a memória residente
+e o heap após coleta separadamente. Para medir o chat de ponta a ponta, inclua
+a interface e o provedor em outro ensaio.
 
 As regressões funcionais continuam sendo o gate de integridade. Incluem
 expiração entre lotes, falha de watcher, rotação de credenciais, quotas,
@@ -63,17 +92,13 @@ JSON são preservados como artifacts. O tempo continua sendo informado, sem
 limite fixo de latência entre máquinas.
 
 As fixtures incluem também a ferramenta completa de busca (abertura/schema,
-consulta, autorização/hash dos hits e JSON), a abertura de conversa com SQLite
-real e todos os comandos assíncronos concluídos, resposta com parágrafos estáveis,
-e tokenizer reconhecido com histórico estável e histórico alterado. O caso estável
-mede reuso de contagem exata; o caso alterado continua executando a tokenização.
+consulta, autorização/hash dos hits e JSON).
 A busca completa usa uma cobertura sintética conhecida, em workspace imutável,
 para excluir a latência do watcher sem sleeps ou concorrência na região medida.
 
 A amostragem padrão usa 100 operações por caso e três amostras por revisão.
 Rodadas muito curtas podem ficar dominadas pelo aquecimento/descarte de buffers
 internos de JSON; aumentar a região medida não muda o limite de regressão de 10%.
-Histórico crescente continua usando o mesmo ciclo limitado nos dois lados.
 
 ## Atualização das dependências visuais — 30/10/2026
 

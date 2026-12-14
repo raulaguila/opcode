@@ -147,8 +147,9 @@ async function resumeLast() {
   const list = await api("/api/conversations").catch(() => []);
   const last = list.find((s) => !s.archived && s.id !== view.session) || list[0];
   if (!last) return;
-  view.session = last.id; view.raw = ""; view.showPlan = (await api(`/api/sessions/${last.id}`)).task?.steps?.length > 0;
+  selectSession(last.id);
   await loadConversation();
+  if (view.session === last.id) { view.showPlan = view.conversation?.task?.steps?.length > 0; renderWork(); }
 }
 async function exportCurrent() {
   if (!view.session) { view.error = t("Nada para exportar ainda", "Nothing to export yet"); renderFrame(); return; }
@@ -191,8 +192,7 @@ function togglePlan() {
   renderWork();
 }
 function newConversation() {
-  view.session = ""; view.conversation = null; view.raw = ""; view.error = ""; view.showPlan = false;
-  render();
+  selectSession("");
 }
 
 // ---- models -----------------------------------------------------------------
@@ -443,7 +443,7 @@ async function openSessions() {
   const reload = async () => { all = await api("/api/conversations"); fill(); };
   const open = async (s) => {
     closeDialog();
-    view.session = s.id; view.raw = ""; view.error = ""; view.showPlan = false;
+    selectSession(s.id);
     await loadConversation();
   };
   const renameIt = async (s, value) => {
@@ -463,15 +463,17 @@ async function openSessions() {
 
 // ---- changes: undo and redo a turn's file edits ---------------------------------
 
-// openChanges lists the turns that changed files; with file, a base name,
+// openChanges lists the turns that changed files; with a project-relative path,
 // it opens on the newest turn that changed it.
 async function openChanges(file = "") {
   if (!view.session) { flash(t("Nenhuma alteração nesta conversa", "No changes in this conversation")); return; }
   let all;
   try { all = await api(`/api/sessions/${view.session}/changes`); } catch (error) { view.error = error.message; renderFrame(); return; }
   if (!all.length) { flash(t("Nenhuma alteração de arquivo nesta conversa", "No file changes in this conversation")); return; }
+  const selected = file ? all.findIndex((c) => c.files.includes(file)) : 0;
+  if (selected < 0) { flash(t("Nenhuma alteração para este arquivo", "No changes for this file")); return; }
   const pane = el("div", { class: "pane" });
-  const list = makeList({ items: all.map((c) => ({ id: c.id, title: new Date(c.at * 1000).toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), desc: c.files.map((f) => f.split("/").pop()).join(", "), right: c.undone ? t("desfeita", "undone") : t("aplicada", "applied"), faint: c.undone, change: c })), grouped: false, cursor: "◆", selected: Math.max(0, file ? all.findIndex((c) => c.files.some((f) => f === file || f.endsWith("/" + file))) : 0), onPick: (item) => apply(item.change), onMove: () => drawPane() });
+  const list = makeList({ items: all.map((c) => ({ id: c.id, title: new Date(c.at * 1000).toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), desc: c.files.join(", "), right: c.undone ? t("desfeita", "undone") : t("aplicada", "applied"), faint: c.undone, change: c })), grouped: false, cursor: "◆", selected, onPick: (item) => apply(item.change), onMove: () => drawPane() });
   openDialog({
     title: t("Alterações", "Changes"), meta: String(all.length), size: "wide", list,
     body: el("div", { class: "split sessions" }, el("div", { class: "col" }, list.node), pane),

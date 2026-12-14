@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -114,4 +116,24 @@ func verifyConcurrentTokenCounts(t *testing.T, providers ...*baseProvider) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestRequestTokenCounterReusesOnlyExactStablePrefix(t *testing.T) {
+	for _, model := range []string{"gpt-4o", "gpt-4"} {
+		native, err := tokenizer.ForModel(tokenizer.Model(model))
+		require.NoError(t, err)
+		c := newRequestTokenCounter(models.Model{Provider: models.ProviderOpenAI, APIModel: model})
+		for _, prefix := range []string{"primeiro", "segundo!"} {
+			for _, last := range []string{"", "é\n日本語", "'s 123456", "🌿", `{"content":"nested"}`} {
+				raw, err := json.Marshal([]map[string]any{{"content": strings.Repeat(prefix, 700)}, {"content": last, "role": "user"}})
+				require.NoError(t, err)
+				want, err := native.Count(string(raw))
+				require.NoError(t, err)
+				got, err := c.count(raw)
+				require.NoError(t, err)
+				require.Equal(t, want, got)
+				require.True(t, c.prefix.valid)
+			}
+		}
+	}
 }

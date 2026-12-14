@@ -11,7 +11,7 @@ vet:
 	go vet -tags integration ./...
 
 complexity:
-	gocognit -over 30 .
+	gocognit -over 30 cmd internal scripts main.go
 
 staticcheck:
 	staticcheck ./...
@@ -20,8 +20,8 @@ staticcheck:
 quality: complexity staticcheck vet test test-integration
 
 # Identical offline fixtures/toolchain are required for paired comparisons.
-BENCH_PACKAGES := ./internal/llm/tools ./internal/llm/agent ./internal/llm/provider ./internal/message ./internal/ui/styles
-BENCH_PATTERN := Benchmark(WorkspaceDigest|WarmCodeIndexSearch|FullWarmCodeIndexSearch|CitationCurrent|IndexRefreshChanges|ContextPreparation|PreparedImageBudget|AuditKnownTokenizer|ConversationProjection|AuditChat|SQLiteChatSessionLoad|TranscriptRender|AuditMarkdown)
+BENCH_PACKAGES := ./internal/llm/tools ./internal/llm/agent ./internal/llm/provider ./internal/message ./internal/desktop
+BENCH_PATTERN := Benchmark(WorkspaceDigest|WarmCodeIndexSearch|FullWarmCodeIndexSearch|CitationCurrent|IndexRefreshChanges|ContextPreparation|PreparedImageBudget|AuditKnownTokenizer|ConversationProjection|AuditReload|AuditReads|AuditReviewCost)
 
 bench-compile:
 	OPCODE_LIVE_TESTS= OPCODE_LIVE_OLLAMA= go test -p 1 -run '^$$' $(BENCH_PACKAGES)

@@ -95,3 +95,19 @@ func TestWindowTicketTradesForTheKeyOnlyOnce(t *testing.T) {
 	listener.Close()
 	require.NotContains(t, url, "secret", "the run key never appears in the URL")
 }
+
+func TestStepTargetsPreserveDirectoriesAndReadStatus(t *testing.T) {
+	calls := []message.ContentPart{
+		message.ToolCall{ID: "a", Name: "edit", Input: `{"file_path":"./app/config.go"}`},
+		message.ToolCall{ID: "b", Name: "write", Input: `{"path":"lib/config.go"}`},
+		message.ToolCall{ID: "c", Name: "read_lines", Input: `{"path":"app/config.go"}`},
+		message.ToolCall{ID: "d", Name: "view", Input: `{"file_path":"lib/config.go"}`},
+		message.ToolCall{ID: "e", Name: "view", Input: `{"file_path":"pending.go"}`},
+	}
+	out := project([]message.Message{{Role: message.Assistant, Parts: calls}, {Role: message.Tool, Parts: []message.ContentPart{
+		message.ToolResult{ToolCallID: "c"}, message.ToolResult{ToolCallID: "d", IsError: true},
+	}}})
+	require.Equal(t, "app/config.go", out[0].Steps[0].Target)
+	require.Equal(t, "lib/config.go", out[0].Steps[1].Target)
+	require.Equal(t, []string{"app/config.go"}, out[0].Reads)
+}

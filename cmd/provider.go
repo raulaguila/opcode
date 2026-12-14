@@ -168,26 +168,9 @@ func addProvider(cmd *cobra.Command, id string, opts providerOptions) error {
 	if profile.Name == "" {
 		profile.Name = id
 	}
-	secret := ""
-	switch {
-	case changed("key-env"):
-		profile.APIKey, profile.APIKeyEnv, profile.APIKeyRef = "", opts.keyEnv, ""
-	case opts.noKey:
-		profile.APIKey, profile.APIKeyEnv, profile.APIKeyRef = "", "", ""
-	case opts.keyStdin:
-		key, err := readSecret(cmd.InOrStdin(), cmd.ErrOrStderr())
-		if err != nil {
-			return err
-		}
-		if key == "" {
-			return errors.New("no key on stdin")
-		}
-		profile.APIKeyEnv = ""
-		if opts.keyInFile {
-			profile.APIKey, profile.APIKeyRef = key, ""
-		} else {
-			profile.APIKey, secret = "", key
-		}
+	secret, err := providerCredentials(cmd, opts, &profile)
+	if err != nil {
+		return err
 	}
 
 	if !opts.noTest && !profile.Disabled {
@@ -201,7 +184,6 @@ func addProvider(cmd *cobra.Command, id string, opts providerOptions) error {
 		}
 		fmt.Fprintf(cmd.ErrOrStderr(), "catalog: %d model(s), %d for chat · %s\n", len(found), chatModels(found), took.Round(time.Millisecond))
 	}
-	var err error
 	if secret != "" {
 		err = config.SaveProviderProfileInVault(id, profile, secret)
 	} else {
@@ -319,3 +301,28 @@ func chatModels(found []models.Model) int {
 }
 
 func init() { rootCmd.AddCommand(newProviderCommand()) }
+
+func providerCredentials(cmd *cobra.Command, opts providerOptions, profile *config.ProviderProfile) (string, error) {
+	secret := ""
+	switch {
+	case cmd.Flags().Changed("key-env"):
+		profile.APIKey, profile.APIKeyEnv, profile.APIKeyRef = "", opts.keyEnv, ""
+	case opts.noKey:
+		profile.APIKey, profile.APIKeyEnv, profile.APIKeyRef = "", "", ""
+	case opts.keyStdin:
+		key, err := readSecret(cmd.InOrStdin(), cmd.ErrOrStderr())
+		if err != nil {
+			return "", err
+		}
+		if key == "" {
+			return "", errors.New("no key on stdin")
+		}
+		profile.APIKeyEnv = ""
+		if opts.keyInFile {
+			profile.APIKey, profile.APIKeyRef = key, ""
+		} else {
+			profile.APIKey, secret = "", key
+		}
+	}
+	return secret, nil
+}

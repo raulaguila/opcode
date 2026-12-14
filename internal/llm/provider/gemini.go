@@ -13,7 +13,7 @@ import (
 	"github.com/raulaguila/opcode/internal/message"
 )
 
-type geminiOptions struct{ disableCache bool }
+type geminiOptions struct{}
 type GeminiOption func(*geminiOptions)
 type geminiClient struct {
 	*httpProvider

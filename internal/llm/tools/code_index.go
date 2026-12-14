@@ -21,7 +21,7 @@ import (
 	"github.com/raulaguila/opcode/internal/localstate"
 )
 
-var codeIndexLocks sync.Map
+var codeIndexLocks localstate.PathLocks
 
 type codeIndexHit struct {
 	Path      string  `json:"path"`

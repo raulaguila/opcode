@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -51,6 +50,7 @@ const maxBody = 64 << 10
 // Server is one app window's backend.
 type Server struct {
 	app      *app.App
+	history  historyCache
 	key      string
 	ticket   string // single use: the URL shows in process listings, the key must not
 	host     string // "127.0.0.1:port", fixed once listening
@@ -302,15 +302,16 @@ type Step struct {
 
 // Message is one transcript entry; assistant text arrives as rendered HTML.
 type Message struct {
-	ID       string `json:"id"`
-	Role     string `json:"role"`
-	Text     string `json:"text,omitempty"`
-	HTML     string `json:"html,omitempty"`
-	Steps    []Step `json:"steps,omitempty"`
-	Model    string `json:"model,omitempty"`
-	Seconds  int64  `json:"seconds,omitempty"`
-	Cites    string `json:"cites,omitempty"` // the files the turn read, else the first source the reply cites
-	Finished bool   `json:"finished"`
+	ID       string   `json:"id"`
+	Role     string   `json:"role"`
+	Text     string   `json:"text,omitempty"`
+	HTML     string   `json:"html,omitempty"`
+	Steps    []Step   `json:"steps,omitempty"`
+	Model    string   `json:"model,omitempty"`
+	Seconds  int64    `json:"seconds,omitempty"`
+	Cites    string   `json:"cites,omitempty"` // first explicit citation, used when the turn read no files
+	Reads    []string `json:"reads,omitempty"` // successful reads by this entry, joined across pages in the window
+	Finished bool     `json:"finished"`
 }
 
 // Conversation is one session's screen.
@@ -318,6 +319,9 @@ type Conversation struct {
 	Session     SessionBrief  `json:"session"`
 	Busy        bool          `json:"busy"`
 	Messages    []Message     `json:"messages"`
+	Before      string        `json:"before,omitempty"`
+	Revision    string        `json:"revision,omitempty"`
+	Keep        int           `json:"keep,omitempty"`
 	Permissions []Approval    `json:"permissions"`
 	Task        workflow.Task `json:"task"`
 	Failure     string        `json:"failure,omitempty"`
@@ -402,21 +406,39 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, err)
 		return
 	}
-	messages, err := s.app.Messages.List(r.Context(), id)
+	before, err := parseHistoryCursor(id, r.URL.Query().Get("before"))
 	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	view := Conversation{Session: brief(current)}
+	if before != nil {
+		page, err := s.historyPage(r.Context(), id, before)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		view.Before, view.Messages = historyCursor(page), project(page.Messages)
+		reply(w, http.StatusOK, view)
+		return
+	}
+	view.Busy = s.app.CoderAgent.IsSessionBusy(id)
+	if err := s.recentHistory(r.Context(), &view, r.URL.Query().Get("since")); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	view := Conversation{Session: brief(current), Busy: s.app.CoderAgent.IsSessionBusy(id), Messages: project(messages), Permissions: []Approval{}, Queued: []Queued{}, Processes: s.running(id)}
+	view.Permissions = []Approval{}
+	view.Queued = []Queued{}
+	view.Processes = s.running(id)
 	if control, ok := s.app.CoderAgent.(agent.QueueControl); ok {
 		for _, item := range control.QueuedInstructions(id) {
 			view.Queued = append(view.Queued, Queued{item.ID, item.Content})
 		}
 	}
-	if view.Busy {
-		view.Thinking = message.LiveThought(messages, 2000)
-	}
 	view.Task, _ = s.app.Workflows.Get(r.Context(), id)
+	for i, file := range view.Task.FileChanges {
+		view.Task.FileChanges[i].Path = relative(file.Path)
+	}
 	if q, ok := s.app.Questions.Pending(id); ok {
 		view.Question = q
 	}
@@ -474,30 +496,33 @@ func approval(request permission.PermissionRequest) Approval {
 // project turns stored messages into transcript entries: your prompts, the
 // steps between them and the model's replies, rendered.
 func project(messages []message.Message) []Message {
-	beginRenderPass()
+	return newRenderPass(nil).project(messages)
+}
+
+func (pass *renderPass) project(messages []message.Message) []Message {
 	results := map[string]message.ToolResult{}
 	for _, msg := range messages {
 		for _, result := range msg.ToolResults() {
 			results[result.ToolCallID] = result
 		}
 	}
-	out := []Message{}
-	var turnCalls []message.ToolCall
+	out := make([]Message, 0, len(messages))
 	for _, msg := range messages {
 		if msg.IsApplication() || msg.Role == message.Tool {
 			continue
 		}
-		if msg.Role == message.User {
-			turnCalls = nil
+		raw := msg.Content().String()
+		text := strings.TrimSpace(raw)
+		// A short cache key must not keep a large, mostly blank response alive.
+		if len(raw) > 2*len(text) {
+			text = strings.Clone(text)
 		}
-		text := strings.TrimSpace(msg.Content().String())
 		entry := Message{ID: msg.ID, Role: string(msg.Role), Finished: msg.IsFinished()}
 		switch msg.Role {
 		case message.User:
 			entry.Text = text
 		case message.Assistant:
-			projectReply(&entry, msg, text, turnCalls, results)
-			turnCalls = append(turnCalls, msg.ToolCalls()...)
+			pass.projectReply(&entry, msg, text, results)
 		}
 		if entry.Text != "" || entry.HTML != "" || len(entry.Steps) > 0 {
 			out = append(out, entry)
@@ -506,22 +531,35 @@ func project(messages []message.Message) []Message {
 	return out
 }
 
-func projectReply(entry *Message, msg message.Message, text string, turnCalls []message.ToolCall, results map[string]message.ToolResult) {
-	entry.HTML, entry.Cites = renderReply(text, msg.IsFinished())
-	if read := agent.SourcesLabel(agent.SourcesRead(turnCalls, results)); read != "" {
-		entry.Cites = config.Text("lido: ", "read: ") + read
-	}
+func (pass *renderPass) projectReply(entry *Message, msg message.Message, text string, results map[string]message.ToolResult) {
+	entry.HTML, entry.Cites = pass.renderReply(text, msg.IsFinished())
 	entry.Model = string(msg.Model)
 	if finish := msg.FinishPart(); finish != nil && msg.IsFinished() && finish.Time > msg.CreatedAt {
 		entry.Seconds = finish.Time - msg.CreatedAt
 	}
+	var reads agent.ReadSources
 	for _, call := range msg.ToolCalls() {
-		entry.Steps = append(entry.Steps, projectStep(call, results))
+		entry.Steps = append(entry.Steps, projectStep(call, results, &reads))
 	}
+	entry.Reads = reads.Paths
 }
 
-func projectStep(call message.ToolCall, results map[string]message.ToolResult) Step {
-	step := Step{Name: call.Name, Target: target(call.Input), State: "ok"}
+func projectStep(call message.ToolCall, results map[string]message.ToolResult, reads *agent.ReadSources) Step {
+	var args struct {
+		FilePath                           string `json:"file_path"`
+		Path, Command, Pattern, Query, URL string
+	}
+	_ = json.Unmarshal([]byte(call.Input), &args)
+	path := cmp.Or(args.FilePath, args.Path)
+	step := Step{Name: call.Name, State: "ok"}
+	if path != "" {
+		step.Target = relative(path)
+		if filepath.IsAbs(step.Target) {
+			step.Target = filepath.Base(step.Target)
+		}
+	} else {
+		step.Target = strings.Join(strings.Fields(cmp.Or(args.Command, args.Pattern, args.Query, args.URL)), " ")
+	}
 	result, done := results[call.ID]
 	switch {
 	case !done:
@@ -529,6 +567,10 @@ func projectStep(call message.ToolCall, results map[string]message.ToolResult) S
 	case result.IsError:
 		step.State = "failed"
 	default:
+		reads.Add(call.Name, path)
+		if result.Metadata == "" {
+			return step
+		}
 		// Edits report their line counts in the result's metadata.
 		var lines struct {
 			Additions int `json:"additions"`
@@ -541,25 +583,17 @@ func projectStep(call message.ToolCall, results map[string]message.ToolResult) S
 	return step
 }
 
-// rendered keeps replies already turned into HTML: the page asks for the
-// whole conversation on every streamed update, and only the live reply
-// changes between asks.
-type renderedReply struct {
-	html, cite string
-	pass       uint64 // the last projection that read it
+// Each pass retains just the finished replies visible on this page.
+const renderBudget = 4 << 20
+
+type renderedReply struct{ html, cite string }
+type renderPass struct {
+	previous, current map[string]renderedReply
+	bytes             int
 }
 
-var rendered = struct {
-	sync.Mutex
-	pass    uint64
-	replies map[string]*renderedReply // by reply text
-}{replies: map[string]*renderedReply{}}
-
-// beginRenderPass marks one projection of a conversation; replies it reads stay cached.
-func beginRenderPass() {
-	rendered.Lock()
-	rendered.pass++
-	rendered.Unlock()
+func newRenderPass(previous map[string]renderedReply) *renderPass {
+	return &renderPass{previous: previous, current: make(map[string]renderedReply)}
 }
 
 // GFM, as models write it: tables, strikethrough, task lists and bare links.
@@ -567,51 +601,38 @@ var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
 
 // renderReply is a reply's HTML and its first citation ("store.go:45").
 // Only finished replies are kept: each streamed prefix would evict them.
-func renderReply(text string, finished bool) (string, string) {
+func (pass *renderPass) renderReply(text string, finished bool) (string, string) {
 	if text == "" {
 		return "", ""
 	}
-	rendered.Lock()
-	defer rendered.Unlock()
-	if reply, ok := rendered.replies[text]; ok {
-		reply.pass = rendered.pass
+	if reply, ok := pass.current[text]; ok {
 		return reply.html, reply.cite
 	}
+	reply, ok := pass.previous[text]
+	if !ok {
+		reply = renderMarkdown(text)
+	}
+	if finished && reply.html != "" {
+		size := len(text) + len(reply.html) + len(reply.cite)
+		if size <= renderBudget-pass.bytes {
+			pass.current[text] = reply
+			pass.bytes += size
+		}
+	}
+	return reply.html, reply.cite
+}
+
+func renderMarkdown(text string) renderedReply {
 	var html bytes.Buffer
 	// Goldmark leaves raw HTML out unless asked, so model text cannot inject markup.
 	if markdown.Convert([]byte(text), &html) != nil {
-		return "", ""
+		return renderedReply{}
 	}
 	cite := ""
 	if cites := agent.SourceCitations(text); len(cites) > 0 && cites[0].StartLine > 0 {
 		cite = fmt.Sprintf("%s:%d", filepath.Base(cites[0].Path), cites[0].StartLine)
 	}
-	if !finished {
-		return html.String(), cite
-	}
-	// Each refresh reads every reply of the open conversation. Evicting only what
-	// this pass left unread bounds the cache by the conversation on screen, and a
-	// long conversation is not rendered again on every event.
-	if len(rendered.replies) >= 512 {
-		maps.DeleteFunc(rendered.replies, func(_ string, reply *renderedReply) bool { return reply.pass != rendered.pass })
-	}
-	rendered.replies[text] = &renderedReply{html: html.String(), cite: cite, pass: rendered.pass}
-	return html.String(), cite
-}
-
-// target is a call's main argument: a file name, a command, a pattern.
-func target(input string) string {
-	var fields map[string]any
-	_ = json.Unmarshal([]byte(input), &fields)
-	for _, name := range []string{"file_path", "path", "command", "pattern", "query", "url"} {
-		if value, ok := fields[name].(string); ok && strings.TrimSpace(value) != "" {
-			if name == "file_path" || name == "path" {
-				return filepath.Base(value)
-			}
-			return strings.Join(strings.Fields(value), " ")
-		}
-	}
-	return ""
+	return renderedReply{html.String(), cite}
 }
 
 func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
@@ -768,8 +789,14 @@ func (s *Server) relay(ctx context.Context) {
 }
 
 func relative(path string) string {
-	if rel, err := filepath.Rel(config.WorkingDirectory(), path); err == nil && !strings.HasPrefix(rel, "..") {
-		return rel
+	if path == "" {
+		return ""
 	}
-	return path
+	path = filepath.Clean(path)
+	if filepath.IsAbs(path) && config.Get() != nil {
+		if rel, err := filepath.Rel(config.WorkingDirectory(), path); err == nil && filepath.IsLocal(rel) {
+			path = rel
+		}
+	}
+	return filepath.ToSlash(path)
 }

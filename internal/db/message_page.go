@@ -23,11 +23,14 @@ func (q *Queries) ListMessagePage(ctx context.Context, arg MessagePageParams) ([
 		args = append(args, arg.BeforeCreatedAt, arg.BeforeRowID)
 	}
 	args = append(args, arg.Limit)
+	// Plain text needs no JSON rewrite. Escaped keys still take the full
+	// projection path, as do attachments and provider continuation records.
 	query := `SELECT id,session_id,role,
+CASE WHEN instr(parts,'"binary"') OR instr(parts,'"provider_state"') OR instr(parts,'\u') THEN
 (SELECT json_group_array(json(CASE json_extract(value,'$.type')
 WHEN 'binary' THEN json_remove(value,'$.data.Data')
 WHEN 'finish' THEN json_remove(value,'$.data.provider_state')
-ELSE value END)) FROM json_each(parts)),
+ELSE value END)) FROM json_each(parts)) ELSE parts END,
 model,created_at,updated_at,finished_at,sequence
 FROM (SELECT *,rowid AS sequence FROM messages WHERE ` + where + ` ORDER BY created_at DESC,rowid DESC LIMIT ?)
 ORDER BY created_at DESC,sequence DESC`

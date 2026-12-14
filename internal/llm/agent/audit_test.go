@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/models"
@@ -72,7 +74,9 @@ func TestAuditPartsCoverEverySourceLineOnce(t *testing.T) {
 	})
 	paths := []string{"b/small.py", "a/big.go", "a/big_test.go", "b/gen.go", "vendor/lib.go", "web/app.min.js", "docs/notes.md"}
 
-	parts, unread := auditParts(root, paths, 2048)
+	parts, source, unread := auditParts(t.Context(), root, paths, 2048)
+	require.Equal(t, strings.Split(big, "\n"), source["a/big.go"])
+	require.Len(t, source, 2)
 
 	require.Greater(t, len(parts), 1, "a big file spreads over parts")
 	require.Equal(t, 4, unread, "tests, generated, vendored and minified code stay out and are counted")
@@ -106,8 +110,10 @@ func TestAuditKeepsOnlyFindingsWhoseQuoteIsAtTheLine(t *testing.T) {
 	require.True(t, answered)
 	require.Len(t, findings, 10)
 	var kept []string
+	parts, src, _ := auditParts(t.Context(), root, []string{"a.go", "b.js", "c.py"}, auditPartLimit)
+	run := auditRun{root: root, source: src}
 	for i := range findings {
-		if auditEvidence(root, &findings[i]) {
+		if slices.ContainsFunc(parts, func(part *auditPart) bool { return run.evidence(part, &findings[i]) }) {
 			kept = append(kept, findings[i].Severity)
 		}
 	}
@@ -124,12 +130,13 @@ func TestAuditReadsEveryPartAndSaysWhatItMissed(t *testing.T) {
 	reviewer := &auditProvider{replies: []string{"FINDING | high | a/one.go:3 | `panic(\"boom\")` | panics on every call"}}
 	a.provider = reviewer
 	cfg := config.Get()
-	previous := cfg.WorkingDir
+	previous, data := cfg.WorkingDir, cfg.Data.Directory
+	cfg.Data.Directory = t.TempDir()
 	cfg.WorkingDir = auditProject(t, map[string]string{
 		"a/one.go": "package a\n\nfunc One() { panic(\"boom\") }\n" + strings.Repeat("// padding padding padding padding\n", 1000),
 		"b/two.go": "package b\n" + strings.Repeat("// padding padding padding padding\n", 1000),
 	})
-	t.Cleanup(func() { cfg.WorkingDir = previous })
+	t.Cleanup(func() { cfg.WorkingDir, cfg.Data.Directory = previous, data })
 
 	events, err := a.Audit(context.Background(), "session")
 	require.NoError(t, err)
@@ -165,9 +172,10 @@ func TestAuditReviewDropsOnlyWhatIsClearlyFalse(t *testing.T) {
 	}}
 	a.provider = reviewer
 	cfg := config.Get()
-	previous := cfg.WorkingDir
+	previous, data := cfg.WorkingDir, cfg.Data.Directory
+	cfg.Data.Directory = t.TempDir()
 	cfg.WorkingDir = auditProject(t, map[string]string{"a.go": source})
-	t.Cleanup(func() { cfg.WorkingDir = previous })
+	t.Cleanup(func() { cfg.WorkingDir, cfg.Data.Directory = previous, data })
 
 	events, err := a.Audit(context.Background(), "session")
 	require.NoError(t, err)
@@ -178,7 +186,8 @@ func TestAuditReviewDropsOnlyWhatIsClearlyFalse(t *testing.T) {
 	text := result.Message.Content().String()
 	require.Contains(t, text, "a.go:3")
 	require.NotContains(t, text, "a.go:4", "clearly false is dropped")
-	require.Contains(t, text, "a.go:5", "no verdict keeps the finding")
+	require.Contains(t, text, "unreviewed · `a.go:5`")
+	require.Contains(t, text, "reviewed · `a.go:3`")
 	require.Contains(t, text, "a.go:6")
 	require.Equal(t, "partial", result.Outcome, "a finding without a verdict is said")
 }
@@ -187,9 +196,10 @@ func TestAuditCancelKeepsWhatWasFound(t *testing.T) {
 	a, _, _ := steeringAgent(t)
 	a.provider = &auditProvider{release: make(chan struct{})}
 	cfg := config.Get()
-	previous := cfg.WorkingDir
+	previous, data := cfg.WorkingDir, cfg.Data.Directory
+	cfg.Data.Directory = t.TempDir()
 	cfg.WorkingDir = auditProject(t, map[string]string{"a.go": "package a\n"})
-	t.Cleanup(func() { cfg.WorkingDir = previous })
+	t.Cleanup(func() { cfg.WorkingDir, cfg.Data.Directory = previous, data })
 
 	events, err := a.Audit(context.Background(), "session")
 	require.NoError(t, err)
@@ -254,7 +264,8 @@ func TestAuditClaimShowsCallersAndDefinitions(t *testing.T) {
 		"b.go": strings.Split("package a\n\nfunc Use(b int) int {\n\tif b == 0 {\n\t\treturn 0\n\t}\n\treturn Ratio(1, b)\n}\n", "\n"),
 		"c.go": strings.Split("package a\n\nfunc limit(n int) int { return n + 1 }\n", "\n"),
 	}
-	claim := auditClaim(source, auditFinding{Path: "a.go", Line: 4, Code: "return a / limit(b)", Problem: "divides by zero"})
+	finding := auditFinding{Path: "a.go", Line: 4, Code: "return a / limit(b)", Problem: "divides by zero"}
+	claim := newAuditLookup(t.Context(), source, []auditFinding{finding}).claim(finding)
 	require.Contains(t, claim, "caller of Ratio in b.go")
 	require.Contains(t, claim, "return Ratio(1, b)")
 	require.Contains(t, claim, "definition of limit in c.go")
@@ -266,10 +277,10 @@ func TestAuditReportJoinsWhatRepeats(t *testing.T) {
 	for line := 1; line <= 8; line++ {
 		report.findings = append(report.findings, auditFinding{Severity: "medium", Path: "a.go", Line: line, Code: "os.Remove(path)", Problem: "Error return value is not checked (errcheck)", Source: "golangci-lint"})
 	}
-	brief := report.render(true, "report.md")
+	brief := report.prepare().render(true, "report.md")
 	require.Contains(t, brief, "(×8)")
 	require.Contains(t, brief, "3 more")
-	require.Contains(t, report.render(false, ""), "a.go:8")
+	require.Contains(t, report.prepare().render(false, ""), "a.go:8")
 }
 
 func TestAuditCacheKeepsOldRepliesUntilARunCompletes(t *testing.T) {
@@ -301,7 +312,8 @@ func TestReviewedModelFindingsAreNotHigh(t *testing.T) {
 		byPath[finding.Path] = finding
 	}
 	require.Equal(t, "medium", byPath["a.go"].Severity)
-	require.Equal(t, auditReviewed, byPath["a.go"].State)
+	require.Equal(t, auditUnreviewed, byPath["a.go"].State)
+	require.Equal(t, 1, run.report.unreviewed)
 	require.Equal(t, "high", byPath["b.go"].Severity)
 }
 
@@ -312,5 +324,92 @@ func TestReviewedFindingsSurviveTheConversationCut(t *testing.T) {
 		report.findings = append(report.findings, auditFinding{Severity: "medium", Path: "a.go", Line: i*2 + 1, Code: "x", Problem: problem}, auditFinding{Severity: "medium", Path: "a.go", Line: i*2 + 2, Code: "x", Problem: problem})
 	}
 	report.findings = append(report.findings, auditFinding{Severity: "medium", Path: "z.go", Line: 1, Code: "y", Problem: "the reviewed one", State: auditReviewed})
-	require.Contains(t, report.render(true, ""), "the reviewed one")
+	require.Contains(t, report.prepare().render(true, ""), "the reviewed one")
+}
+
+func TestAuditContextStopsAtExactPrefix(t *testing.T) {
+	finding := auditFinding{Path: "a.go", Line: 2, Code: "return value"}
+	src := map[string][]string{"a.go": {"func Visit() {", "return value", "}"}}
+	var expected strings.Builder
+	for i := range 100 {
+		path := fmt.Sprintf("file%03d.go", i)
+		line := "var value = " + strings.Repeat("z", 80)
+		src[path] = []string{line}
+		fmt.Fprintf(&expected, "\n--- definition of value in %s ---\n1: %s\n", path, line)
+	}
+	require.Equal(t, expected.String()[:auditContextLimit], auditContext(src, finding))
+}
+
+// Keep the cold lookup benchmark callable on both comparison revisions.
+func auditContext(source map[string][]string, finding auditFinding) string {
+	return newAuditLookup(context.Background(), source, []auditFinding{finding}).context(finding)
+}
+
+func TestAuditRankPrefersAnalyzerRegardlessOfOrder(t *testing.T) {
+	model := auditFinding{Severity: "high", Path: "a.go", Line: 1}
+	analyzer := auditFinding{Severity: "medium", Path: "a.go", Line: 1, Source: "staticcheck"}
+	other := auditFinding{Severity: "high", Path: "b.go", Line: 2}
+	for _, rows := range [][]auditFinding{{model, analyzer, other}, {analyzer, other, model}, {other, model, analyzer}} {
+		report := auditReport{findings: rows}
+		report.rank()
+		require.Equal(t, []auditFinding{other, analyzer}, report.findings)
+	}
+}
+
+func TestAuditEvidenceOnlyMatchesSubmittedSnapshot(t *testing.T) {
+	const code = "return calculate(value)"
+	root := auditProject(t, map[string]string{"a.go": code + "\n" + code, "b.go": code, "ignored_test.go": code})
+	parts, src, _ := auditParts(t.Context(), root, []string{"a.go", "b.go", "ignored_test.go"}, 16)
+	run := auditRun{root: root, source: src}
+	require.NoError(t, os.WriteFile(filepath.Join(root, "a.go"), []byte("changed"), 0600))
+	for _, name := range []string{"a.go", "./a.go", filepath.Join(root, "a.go")} {
+		finding := auditFinding{Path: name, Line: 1, Code: code}
+		require.True(t, run.evidence(parts[0], &finding))
+		require.Equal(t, "a.go", finding.Path)
+		require.False(t, run.evidence(parts[1], &finding))
+	}
+	for _, name := range []string{"b.go", "ignored_test.go", "../a.go"} {
+		require.False(t, run.evidence(parts[0], &auditFinding{Path: name, Line: 1, Code: code}))
+	}
+}
+
+func TestAuditRejectsUnseenTextAndAmbiguousVerdicts(t *testing.T) {
+	const code = "return hidden(value)"
+	r := auditRun{source: map[string][]string{"a.go": {strings.Repeat("x", auditLineCap) + code}}}
+	part := &auditPart{files: []string{"a.go"}, first: 1, last: 1}
+	require.False(t, r.evidence(part, &auditFinding{Path: "a.go", Line: 1, Code: code}))
+	for _, answer := range []string{"REAL or FALSE", "FALSE?", "Unclear.\nREAL: maybe"} {
+		require.False(t, auditVerdict.MatchString(answer))
+	}
+}
+
+func TestAuditLookupBoundaries(t *testing.T) {
+	require.True(t, utf8.ValidString(auditClip(strings.Repeat("x", 399)+"á")))
+	for _, line := range []string{"func (r *Repo) Save()", "func (r *Repo)Save()", "export function Save()", "class Save:", "var Save = 1", "  const Save=1"} {
+		require.Equal(t, "Save", definitionName(line))
+	}
+	src := map[string][]string{"z.go": {"var Save = 2"}, "a.go": strings.Split(strings.Repeat("var Save = 'á🪴'\n", 600), "\n")}
+	f := auditFinding{Path: "a.go", Line: 121, Code: "Save Store Record"}
+	l := newAuditLookup(t.Context(), src, []auditFinding{f})
+	require.NotEmpty(t, l.definitions["Save"])
+	got := l.context(f)
+	require.True(t, utf8.ValidString(got))
+	require.LessOrEqual(t, len(got), auditContextLimit)
+	require.Contains(t, got, "242: var Save")
+	l.definitions = nil
+	require.Equal(t, got, l.context(f))
+}
+
+func TestAuditCacheReusesValidAnswersWithinRun(t *testing.T) {
+	a, _, _ := steeringAgent(t)
+	p := &auditProvider{replies: []string{"invalid", "NONE", "NONE"}}
+	a.provider = p
+	r := auditRun{agent: a, session: "session", cache: &auditCache{replies: map[string]string{}, used: map[string]string{}}}
+	for _, expected := range []string{"invalid", "NONE", "NONE"} {
+		reply, err := r.ask(t.Context(), p, "same instruction", "same source", func(text string) bool { return text == "NONE" })
+		require.NoError(t, err)
+		require.Equal(t, expected, reply)
+	}
+	require.Len(t, p.asked, 2)
+	require.Equal(t, 1, r.report.cached)
 }

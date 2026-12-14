@@ -139,17 +139,13 @@ func TestMentionedFileIsReadWithItsImportersBeforeTheModel(t *testing.T) {
 	require.NoError(t, finishGeneration(t, done).Error)
 }
 
-func TestSourcesReadListsSuccessfulReadsOnce(t *testing.T) {
-	calls := []message.ToolCall{
-		{ID: "1", Name: "view", Input: `{"file_path":"main.go"}`},
-		{ID: "2", Name: "view", Input: `{"file_path":"main.go"}`},
-		{ID: "3", Name: "read_lines", Input: `{"file_path":"cmd/root.go"}`},
-		{ID: "4", Name: "view", Input: `{"file_path":"missing.go"}`},
-		{ID: "5", Name: "grep", Input: `{"pattern":"x"}`},
-	}
-	results := map[string]message.ToolResult{"1": {}, "2": {}, "3": {}, "4": {IsError: true}, "5": {}}
-	read := SourcesRead(calls, results)
-	require.Equal(t, []string{"main.go", "cmd/root.go"}, read)
+func TestReadSourcesListsFilesOnce(t *testing.T) {
+	var reads ReadSources
+	reads.Add("view", "main.go")
+	reads.Add("view", "main.go")
+	reads.Add("read_lines", "cmd/root.go")
+	reads.Add("grep", "skip.go")
+	require.Equal(t, []string{"main.go", "cmd/root.go"}, reads.Paths)
 	require.Equal(t, "a, b, c +1", SourcesLabel([]string{"a", "b", "c", "d"}))
 }
 

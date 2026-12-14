@@ -16,6 +16,7 @@ import (
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/fileutil"
 	"github.com/raulaguila/opcode/internal/llm/provider"
+	"github.com/raulaguila/opcode/internal/llm/tools"
 	"github.com/raulaguila/opcode/internal/logging"
 	"github.com/raulaguila/opcode/internal/message"
 )
@@ -41,8 +42,9 @@ const (
 )
 
 type auditPart struct {
-	files []string
-	body  strings.Builder
+	first, last int
+	files       []string
+	body        strings.Builder
 }
 
 type auditFinding struct {
@@ -56,6 +58,7 @@ type auditFinding struct {
 }
 
 const auditReviewed = "reviewed"
+const auditUnreviewed = "unreviewed"
 
 // A pass looks for one kind of defect. Asked for everything at once, a small
 // model reports what it notices first and misses plain arithmetic.
@@ -135,7 +138,10 @@ func (a *agent) Audit(ctx context.Context, session string) (_ <-chan AgentEvent,
 		}
 	}()
 	root := config.WorkingDirectory()
-	parts, unread := auditParts(root, fileutil.WorkspaceFiles(root), auditPartLimit)
+	parts, source, unread := auditParts(ctx, root, fileutil.WorkspaceFiles(root), auditPartLimit)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if len(parts) == 0 {
 		return nil, errors.New(config.Text("nenhum código-fonte encontrado neste projeto", "no source code found in this project"))
 	}
@@ -149,7 +155,7 @@ func (a *agent) Audit(ctx context.Context, session string) (_ <-chan AgentEvent,
 	if err != nil {
 		return nil, err
 	}
-	run := &auditRun{agent: a, session: session, root: root, reply: &reply, cache: loadAuditCache(), source: auditSource(root, parts), report: auditReport{parts: len(parts), unread: unread, started: time.Now()}}
+	run := &auditRun{agent: a, session: session, root: root, reply: &reply, cache: loadAuditCache(), source: source, report: auditReport{parts: len(parts), unread: unread, started: time.Now()}}
 	if err := run.connect(connection); err != nil {
 		return nil, err
 	}
@@ -216,27 +222,18 @@ func (r *auditRun) connect(connection provider.Provider) error {
 	return nil
 }
 
-func auditSource(root string, parts []*auditPart) map[string][]string {
-	source := map[string][]string{}
-	for _, part := range parts {
-		for _, path := range part.files {
-			if _, read := source[path]; !read {
-				data, _ := os.ReadFile(filepath.Join(root, path))
-				source[path] = strings.Split(string(data), "\n")
-			}
-		}
-	}
-	return source
-}
-
 // auditParts splits the project's source, without tests or generated code, in
 // one part per file, or more above limit bytes. unread counts what stayed out.
-func auditParts(root string, paths []string, limit int) (parts []*auditPart, unread int) {
+func auditParts(ctx context.Context, root string, paths []string, limit int) (parts []*auditPart, source map[string][]string, unread int) {
+	source = make(map[string][]string)
 	paths = slices.Clone(paths)
 	slices.SortFunc(paths, func(a, b string) int {
 		return cmp.Or(cmp.Compare(filepath.Dir(a), filepath.Dir(b)), cmp.Compare(a, b))
 	})
 	for _, path := range paths {
+		if ctx.Err() != nil {
+			break
+		}
 		if !slices.Contains(auditLanguages, strings.ToLower(filepath.Ext(path))) {
 			continue
 		}
@@ -246,22 +243,29 @@ func auditParts(root string, paths []string, limit int) (parts []*auditPart, unr
 			continue
 		}
 		var part *auditPart
-		for i, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		// Keep the exact snapshot reviewed by the model, including trailing newlines.
+		lines := strings.Split(string(data), "\n")
+		source[path] = lines
+		for len(lines) > 1 && lines[len(lines)-1] == "" {
+			lines = lines[:len(lines)-1]
+		}
+		for i, line := range lines {
 			line = auditClip(line)
 			if part == nil || part.body.Len()+len(line) > limit {
-				part = &auditPart{files: []string{path}}
+				part = &auditPart{files: []string{path}, first: i + 1}
 				parts = append(parts, part)
 				fmt.Fprintf(&part.body, "=== %s ===\n", path)
 			}
+			part.last = i + 1
 			fmt.Fprintf(&part.body, "%d: %s\n", i+1, line)
 		}
 	}
-	return parts, unread
+	return parts, source, unread
 }
 
 func auditClip(line string) string {
 	if len(line) > auditLineCap {
-		return line[:auditLineCap] + "…"
+		return tools.UTF8Prefix(line, auditLineCap) + "…"
 	}
 	return line
 }
@@ -291,26 +295,25 @@ You see one file of a project that compiles: names defined elsewhere exist, so n
 // memory usually fits on the next try. No tools and no turn: given them, a
 // small model opens again the files it already holds and spends minutes a part.
 func (r *auditRun) readPart(ctx context.Context, pass auditPass, part *auditPart) {
-	answered := func(reply string) bool { _, ok := parseAuditFindings(reply); return ok }
-	var reply string
+	var findings []auditFinding
+	var ok bool
+	answered := func(reply string) bool {
+		findings, ok = parseAuditFindings(reply)
+		return ok
+	}
 	var err error
 	for range 2 {
-		if reply, err = r.ask(ctx, pass.reviewer, pass.focus, part.body.String(), answered); err == nil || ctx.Err() != nil {
+		if _, err = r.ask(ctx, pass.reviewer, pass.focus, part.body.String(), answered); err == nil || ctx.Err() != nil {
 			break
 		}
 	}
-	if err != nil {
-		r.report.missed = append(r.report.missed, part.files...)
-		return
-	}
-	findings, ok := parseAuditFindings(reply)
-	if !ok {
+	if err != nil || !ok {
 		r.report.missed = append(r.report.missed, part.files...)
 		return
 	}
 	r.report.read = append(r.report.read, part.files...)
 	for _, finding := range findings {
-		if auditEvidence(r.root, &finding) {
+		if r.evidence(part, &finding) {
 			r.report.findings = append(r.report.findings, finding)
 		} else {
 			r.report.rejected++
@@ -328,32 +331,42 @@ func parseAuditFindings(reply string) (findings []auditFinding, answered bool) {
 	return findings, len(findings) > 0 || auditNone.MatchString(reply)
 }
 
-// auditEvidence keeps a finding only if the code it quotes is where it says,
-// the one check that holds whatever the model believes.
-func auditEvidence(root string, finding *auditFinding) bool {
-	if relative, err := filepath.Rel(root, finding.Path); filepath.IsAbs(finding.Path) && err == nil {
-		finding.Path = relative
+// Verify the same source snapshot and part that the model saw.
+func (r *auditRun) evidence(part *auditPart, finding *auditFinding) bool {
+	path := filepath.Clean(finding.Path)
+	if filepath.IsAbs(path) {
+		relative, err := filepath.Rel(r.root, path)
+		if err != nil {
+			return false
+		}
+		path = relative
 	}
+	lines, ok := r.source[path]
+	if !ok || !filepath.IsLocal(path) || !slices.Contains(part.files, path) || finding.Line < part.first || finding.Line > part.last {
+		return false
+	}
+	finding.Path = path
 	quote := strings.Join(strings.Fields(finding.Code), " ")
-	if !filepath.IsLocal(finding.Path) || len(quote) < auditShortQuote {
+	if len(quote) < auditShortQuote {
 		return false
 	}
 	// In JavaScript undefined is a value, and a real bug to report.
 	if !slices.Contains([]string{".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte"}, strings.ToLower(filepath.Ext(finding.Path))) && auditCompileClaim.MatchString(finding.Problem) {
 		return false
 	}
-	data, err := os.ReadFile(filepath.Join(root, finding.Path))
-	if err != nil {
-		return false
-	}
-	lines := strings.Split(string(data), "\n")
-	if finding.Line < 1 || finding.Line > len(lines) {
-		return false
-	}
 	// A short quote proves something only as the whole line it names: `pass`.
 	if len(quote) < auditLongQuote {
 		return strings.TrimSpace(lines[finding.Line-1]) == quote
 	}
-	first, last := max(finding.Line-1-auditFarthest, 0), min(finding.Line+auditFarthest, len(lines))
-	return strings.Contains(strings.Join(strings.Fields(strings.Join(lines[first:last], " ")), " "), quote)
+	first, last := max(finding.Line-1-auditFarthest, part.first-1), min(finding.Line+auditFarthest, part.last)
+	var excerpt strings.Builder
+	for _, line := range lines[first:last] {
+		for word := range strings.FieldsSeq(auditClip(line)) {
+			if excerpt.Len() > 0 {
+				excerpt.WriteByte(' ')
+			}
+			excerpt.WriteString(word)
+		}
+	}
+	return strings.Contains(excerpt.String(), quote)
 }

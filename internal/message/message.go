@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,10 +34,11 @@ type Service interface {
 
 type service struct {
 	*pubsub.Broker[Message]
-	q        db.Querier
-	index    *SearchIndexer
-	streamMu sync.RWMutex
-	streams  map[string]Message
+	q          db.Querier
+	index      *SearchIndexer
+	generation atomic.Uint64
+	streamMu   sync.RWMutex
+	streams    map[string]Message
 }
 
 func NewService(q db.Querier, options ...func(*service)) Service {
@@ -89,6 +91,7 @@ func (s *service) Create(ctx context.Context, sessionID string, params CreateMes
 	if err != nil {
 		return Message{}, err
 	}
+	s.generation.Add(1)
 	message, err := s.fromDBItem(dbMessage)
 	if err != nil {
 		return Message{}, err
@@ -239,24 +242,16 @@ func marshallParts(parts []ContentPart) ([]byte, error) {
 }
 
 func unmarshallParts(data []byte) ([]ContentPart, error) {
-	temp := []json.RawMessage{}
-
-	if err := json.Unmarshal(data, &temp); err != nil {
+	// Decode the envelopes together so each data field is copied only once.
+	var wrappers []struct {
+		Type partType        `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(data, &wrappers); err != nil {
 		return nil, err
 	}
-
-	parts := make([]ContentPart, 0)
-
-	for _, rawPart := range temp {
-		var wrapper struct {
-			Type partType        `json:"type"`
-			Data json.RawMessage `json:"data"`
-		}
-
-		if err := json.Unmarshal(rawPart, &wrapper); err != nil {
-			return nil, err
-		}
-
+	parts := make([]ContentPart, 0, len(wrappers))
+	for _, wrapper := range wrappers {
 		part, err := unmarshalPart(wrapper.Type, wrapper.Data)
 		if err != nil {
 			return nil, err
@@ -264,7 +259,6 @@ func unmarshallParts(data []byte) ([]ContentPart, error) {
 		if part != nil {
 			parts = append(parts, part)
 		}
-
 	}
 
 	return parts, nil

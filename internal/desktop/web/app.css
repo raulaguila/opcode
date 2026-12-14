@@ -59,6 +59,7 @@ select, input, textarea { font-family: inherit; }
 .ok { color: var(--ok); }
 
 .transcript { flex: 1; overflow-y: auto; padding: 16px 24px; display: flex; flex-direction: column; gap: 14px; }
+.older { align-self: center; flex: none; }
 .empty { margin: auto 0; display: flex; flex-direction: column; gap: 4px; }
 .empty b { color: var(--strong); font-size: 16px; }
 .empty span { color: var(--muted); }

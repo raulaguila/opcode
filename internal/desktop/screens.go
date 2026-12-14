@@ -315,27 +315,25 @@ func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
 
 // preview is a conversation's last prompt from you and the reply to it.
 func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
-	messages, err := s.app.Messages.List(r.Context(), r.PathValue("id"))
+	turn, err := s.lastTurn(r.Context(), r.PathValue("id"))
 	if err != nil {
 		fail(w, http.StatusNotFound, err)
 		return
 	}
 	var prompt, answer, model string
-	turn := []message.Message{}
-	for i := len(messages) - 1; i >= 0 && prompt == ""; i-- {
-		text := strings.TrimSpace(messages[i].Content().String())
+	for _, msg := range turn {
+		text := strings.TrimSpace(msg.Content().String())
 		switch {
-		case messages[i].Role == message.User && !messages[i].IsApplication():
+		case msg.Role == message.User && !msg.IsApplication():
 			prompt = text
-		case messages[i].Role == message.Assistant:
-			if answer == "" && text != "" {
+		case msg.Role == message.Assistant:
+			if text != "" {
 				answer = text
 			}
-			if model == "" && messages[i].Model != "" {
-				model = string(messages[i].Model)
+			if msg.Model != "" {
+				model = string(msg.Model)
 			}
 		}
-		turn = append([]message.Message{messages[i]}, turn...)
 	}
 	var steps []Step
 	for _, entry := range project(turn) {

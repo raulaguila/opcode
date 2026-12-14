@@ -46,16 +46,7 @@ func indexPaused(root string) (bool, error) {
 	return state.Paused, err
 }
 func acquireIndex(ctx context.Context, root string) (func(), error) {
-	sem := make(chan struct{}, 1)
-	sem <- struct{}{}
-	v, _ := codeIndexLocks.LoadOrStore(root, sem)
-	sem = v.(chan struct{})
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-sem:
-		return func() { sem <- struct{}{} }, nil
-	}
+	return codeIndexLocks.Acquire(ctx, root)
 }
 
 // ControlCodeIndex operates without an LLM and never alters source/config or

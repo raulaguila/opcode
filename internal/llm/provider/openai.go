@@ -16,7 +16,6 @@ import (
 
 type openaiOptions struct {
 	baseURL         string
-	disableCache    bool
 	reasoningEffort string
 	extraHeaders    map[string]string
 }

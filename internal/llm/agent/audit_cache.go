@@ -73,11 +73,15 @@ func writeAuditFile(path string, data []byte) error {
 }
 
 // ask sends one question or answers it from the cache. A reply goes in only if
-// valid says so: what the model failed to answer must be asked again.
+// valid accepts it. Cached replies pass through the same parser before reuse.
 func (r *auditRun) ask(ctx context.Context, connection provider.Provider, instruction, text string, valid func(string) bool) (string, error) {
 	sum := sha256.Sum256([]byte(string(connection.Model().ID) + "\x00" + instruction + "\x00" + text))
 	key := hex.EncodeToString(sum[:])
-	if reply, ok := r.cache.replies[key]; ok {
+	if reply, ok := r.cache.used[key]; ok && valid(reply) {
+		r.report.cached++
+		return reply, nil
+	}
+	if reply, ok := r.cache.replies[key]; ok && valid(reply) {
 		r.cache.used[key] = reply
 		r.report.cached++
 		return reply, nil

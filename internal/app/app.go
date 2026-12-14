@@ -151,13 +151,8 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 			return failed(sess.ID, err)
 		}
 	}
-	if autoApprove {
-		a.Permissions.AutoApproveSession(sess.ID)
-	}
-	if policies, ok := a.Permissions.(permission.ApprovalPolicies); ok && a.HeadlessApproval != "" {
-		if err := policies.SetApprovalPolicy(sess.ID, a.HeadlessApproval, config.WorkingDirectory()); err != nil {
-			return failed(sess.ID, err)
-		}
+	if err := a.configureRunApproval(sess.ID, autoApprove); err != nil {
+		return failed(sess.ID, err)
 	}
 	overBudget := a.watchCost(ctx, sess.ID)
 	// A person at a terminal sees each step and answers what the run asks;
@@ -205,15 +200,7 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	case report.Outcome == "partial" || report.Outcome == "blocked":
 		exit = &ExitError{Code: 2} // the reply printed; the task did not finish
 	}
-	if a.Workflows != nil {
-		if task, err := a.Workflows.Get(ctx, sess.ID); err == nil {
-			report.Summary = task.Summary
-			for _, file := range task.FileChanges {
-				report.FilesChanged = append(report.FilesChanged, file.Path)
-			}
-			report.Checks = latestChecks(task.Validation)
-		}
-	}
+	a.addWorkflowReport(ctx, sess.ID, &report)
 	a.recordAutonomy(ctx, sess.ID, &report)
 	report.DurationMS = time.Since(started).Milliseconds()
 	// A failed run says why on stderr; automation reading JSON gets the report too.
@@ -225,6 +212,16 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	}
 	logging.Info("Non-interactive run completed", "session_id", sess.ID, "outcome", report.Outcome)
 	return exit
+}
+
+func (a *App) configureRunApproval(sessionID string, autoApprove bool) error {
+	if autoApprove {
+		a.Permissions.AutoApproveSession(sessionID)
+	}
+	if policies, ok := a.Permissions.(permission.ApprovalPolicies); ok && a.HeadlessApproval != "" {
+		return policies.SetApprovalPolicy(sessionID, a.HeadlessApproval, config.WorkingDirectory())
+	}
+	return nil
 }
 
 // latestChecks is each check's last result, in the order checks first ran.
@@ -379,4 +376,16 @@ func (a *App) nonInteractiveSession(ctx context.Context, prompt string, resumeID
 		sess, err = a.Sessions.Create(ctx, title)
 	}
 	return sess, err
+}
+
+func (a *App) addWorkflowReport(ctx context.Context, id string, report *format.Result) {
+	if a.Workflows != nil {
+		if task, err := a.Workflows.Get(ctx, id); err == nil {
+			report.Summary = task.Summary
+			for _, file := range task.FileChanges {
+				report.FilesChanged = append(report.FilesChanged, file.Path)
+			}
+			report.Checks = latestChecks(task.Validation)
+		}
+	}
 }

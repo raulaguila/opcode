@@ -11,18 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 )
-
-var locks sync.Map
-
-func Lock(path string) func() {
-	key, _ := filepath.Abs(path)
-	lock, _ := locks.LoadOrStore(key, &sync.Mutex{})
-	mu := lock.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
-}
 
 // OpenPrivateRoot pins each directory from its filesystem volume. No ancestor
 // symlink is followed, including links inside a configured storage directory.

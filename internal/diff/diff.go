@@ -53,12 +53,6 @@ type DiffResult struct {
 	Hunks   []Hunk
 }
 
-// linePair represents a pair of lines for side-by-side display
-type linePair struct {
-	left  *DiffLine
-	right *DiffLine
-}
-
 // -------------------------------------------------------------------------
 // Parse Configuration
 // -------------------------------------------------------------------------

@@ -36,7 +36,7 @@ func TestAgentIsToldWhenCommandsCannotRun(t *testing.T) {
 	require.Equal(t, false, constraints["bash_allowed"])
 	require.Equal(t, false, constraints["run_checks_allowed"])
 
-	require.Contains(t, (&auditReport{noSandbox: true}).render(true, ""), "/sandbox", "an audit says what did not run")
+	require.Contains(t, (&auditReport{noSandbox: true}).prepare().render(true, ""), "/sandbox", "an audit says what did not run")
 
 	a.permissions = fullAccessPermissions{}
 	require.False(t, a.commandsRefused("s"), "full access runs commands without the sandbox")

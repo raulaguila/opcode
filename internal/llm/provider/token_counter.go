@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"sync"
 
@@ -9,7 +10,7 @@ import (
 )
 
 // One connection/codec owns its counter; request-scoped clones share it. Only
-// two exact byte-digest/count pairs survive a call, never prompt or key text.
+// exact byte digests and counts survive a call, never prompt or key text.
 type requestTokenCounter struct {
 	provider models.ModelProvider
 	model    string
@@ -18,6 +19,7 @@ type requestTokenCounter struct {
 	name     string
 	mu       sync.Mutex
 	entries  [2]tokenCountEntry
+	prefix   tokenCountEntry
 	next     int
 }
 
@@ -64,11 +66,36 @@ func (c *requestTokenCounter) count(raw []byte) (int, error) {
 			return entry.tokens, nil
 		}
 	}
-	count, err := c.codec.Count(string(raw))
+	count, err := c.countChanged(raw)
 	if err != nil {
 		return 0, err
 	}
 	c.entries[c.next] = tokenCountEntry{digest: digest, bytes: len(raw), tokens: count, valid: true}
 	c.next = (c.next + 1) % len(c.entries)
 	return count, nil
+}
+
+// Both encodings split the ASCII word "content" from its closing double
+// quote before BPE. Splitting at a message boundary *between* punctuation
+// marks would be incorrect. Keep the full serialized suffix, including tools.
+func (c *requestTokenCounter) countChanged(raw []byte) (int, error) {
+	const minPrefix = 4096
+	if len(raw) < minPrefix || (c.name != "o200k_base" && c.name != "cl100k_base") {
+		return c.codec.Count(string(raw))
+	}
+	const field = `"content":`
+	cut := bytes.LastIndex(raw, []byte(field)) + len(field) - 2
+	if cut < minPrefix {
+		return c.codec.Count(string(raw))
+	}
+	digest := sha256.Sum256(raw[:cut])
+	if !c.prefix.valid || c.prefix.bytes != cut || c.prefix.digest != digest {
+		n, err := c.codec.Count(string(raw[:cut]))
+		if err != nil {
+			return 0, err
+		}
+		c.prefix = tokenCountEntry{digest: digest, bytes: cut, tokens: n, valid: true}
+	}
+	tail, err := c.codec.Count(string(raw[cut:]))
+	return c.prefix.tokens + tail, err
 }

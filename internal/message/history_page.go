@@ -49,7 +49,7 @@ func (s *service) ListPage(ctx context.Context, session string, before *HistoryC
 	if err != nil {
 		return HistoryPage{}, err
 	}
-	page := HistoryPage{More: len(rows) > limit}
+	page := HistoryPage{More: len(rows) > limit, Messages: make([]Message, 0, min(len(rows), limit))}
 	rows = rows[:min(len(rows), limit)]
 	slices.Reverse(rows)
 	for _, row := range rows {
@@ -62,8 +62,8 @@ func (s *service) ListPage(ctx context.Context, session string, before *HistoryC
 		}
 		page.Messages = append(page.Messages, s.liveHistoryMessage(item))
 	}
-	if before == nil && page.More {
-		start := initialHistoryBoundary(page.Messages)
+	if page.More {
+		start := historyBoundary(page.Messages)
 		page.Messages, rows = page.Messages[start:], rows[start:]
 	}
 	if len(rows) > 0 {
@@ -72,13 +72,20 @@ func (s *service) ListPage(ctx context.Context, session string, before *HistoryC
 	return page, nil
 }
 
-func initialHistoryBoundary(messages []Message) int {
+func historyBoundary(messages []Message) int {
 	for i, item := range messages {
 		if item.Role == User && !item.IsApplication() {
 			return i
 		}
 	}
-	return 0 // An unusually long turn remains bounded; scrolling finds its user.
+	// Keep leading results with their calls on the preceding page when
+	// a single turn exceeds the limit. Always advance even for all-tool pages.
+	for i, item := range messages {
+		if item.Role == Assistant {
+			return i
+		}
+	}
+	return 0
 }
 
 func (s *service) liveHistoryMessage(persisted Message) Message {

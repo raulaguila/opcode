@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/raulaguila/opcode/internal/app"
 	"github.com/raulaguila/opcode/internal/llm/agent"
+	"github.com/raulaguila/opcode/internal/message"
 	"github.com/raulaguila/opcode/internal/session"
 	"github.com/stretchr/testify/require"
 )
@@ -81,41 +83,134 @@ func TestContextRouteMeasuresAndCompacts(t *testing.T) {
 }
 
 func TestStreamingRepliesAreNotCached(t *testing.T) {
-	rendered.Lock()
-	clear(rendered.replies)
-	rendered.Unlock()
-	renderReply("part", false)
-	renderReply("whole reply", true)
-	rendered.Lock()
-	defer rendered.Unlock()
-	require.NotContains(t, rendered.replies, "part")
-	require.Contains(t, rendered.replies, "whole reply")
+	pass := newRenderPass(nil)
+	pass.renderReply("part", false)
+	pass.renderReply("whole reply", true)
+	require.NotContains(t, pass.current, "part")
+	require.Contains(t, pass.current, "whole reply")
 }
 
 func TestRepliesRenderTablesButNoRawHTML(t *testing.T) {
-	html, _ := renderReply("| a | b |\n|---|---|\n| 1 | ~~2~~ |\n\n<script>alert(1)</script>", false)
+	html, _ := newRenderPass(nil).renderReply("| a | b |\n|---|---|\n| 1 | ~~2~~ |\n\n<script>alert(1)</script>", false)
 	require.Contains(t, html, "<table>")
 	require.Contains(t, html, "<del>2</del>")
 	require.NotContains(t, html, "<script>")
 }
 
 func TestLongConversationRepliesStayRendered(t *testing.T) {
-	rendered.Lock()
-	clear(rendered.replies)
-	rendered.Unlock()
-	refresh := func() {
-		beginRenderPass()
+	pass := newRenderPass(nil)
+	for range 2 {
+		pass = newRenderPass(pass.current)
 		for i := range 700 {
-			renderReply(fmt.Sprint("reply ", i), true)
+			pass.renderReply(fmt.Sprint("reply ", i), true)
 		}
 	}
-	refresh()
-	refresh() // the next event reads the same conversation
-	rendered.Lock()
-	defer rendered.Unlock()
-	for i := range 700 {
-		require.Contains(t, rendered.replies, fmt.Sprint("reply ", i), "a reply still on screen is not rendered again")
+	require.Len(t, pass.current, 700)
+	// A new pass keeps only replies it actually saw, even without misses.
+	next := newRenderPass(pass.current)
+	next.renderReply("reply 1", true)
+	require.Len(t, next.current, 1)
+	next.bytes = renderBudget
+	next.renderReply("reply 2", true)
+	require.Len(t, next.current, 1)
+}
+
+func TestHistoryCacheDropsPreviousConversation(t *testing.T) {
+	var cache historyCache
+	view := Conversation{Session: SessionBrief{ID: "one"}}
+	cache.update(&view, []message.Message{{Role: message.Assistant, Parts: []message.ContentPart{message.TextContent{Text: "private"}, message.Finish{Reason: "stop"}}}}, "", historyStamp{})
+	require.Len(t, cache.replies, 1)
+	other := Conversation{Session: SessionBrief{ID: "two"}}
+	cache.update(&other, []message.Message{{Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "new"}}}}, view.Revision, historyStamp{})
+	require.Empty(t, cache.replies)
+	require.Zero(t, other.Keep)
+	require.Equal(t, "new", other.Messages[0].Text)
+}
+
+func TestConversationPageAndDelta(t *testing.T) {
+	s := historyServer(t, 205)
+	load := func(query string) Conversation {
+		w := route(s, http.MethodGet, "/api/sessions/s"+query, "")
+		require.Equal(t, http.StatusOK, w.Code)
+		var c Conversation
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &c))
+		return c
 	}
+	first := load("")
+	require.NotEmpty(t, first.Before)
+	require.LessOrEqual(t, len(first.Messages), historyPageSize)
+	all := first.Messages
+	for cursor := first.Before; cursor != ""; {
+		older := load("?before=" + cursor)
+		require.NotEmpty(t, older.Messages)
+		require.NotEqual(t, cursor, older.Before)
+		all = append(older.Messages, all...)
+		cursor = older.Before
+	}
+	full, err := s.app.Messages.List(t.Context(), "s")
+	require.NoError(t, err)
+	require.Len(t, full, 205)
+	require.Equal(t, project(full), all)
+	refreshed := s.history.refreshed
+	same := load("?since=" + first.Revision)
+	require.Equal(t, first.Before, same.Before)
+	require.Equal(t, refreshed, s.history.refreshed)
+	require.Equal(t, len(first.Messages), same.Keep)
+	require.Empty(t, same.Messages)
+	stale := load("?since=" + first.Revision)
+	require.Zero(t, stale.Keep)
+	require.Equal(t, first.Messages, stale.Messages)
+	last := full[len(full)-1]
+	last.Parts = []message.ContentPart{message.TextContent{Text: "revised"}}
+	require.NoError(t, s.app.Messages.Update(t.Context(), last))
+	delta := load("?since=" + stale.Revision)
+	require.Equal(t, len(first.Messages)-1, delta.Keep)
+	require.Len(t, delta.Messages, 1)
+	require.Equal(t, "revised", delta.Messages[0].Text)
+	require.Equal(t, http.StatusBadRequest, route(s, http.MethodGet, "/api/sessions/s?before=bad", "").Code)
+	_, err = parseHistoryCursor("other", first.Before)
+	require.Error(t, err)
+}
+
+func TestHistoryReuseInvalidation(t *testing.T) {
+	s := historyServer(t, 1)
+	coder := s.app.CoderAgent.(*routeAgent)
+	store := s.app.Messages
+	var rev string
+	load := func() Conversation {
+		w := route(s, http.MethodGet, "/api/sessions/s?since="+rev, "")
+		require.Equal(t, http.StatusOK, w.Code)
+		var c Conversation
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &c))
+		rev = c.Revision
+		require.NotEmpty(t, rev)
+		return c
+	}
+	require.Len(t, load().Messages, 1)
+	msg, err := store.Create(t.Context(), "s", message.CreateMessageParams{Role: message.Assistant, Parts: []message.ContentPart{message.ReasoningContent{Thinking: "working"}}})
+	require.NoError(t, err)
+	require.Equal(t, "working", load().Thinking)
+	coder.busy = false
+	require.Empty(t, load().Thinking)
+	coder.busy = true
+	require.Equal(t, "working", load().Thinking)
+	msg.Parts = []message.ContentPart{message.TextContent{Text: "streamed"}}
+	store.(message.StreamPublisher).PublishUpdate(msg)
+	live := load()
+	require.Empty(t, live.Thinking)
+	require.Len(t, live.Messages, 1)
+	require.Contains(t, live.Messages[0].HTML, "streamed")
+	msg.Parts = []message.ContentPart{message.TextContent{Text: "saved"}, message.Finish{Reason: "stop"}}
+	require.NoError(t, store.Update(t.Context(), msg))
+	require.Contains(t, load().Messages[0].HTML, "saved")
+	require.NoError(t, store.Delete(t.Context(), msg.ID))
+	gone := load()
+	require.Equal(t, 1, gone.Keep)
+	require.Empty(t, gone.Messages)
+	old := time.Now().Add(-time.Minute)
+	s.history.refreshed = old
+	load()
+	require.True(t, s.history.refreshed.After(old))
 }
 
 type queueAgent struct {
@@ -142,4 +237,38 @@ func TestTheQueueRouteTakesAMessageOnce(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	require.JSONEq(t, `{"content":"também exporte o total"}`, w.Body.String())
 	require.Equal(t, http.StatusConflict, route(s, http.MethodPost, "/api/sessions/s/queue/q1", `{}`).Code, "a message is taken once")
+}
+
+func TestPreviewAndHistoryAcrossLongToolTurn(t *testing.T) {
+	s := historyServer(t, 2)
+	store := s.app.Messages
+	create := func(role message.MessageRole, parts ...message.ContentPart) {
+		_, err := store.Create(t.Context(), "s", message.CreateMessageParams{Role: role, Parts: parts})
+		require.NoError(t, err)
+	}
+	create(message.User, message.TextContent{Text: "question"})
+	for i := range 52 {
+		id := fmt.Sprint(i)
+		create(message.Assistant, message.ToolCall{ID: id, Name: "view", Input: fmt.Sprintf(`{"file_path":"file%d.go"}`, i), Finished: true})
+		create(message.Tool, message.ToolResult{ToolCallID: id})
+	}
+	create(message.Assistant, message.TextContent{Text: "answer"})
+	turn, err := s.lastTurn(t.Context(), "s")
+	require.NoError(t, err)
+	require.Len(t, turn, 106)
+	require.Equal(t, "question", turn[0].Content().Text)
+	require.Equal(t, "answer", turn[len(turn)-1].Content().Text)
+	page, err := s.historyPage(t.Context(), "s", nil)
+	require.NoError(t, err)
+	require.True(t, page.More)
+	require.LessOrEqual(t, len(page.Messages), historyPageSize)
+	previous, err := s.historyPage(t.Context(), "s", page.Before)
+	require.NoError(t, err)
+	require.False(t, previous.More)
+	all, err := store.List(t.Context(), "s")
+	require.NoError(t, err)
+	entries := append(project(previous.Messages), project(page.Messages)...)
+	require.Equal(t, project(all), entries)
+	require.Equal(t, []string{"file0.go"}, entries[3].Reads)
+	require.Equal(t, []string{"file51.go"}, entries[len(entries)-2].Reads)
 }

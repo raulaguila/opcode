@@ -134,31 +134,91 @@ function failureCard(reason) {
     ));
 }
 
-// The transcript is a list of blocks, each with a key that says what it
-// shows. A redraw keeps the blocks that did not change and rebuilds from the
-// first that did, so a streaming reply leaves the rest of the page (and any
-// text selected in it) alone.
 function atBottom() {
   const box = $("transcript");
   return box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+}
+
+// Render at most three pages. A null start follows the latest window.
+const transcriptLimit = 300;
+
+function windowStart() {
+  const tail = Math.max(0, (view.conversation?.messages.length || 0) - transcriptLimit);
+  return Math.min(view.history?.start ?? tail, tail);
+}
+
+function preservePosition(change, backwards) {
+  const box = $("transcript");
+  const bounds = box.getBoundingClientRect();
+  const nodes = [...box.children];
+  if (!backwards) nodes.reverse();
+  const anchor = nodes.find((node) => {
+    if (node.classList.contains("older")) return false;
+    const rect = node.getBoundingClientRect();
+    return rect.bottom > bounds.top && rect.top < bounds.bottom;
+  });
+  const y = anchor?.getBoundingClientRect().top;
+  change();
+  if (anchor?.isConnected) box.scrollTop += anchor.getBoundingClientRect().top - y;
+  else box.scrollTop = backwards ? 0 : box.scrollHeight;
+}
+
+function moveWindow(direction) {
+  const start = windowStart();
+  if (!start && direction < 0) return loadOlder();
+  preservePosition(() => {
+    const next = Math.max(0, start + direction * 100);
+    view.history.start = next + transcriptLimit >= view.conversation.messages.length ? null : next;
+    renderTranscript();
+  }, direction < 0);
+}
+
+// Reuse stable blocks on both sides of an edit, including page prepends.
+function reconcileTranscript(box, blocks) {
+  const kept = box.keys || [];
+  let same = 0;
+  while (same < blocks.length && same < kept.length && kept[same] === blocks[same].key) same++;
+  if (same === kept.length && same === blocks.length) return;
+  const old = new Map();
+  for (let i = same; i < kept.length; i++) old.set(kept[i], box.children[i]);
+  const wanted = new Set();
+  for (let i = same; i < blocks.length; i++) wanted.add(blocks[i].key);
+  for (const [key, node] of old) if (!wanted.has(key)) node.remove();
+  let anchor = null;
+  for (let i = blocks.length - 1; i >= same; i--) {
+    const block = blocks[i];
+    const node = old.get(block.key) || block.make();
+    if (node.parentNode !== box || node.nextSibling !== anchor) box.insertBefore(node, anchor);
+    anchor = node;
+  }
+  box.keys = blocks.map((block) => block.key);
 }
 
 function renderTranscript(follow = atBottom()) {
   const box = $("transcript");
   const blocks = [];
   const conversation = view.conversation;
+  const start = windowStart();
+  const all = conversation?.messages || [];
+  const messages = all.length <= transcriptLimit ? all : all.slice(start, start + transcriptLimit);
+  const newer = start + messages.length < all.length;
+  if (start || conversation?.before) {
+    blocks.push({ key: 'older:' + view.lang, make: () => el("button", {
+      type: "button", class: "btn older", onclick: () => moveWindow(-1),
+    }, t("Carregar mensagens anteriores", "Load earlier messages")) });
+  }
   if (!conversation || conversation.messages.length === 0) {
     const bare = view.state && !view.state.model;
     blocks.push({ key: `empty:${bare}:${view.lang}`, make: () => el("div", { class: "empty" },
       el("b", {}, bare ? t("Configure uma conexão para começar", "Set up a connection to begin") : t("O que vamos fazer neste projeto?", "What shall we do in this project?")),
       el("span", {}, bare ? t("Ctrl+K › Configurações › Conexões · depois escolha o modelo com Ctrl+O", "Ctrl+K › Settings › Connections · then pick the model with Ctrl+O") : t("Shift+Tab alterna Perguntar, Planejar e Executar", "Shift+Tab cycles Ask, Plan and Execute"))) });
   } else {
-    let steps = [];
+    let steps = [], firstStep = "";
     let afterSteps = -1;
     const flush = () => {
       if (steps.length) {
         const run = steps;
-        blocks.push({ key: `steps:${view.lang}:${!!view.conversation?.permissions?.length}:${JSON.stringify(run)}`, make: () => el("div", { class: "steps" }, stepRows(run)) });
+        blocks.push({ key: `steps:${firstStep}:${view.lang}:${!!view.conversation?.permissions?.length}:${JSON.stringify(run)}`, make: () => el("div", { class: "steps" }, stepRows(run)) });
         afterSteps = blocks.length;
         steps = [];
       }
@@ -166,62 +226,86 @@ function renderTranscript(follow = atBottom()) {
     // One reply per turn: a revised answer replaces the draft before it.
     const latest = new Map();
     let turn = 0;
-    for (const m of conversation.messages) {
+    for (const m of messages) {
       if (m.role === "user") turn++;
       if (m.role === "assistant" && m.html) latest.set(turn, m.id);
     }
     turn = 0;
-    for (const m of conversation.messages) {
+    // A long turn may cross pages. Accumulate successful reads in order,
+    // including those revealed by "Load earlier messages".
+    const reads = new Set();
+    for (const m of messages) {
       if (m.role === "user") {
         turn++;
+        reads.clear();
         flush();
         blocks.push({ key: `you:${m.id}:${m.text}`, make: () => el("div", { class: "you" }, m.text) });
         continue;
       }
       if (m.html && latest.get(turn) === m.id) {
         flush();
-        const meta = m.finished && m.model ? [m.model.replace(/^[^.]*\./, ""), `${m.seconds || "<1"}s`, m.cites].filter(Boolean).join(" · ") : "";
+        const first = [];
+        for (const path of reads) { first.push(path); if (first.length === 3) break; }
+        const sources = first.length ? t("lido: ", "read: ") + first.join(", ") + (reads.size > 3 ? " +" + (reads.size - 3) : "") : m.cites;
+        const meta = m.finished && m.model ? [m.model.replace(/^[^.]*\./, ""), `${m.seconds || "<1"}s`, sources].filter(Boolean).join(" · ") : "";
         blocks.push({ key: `reply:${m.id}:${meta}:${m.html}`, make: () => {
           const reply = el("div", { class: "reply" }, el("div", { html: m.html }));
           if (meta) reply.append(el("div", { class: "meta" }, meta));
           return reply;
         } });
       }
+      for (const path of m.reads || []) reads.add(path);
+      if (!steps.length) firstStep = m.id;
       steps.push(...(m.steps || []));
     }
     flush();
     // While the model thinks, its reasoning shows live; the answer replaces it.
-    if (conversation.thinking) {
+    if (newer) {
+      blocks.push({ key: "newer:" + view.lang, make: () => el("button", {
+        type: "button", class: "btn older", onclick: () => moveWindow(1),
+      }, t("Ver mensagens mais recentes", "Show newer messages")) });
+    }
+    if (!newer && conversation.thinking) {
       blocks.push({ key: `thinking:${view.lang}:${conversation.thinking}`, make: () => el("div", { class: "thinking" },
         el("b", {}, t("Pensando…", "Thinking…")), el("div", {}, conversation.thinking)) });
     }
-    if (conversation.failure) {
+    if (!newer && conversation.failure) {
       blocks.splice(afterSteps >= 0 ? afterSteps : blocks.length, 0, { key: `failure:${view.lang}:${conversation.failure}`, make: () => failureCard(conversation.failure) });
     }
   }
-  const kept = box.keys || [];
-  let same = 0;
-  while (same < blocks.length && same < kept.length && same < box.children.length && kept[same] === blocks[same].key) same++;
-  while (box.children.length > same) box.lastChild.remove();
-  for (const block of blocks.slice(same)) box.append(block.make());
-  box.keys = blocks.map((block) => block.key);
+  reconcileTranscript(box, blocks);
   if (follow) box.scrollTop = box.scrollHeight;
 }
 
 // changedFiles sums the conversation's successful edits per file, newest last.
+const fileSummaries = new WeakMap();
 function changedFiles() {
+  const c = view.conversation;
+  if (!c) return [];
+  const cached = fileSummaries.get(c);
+  if (cached && cached.messages === c.messages) return cached.files;
   const files = new Map();
+  // Edits outside the loaded pages still have a workflow receipt. Their
+  // line counts become available when the corresponding page is loaded.
+  if (view.conversation?.before) {
+    for (const file of view.conversation.task?.file_changes || []) {
+      if (file.before_hash === file.after_hash) continue;
+      files.set(file.path, { name: file.path });
+    }
+  }
   for (const m of view.conversation?.messages || []) {
     for (const step of m.steps || []) {
       if (step.state !== "ok" || !/^(edit|write|patch|multiedit)/.test(step.name) || !step.target) continue;
-      const file = files.get(step.target) || { name: step.target, added: 0, removed: 0 };
+      const file = { added: 0, removed: 0, ...files.get(step.target), name: step.target };
       file.added += step.added || 0;
       file.removed += step.removed || 0;
       files.delete(step.target);
       files.set(step.target, file);
     }
   }
-  return [...files.values()];
+  const summary = [...files.values()];
+  fileSummaries.set(c, { messages: c.messages, files: summary });
+  return summary;
 }
 
 // shortDuration reads like the proposal: "0,8s" under ten seconds, "12s", "1m5s".
@@ -268,8 +352,8 @@ function renderSide() {
 
   const files = changedFiles();
   if (files.length) {
-    const rows = files.slice(-panelItems).map((f) => el("div", { class: "row click", title: t("ver diff", "see diff"), onclick: () => openChanges(f.name) },
-      el("span", {}, f.name), el("span", {}, el("span", { class: "plus" }, "+" + f.added), " ", el("span", { class: "minus" }, "−" + f.removed))));
+    const rows = files.slice(-panelItems).map((f) => el("div", { class: "row click", title: f.name, onclick: () => openChanges(f.name) },
+      el("span", {}, f.name), f.added == null ? null : el("span", {}, el("span", { class: "plus" }, "+" + f.added), " ", el("span", { class: "minus" }, "−" + f.removed))));
     section(t("Alterações", "Changes"), `${files.length} ${files.length === 1 ? t("arquivo", "file") : t("arquivos", "files")}`, ...rows, ...more(files.length),
       el("div", { class: "key" }, t("Enter ver diff · /undo desfaz a última", "Enter see diff · /undo undoes the last")));
   }
@@ -495,33 +579,115 @@ async function loadState() {
   if (modes.includes(view.state.mode)) view.mode = view.state.mode;
 }
 
-async function loadConversation() {
-  if (!view.session) { view.conversation = null; view.raw = ""; render(); return; }
-  const before = view.conversation?.busy;
-  const data = await api(`/api/sessions/${view.session}`);
+// Each session owns its queue. A late response from a previous visit,
+// including a previous visit to this same ID, cannot update the window.
+function selectSession(id) {
+  view.session = id;
+  view.conversation = null;
+  view.history = { page: [], previous: [], revision: "", loading: null, refresh: false, older: false };
+  view.error = "";
+  view.showPlan = false;
+  recall.at = 0;
+  render();
+}
+
+function loadConversation(older = false) {
+  if (!view.session) return Promise.resolve();
+  const state = view.history;
+  if (older) state.older = true;
+  else state.refresh = true;
+  // One request at a time. Collapse bursts of events into one trailing refresh.
+  if (!state.loading) {
+    state.loading = drainHistory(state).finally(() => { state.loading = null; });
+  }
+  return state.loading;
+}
+
+async function drainHistory(state) {
+  const path = `/api/sessions/${view.session}`;
+  while (state === view.history && (state.refresh || state.older)) {
+    const before = state.older && view.conversation?.before;
+    state.older = false;
+    if (!before) state.refresh = false;
+    const query = before ? "?before=" + before : state.revision ? "?since=" + state.revision : "";
+    const data = await api(path + query);
+    if (state !== view.history) return;
+    if (before) prependHistory(state, data);
+    else updateHistory(state, data);
+  }
+}
+
+function updateHistory(state, data) {
+  const browsing = state.start != null || !atBottom();
+  const keep = data.keep || 0;
+  // Compare only non-transcript state when the backend reused the entire page.
+  const meta = JSON.stringify({ ...data, messages: undefined, revision: undefined, keep: undefined });
+  const unchanged = keep === state.page.length && !data.messages.length && meta === state.meta;
+  state.meta = meta;
+  state.revision = data.revision;
   view.lastLoad = Date.now();
-  // Redraw the conversation only when it changed, so focus and hover survive polling.
-  const raw = JSON.stringify(data);
-  const changed = raw !== view.raw;
-  view.raw = raw;
-  view.conversation = data;
-  if (data.busy && !before) view.started = view.started || Date.now();
+  if (unchanged) { renderFrame(); return; }
+  const page = keep === state.page.length && !data.messages.length ? state.page : state.page.slice(0, keep).concat(data.messages);
+  // Preserve the part that rolled off the live page while reading history.
+  // With no overlap the cursor on the new page is authoritative.
+  const overlap = data.before && page.length ? state.page.findIndex((entry) => entry.id === page[0].id) : -1;
+  if (overlap === 0 || (overlap > 0 && browsing)) {
+    if (browsing && state.start == null && state.previous.length + overlap + page.length > transcriptLimit) {
+      state.start = windowStart();
+    }
+    if (overlap) state.previous.push(...state.page.slice(0, overlap));
+    data.before = view.conversation.before;
+  } else {
+    state.previous = [];
+    state.start = null;
+  }
+  state.page = page;
+  data.messages = state.previous.length ? state.previous.concat(page) : page;
+  if (data.busy && !view.conversation?.busy) view.started = view.started || Date.now();
   if (!data.busy) view.started = 0;
-  if (changed) render();
-  else renderFrame();
+  view.conversation = data;
+  render();
+}
+
+function prependHistory(state, data) {
+  preservePosition(() => {
+    state.previous = data.messages.concat(state.previous);
+    view.conversation.messages = state.previous.concat(state.page);
+    view.conversation.before = data.before;
+    state.start = view.conversation.messages.length > transcriptLimit ? 0 : null;
+    render();
+  }, true);
+}
+
+async function loadOlder() {
+  const state = view.history;
+  if (!view.conversation?.before || state.paging) return;
+  state.paging = true;
+  try { await loadConversation(true); }
+  catch (error) {
+    if (state === view.history) { view.error = error.message; renderFrame(); }
+  } finally { state.paging = false; }
 }
 
 // ↑ on the composer's first line brings back the message you sent before,
 // ↓ on its last line the one after; past the newest, your draft returns.
 const recall = { at: 0, draft: "" };
 function recallKey(event) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+  if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
   const input = $("input");
   const sent = (view.conversation?.messages || []).filter((m) => m.role === "user" && m.text).map((m) => m.text)
     .filter((text, i, all) => i === 0 || all[i - 1] !== text);
   recall.at = Math.min(recall.at, sent.length); // another conversation may have fewer
   const firstLine = !input.value.slice(0, input.selectionStart).includes("\n");
   const lastLine = !input.value.slice(input.selectionEnd).includes("\n");
+  if (event.key === "ArrowUp" && firstLine && recall.at === sent.length && view.conversation?.before) {
+    event.preventDefault();
+    const state = view.history, draft = input.value, count = view.conversation.messages.length;
+    if (!state.paging) loadOlder().then(() => {
+      if (state === view.history && input.value === draft && view.conversation.messages.length > count) recallKey(event);
+    });
+    return true;
+  }
   if (event.key === "ArrowUp" && firstLine && recall.at < sent.length) {
     if (recall.at === 0) recall.draft = input.value;
     recall.at++;
@@ -546,7 +712,7 @@ async function send() {
   try {
     if (!view.session) {
       const created = await api("/api/sessions", { mode: view.mode, policy: view.policy });
-      view.session = created.id;
+      selectSession(created.id);
     }
     await api(`/api/sessions/${view.session}/prompt`, { text, mode: view.mode, policy: view.policy });
     view.lastText = text;

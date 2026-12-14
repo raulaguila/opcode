@@ -144,3 +144,16 @@ func TestHistoryPageAllAssistantSessionRemainsBounded(t *testing.T) {
 	require.Len(t, page.Messages, 4)
 	require.Equal(t, "5", page.Messages[0].Content().Text)
 }
+
+func TestHistoryPageEscapedTypeKeepsBinaryPrivate(t *testing.T) {
+	conn, store := historyPageFixture(t)
+	_, err := conn.Exec(`INSERT INTO messages(id,session_id,role,parts,created_at,updated_at)
+ VALUES('escaped','A','user','[{"type":"binar\u0079","data":{"Path":"sample.png","Data":"YWJj"}}]',1,1)`)
+	require.NoError(t, err)
+	page, err := store.ListPage(t.Context(), "A", nil, 10)
+	require.NoError(t, err)
+	require.Empty(t, page.Messages[0].BinaryContent()[0].Data)
+	full, err := store.Get(t.Context(), "escaped")
+	require.NoError(t, err)
+	require.Equal(t, []byte("abc"), full.BinaryContent()[0].Data)
+}

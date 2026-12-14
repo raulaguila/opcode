@@ -84,6 +84,11 @@ func GetContextValues(ctx context.Context) (string, string) {
 	return sessionID.(string), messageID.(string)
 }
 
+// UTF8Prefix returns at most limit bytes, dropping any incomplete rune.
+func UTF8Prefix(text string, limit int) string {
+	return strings.ToValidUTF8(text[:min(max(limit, 0), len(text))], "")
+}
+
 // Clip bounds text to limit bytes on a UTF-8 boundary and marks the cut.
 func Clip(text string, limit int) string {
 	if len(text) <= limit {
@@ -94,7 +99,7 @@ func Clip(text string, limit int) string {
 	}
 	marker := "\n[truncated]"
 	if limit < len(marker) {
-		return strings.ToValidUTF8(text[:limit], "")
+		return UTF8Prefix(text, limit)
 	}
-	return strings.ToValidUTF8(text[:limit-len(marker)], "") + marker
+	return UTF8Prefix(text, limit-len(marker)) + marker
 }

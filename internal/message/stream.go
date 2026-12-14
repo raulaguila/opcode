@@ -14,6 +14,10 @@ type StreamPublisher interface {
 	PublishUpdate(Message)
 }
 
+// HistoryVersion covers durable changes and live snapshots across all sessions.
+// A single counter avoids retaining per-session state after a conversation closes.
+func (s *service) HistoryVersion() uint64 { return s.generation.Load() }
+
 func (s *service) PublishUpdate(msg Message) {
 	msg.UpdatedAt = time.Now().Unix()
 	snapshot := snapshotMessage(msg)
@@ -22,6 +26,7 @@ func (s *service) PublishUpdate(msg Message) {
 		s.streams = make(map[string]Message)
 	}
 	s.streams[msg.ID] = snapshot
+	s.generation.Add(1)
 	s.streamMu.Unlock()
 	s.Publish(pubsub.UpdatedEvent, snapshot)
 }
@@ -42,6 +47,7 @@ func (s *service) forgetStream(id string) {
 	s.streamMu.Lock()
 	defer s.streamMu.Unlock()
 	delete(s.streams, id)
+	s.generation.Add(1)
 }
 
 // StreamBuffer belongs to a single streaming worker. It accumulates fragments

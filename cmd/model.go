@@ -23,42 +23,7 @@ task (subtasks), title or summarizer; by default they follow the main model.`,
 	root.PersistentFlags().StringP("cwd", "c", "", "Project directory")
 	root.PersistentFlags().String("provider", "", "Only this connection (ID from opcode provider list)")
 
-	root.AddCommand(&cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "List models of the enabled connections (queries each catalog)", RunE: func(cmd *cobra.Command, _ []string) error {
-		if err := loadForSetup(cmd); err != nil {
-			return err
-		}
-		only, _ := cmd.Flags().GetString("provider")
-		found, failures := enabledCatalogs(cmd, only)
-		active := config.Get().Agents[config.AgentCoder].Model
-		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "MODEL\tCONTEXT\tUSE")
-		for _, m := range found {
-			use := "chat"
-			if m.EmbeddingOnly() {
-				use = "embedding"
-			}
-			if m.ID == active {
-				use += " · in use"
-			}
-			window := "-"
-			if m.ContextWindow >= 1000 {
-				window = fmt.Sprintf("%dk", m.ContextWindow/1000)
-			} else if m.ContextWindow > 0 {
-				window = fmt.Sprint(m.ContextWindow)
-			}
-			fmt.Fprintf(w, "%s\t%s\t%s\n", m.ID, window, use)
-		}
-		if err := w.Flush(); err != nil {
-			return err
-		}
-		for _, failure := range failures {
-			fmt.Fprintln(cmd.ErrOrStderr(), failure)
-		}
-		if len(found) == 0 && len(failures) > 0 {
-			return errors.New("no catalog answered")
-		}
-		return nil
-	}})
+	root.AddCommand(&cobra.Command{Use: "list", Args: cobra.NoArgs, Short: "List models of the enabled connections (queries each catalog)", RunE: listModels})
 
 	use := &cobra.Command{Use: "use MODEL", Args: cobra.ExactArgs(1), Short: "Choose the model opcode runs (an ID from opcode model list)", RunE: func(cmd *cobra.Command, args []string) error {
 		if err := loadForSetup(cmd); err != nil {
@@ -136,3 +101,40 @@ func enabledCatalogs(cmd *cobra.Command, only string) ([]models.Model, []string)
 }
 
 func init() { rootCmd.AddCommand(newModelCommand()) }
+
+func listModels(cmd *cobra.Command, _ []string) error {
+	if err := loadForSetup(cmd); err != nil {
+		return err
+	}
+	only, _ := cmd.Flags().GetString("provider")
+	found, failures := enabledCatalogs(cmd, only)
+	active := config.Get().Agents[config.AgentCoder].Model
+	w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "MODEL\tCONTEXT\tUSE")
+	for _, m := range found {
+		use := "chat"
+		if m.EmbeddingOnly() {
+			use = "embedding"
+		}
+		if m.ID == active {
+			use += " · in use"
+		}
+		window := "-"
+		if m.ContextWindow >= 1000 {
+			window = fmt.Sprintf("%dk", m.ContextWindow/1000)
+		} else if m.ContextWindow > 0 {
+			window = fmt.Sprint(m.ContextWindow)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", m.ID, window, use)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	for _, failure := range failures {
+		fmt.Fprintln(cmd.ErrOrStderr(), failure)
+	}
+	if len(found) == 0 && len(failures) > 0 {
+		return errors.New("no catalog answered")
+	}
+	return nil
+}

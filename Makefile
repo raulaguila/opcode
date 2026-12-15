@@ -1,10 +1,20 @@
-.PHONY: test test-desktop test-integration vet vet-desktop build build-desktop app release-local complexity staticcheck quality bench-performance bench-compile bench-compare
+.PHONY: test test-mcp mcp-image test-mcp-image test-desktop test-integration vet vet-desktop build build-desktop app release-local complexity staticcheck quality bench-performance bench-compile bench-compare
 
 test:
 	go test ./...
 
 test-desktop:
 	node --test internal/desktop/app.test.mjs
+
+test-mcp: build
+	timeout 90s python3 scripts/mcp-smoke.py ./bin/opcode
+
+mcp-image:
+	CGO_ENABLED=0 GOOS=linux go build -trimpath -o bin/opcode-mcp .
+	docker build -f deploy/mcp/Dockerfile -t opcode-mcp:local bin
+
+test-mcp-image: mcp-image
+	docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /usr/bin/bwrap opcode-mcp:local --unshare-all --ro-bind / / -- /bin/true
 
 test-integration:
 	OPCODE_LIVE_TESTS= OPCODE_LIVE_OLLAMA= go test -race -p 1 -tags integration ./...

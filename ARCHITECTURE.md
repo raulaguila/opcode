@@ -2,6 +2,27 @@
 
 Este documento descreve os limites alterados na modernização. A visão geral do restante do aplicativo permanece no README.
 
+## Delegação por MCP
+
+`cmd/mcp_serve.go` inicia [o servidor](docs/mcp-server.md). O pacote
+`internal/delegation` registra no mcp-go ferramentas tipadas de inspeção,
+execução e revisão. O transporte HTTP valida o token local ou consulta
+o servidor OAuth externo e remove a credencial antes de despachar a chamada.
+`internal/llm/mcp` continua responsável pelas conexões de saída do agente.
+
+A fila tem cancelamento por tarefa, limite de concorrência e gravação atômica
+de metadados por UUID. O processo detém um lock do diretório de estado.
+A restauração confere a configuração do projeto e marca trabalhos interrompidos.
+A sessão SQLite, o HOME e a worktree pertencem à tarefa. O processo filho usa
+a mesma CLI e o relatório JSON v1, com configuração de agente definida pelo
+operador e sem mesclar o JSON do checkout.
+
+O servidor gerencia worktrees destacadas e lê objetos Git por SHA. Cada
+validação compara a árvore antes e depois dos checks em Bubblewrap. A revisão
+corresponde à árvore, enquanto `commit` identifica o commit produzido depois.
+O comando local de aprovação vincula a operação ao estado, revisão e destino.
+Somente a branch `opcode/<task_id>` pode ser criada e enviada ao origin.
+
 ## Limites e dependências
 
 O agente consome a interface `provider.Provider`. Adaptadores privados convertem mensagens, ferramentas e streams de cada protocolo; `apiTransport` concentra HTTP e reenvios. Os SDKs de geração foram removidos. Bibliotecas de autenticação/assinatura de nuvem e a biblioteca MCP permanecem.

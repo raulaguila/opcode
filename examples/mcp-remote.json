@@ -1,0 +1,26 @@
+{
+  "listen": "0.0.0.0:4097",
+  "stateDir": "/srv/opcode/tasks",
+  "agentConfig": "/etc/opcode/agent.json",
+  "parallel": 2,
+  "timeoutSeconds": 900,
+  "maxSteps": 80,
+  "tlsCert": "/etc/opcode/fullchain.pem",
+  "tlsKey": "/etc/opcode/privkey.pem",
+  "oauth": {
+    "resource": "https://opcode.example.com:4097/mcp",
+    "issuer": "https://id.example.com",
+    "introspection": "https://id.example.com/oauth2/introspect",
+    "clientId": "opcode-resource",
+    "subject": "replace-with-operator-subject"
+  },
+  "projects": {
+    "demo": {
+      "root": "/srv/opcode/repos/demo",
+      "checks": {
+        "test": {"command": "bash scripts/test.sh", "timeout": 120000}
+      },
+      "publish": false
+    }
+  }
+}

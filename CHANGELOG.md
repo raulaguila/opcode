@@ -1,6 +1,16 @@
 # Histórico de versões
 
-## Em desenvolvimento — 2026-12-14
+## Em desenvolvimento — 2026-12-15
+
+- [Servidor MCP](docs/mcp-server.md) com 13 ferramentas para inspecionar,
+  delegar, verificar e revisar tarefas assíncronas. Cada tarefa tem uma
+  worktree Git, uma sessão e um contrato de aceitação.
+- Stdio, HTTP local com token e HTTPS com OAuth externo para um operador.
+  A publicação opcional exige aprovações separadas para commit e push.
+- [Configuração de clientes](docs/mcp-clients.md), exemplos de implantação
+  nativa e Docker e teste offline de duas rodadas no CI.
+
+## Desenvolvimento — 2026-12-14
 
 - O app aplica aprovações pelo ID correto, aceita instruções na fila no mesmo
   modo e preserva o rascunho durante o envio e a troca de conversa.

@@ -1,5 +1,9 @@
 # Contexto, instruções pendentes e extensões
 
+O [executor delegado](mcp-server.md) usa um HOME privado por tarefa e
+ignora a configuração JSON do checkout. O servidor seleciona modelo e checks.
+Revise instruções e conteúdos do repositório como dados de terceiros.
+
 ## Orçamento antes da requisição
 
 Antes de chamar o provedor, o agente contabiliza o prompt de sistema usado pelo

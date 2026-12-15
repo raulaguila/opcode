@@ -1,5 +1,9 @@
 # Navegação, validação e artefatos
 
+O [servidor de delegação](mcp-server.md#3-planejar-e-revisar) fornece
+`get_diff` e `read_file` por revisão. Compare `task_result.checks` com o
+contrato. Os checks do servidor são executados novamente após o agente.
+
 As ferramentas novas entram no catálogo progressivo do agente. Os modos Perguntar
 e Planejar podem consultar o mapa, símbolos, validações, artefatos e recursos MCP;
 renomear ou substituir símbolos só está disponível em Executar.

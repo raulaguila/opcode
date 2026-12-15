@@ -11,6 +11,12 @@ O Node.js com `node --test` é usado por `make test-desktop` e `make quality`.
 O app distribuído não exige Node.js. O CI usa Gocognit v1.3.0 com limite de
 30 por função e Staticcheck v0.8.2. Consulte [validação](validation.md).
 
+O [servidor MCP](mcp-server.md) utiliza mcp-go v1.5.0 do módulo e requer
+Linux, Git, Bash, Bubblewrap e as ferramentas dos projetos. O alvo separado
+`make test-mcp` também usa Python 3 com a biblioteca padrão, OpenSSL e `timeout`.
+A imagem opcional usa Docker e Compose. O modo HTTPS depende de um provedor
+OAuth externo com introspecção.
+
 ## Histórico da migração
 
 > **Desde 10/12/2026 o opcode não tem interface de terminal:** ele virou um

@@ -1,0 +1,5 @@
+{
+  "providers": {"local": {"baseURL": "http://127.0.0.1:11434/v1", "api": "ollama"}},
+  "models": {"local.coder": {"provider": "local", "api": "ollama", "api_model": "qwen2.5-coder:14b", "context_window": 16384, "default_max_tokens": 4096}},
+  "agents": {"coder": {"model": "local.coder"}}
+}

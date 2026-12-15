@@ -1,5 +1,9 @@
 # Avaliações repetíveis
 
+Para exercitar a delegação MCP use também `make test-mcp`. Ele chama o
+binário via stdio e HTTPS, simula Ollama e a introspecção OAuth e verifica
+uma edição e sua revisão na mesma sessão. Veja o [registro dos testes](validation.md).
+
 O comando `evaluate` prepara fixtures descartáveis e gera um relatório JSON por
 critério observável. Não escreve no repositório original, não baixa modelos e
 não inclui credenciais, respostas completas nem conteúdos de arquivos no

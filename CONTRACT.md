@@ -5,7 +5,16 @@
 
 accepted
 
-## Comportamento vigente em 14/12/2026
+## Comportamento vigente em 15/12/2026
+
+- A [delegação MCP](docs/mcp-server.md) exige projeto cadastrado, base Git
+  atual, ID de requisição, objetivo, plano e critérios de aceitação. Repetir
+  o contrato com o mesmo ID recupera a tarefa.
+- Cada tarefa escreve numa worktree própria. O servidor só oferece `review`
+  com mudanças, conclusão do agente e verificações aprovadas na mesma árvore.
+  Novas rodadas recebem a revisão conferida pelo cliente.
+- A publicação é opcional. Cada commit e push exige aprovação local própria.
+  O acesso remoto usa HTTPS, OAuth e um operador por instalação.
 
 - A CLI executa pedidos e `opcode app` oferece a janela. Ambos usam os mesmos
   serviços Go, configuração e histórico. [Interfaces](docs/interfaces.md)

@@ -1,5 +1,9 @@
 # Compatibilidade da mudança para Opcode
 
+O [serviço MCP](mcp-server.md) é opcional e usa um arquivo de configuração
+próprio. A instalação existente continua funcionando sem migração. Reserve
+um estado novo para a delegação, separado do banco e do HOME pessoais.
+
 O módulo Go agora é `github.com/raulaguila/opcode` e o executável se chama
 `opcode`. Instalações novas usam os nomes Opcode. A aplicação mantém caminhos e
 variáveis anteriores como aliases de leitura. A inicialização normal adota o JSON

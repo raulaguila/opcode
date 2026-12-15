@@ -1018,6 +1018,11 @@ func loadTrustedProjectConfiguration(workingDir string) (trustedConfigSettings, 
 	if err := viper.Unmarshal(&trusted); err != nil {
 		return trusted, err
 	}
+	// A delegated CLI runs with a private, administrator-defined configuration.
+	// Do not let checkout settings override required checks or enable checkpoints.
+	if os.Getenv("OPCODE_DELEGATED_WORKER") == "1" {
+		return trusted, nil
+	}
 	// Load and merge local config
 	agents, err := mergeLocalConfig(workingDir)
 	if err != nil {

@@ -15,8 +15,11 @@ import (
 
 func newMCPCommand() *cobra.Command {
 	var cwd string
-	root := &cobra.Command{Use: "mcp", Short: "Add, list and remove MCP servers; log in to OAuth ones",
-		Long: `MCP servers give the agent tools: the same servers Claude, ChatGPT and other
+	root := &cobra.Command{Use: "mcp", Short: "Host the coding agent over MCP or manage external MCP connections",
+		Long: `Use opcode mcp serve --config FILE to expose coding tasks to MCP clients.
+Use opcode mcp approve to authorize publication locally after review.
+
+MCP servers give the agent tools: the same servers Claude, ChatGPT and other
 clients use as plugins work here with every provider and model. A server runs as a
 local command (stdio) or is reached at a URL (http or sse). Its tools still ask for
 approval, and secrets come from environment variables, never the command line.
@@ -37,7 +40,7 @@ grants no permission to run tools.`,
 		}
 		root.AddCommand(c)
 	}
-	root.AddCommand(newMCPAddCommand(),
+	root.AddCommand(newMCPServeCommand(), newMCPApproveCommand(), newMCPAddCommand(),
 		&cobra.Command{Use: "list", Short: "List MCP servers; secrets are never shown", Args: cobra.NoArgs,
 			RunE: func(c *cobra.Command, _ []string) error { return listMCP(c, cwd) }},
 		&cobra.Command{Use: "remove SERVER", Short: "Remove an MCP server", Args: cobra.ExactArgs(1),

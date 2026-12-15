@@ -1,5 +1,9 @@
 # Ferramentas, execução e permissões
 
+O [servidor MCP](mcp-server.md#3-planejar-e-revisar) oferece 13 operações
+ao planejador. O cliente escolhe uma tarefa e uma revisão. A execução de
+comandos fica com o agente isolado e os checks definidos pelo operador.
+
 O agente de código e o agente de pesquisa recebem ferramentas através de `SecureTool`. Essa camada instala a política de arquivos e remove valores conhecidos de credenciais das respostas, metadados e erros. O agente de pesquisa recebe apenas leitura, busca, navegação LSP e inspeção Git. Não recebe edição, shell, verificações nem processos.
 
 ## Configuração única do usuário

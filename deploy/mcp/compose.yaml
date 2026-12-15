@@ -1,0 +1,22 @@
+services:
+  opcode:
+    image: opcode-mcp:local
+    init: true
+    restart: unless-stopped
+    user: "${OPCODE_UID:-10001}:${OPCODE_GID:-10001}"
+    ports:
+      - "4097:4097"
+    environment:
+      OPCODE_MCP_CLIENT_SECRET: ${OPCODE_MCP_CLIENT_SECRET:?Set OAuth introspection secret}
+    volumes:
+      - /etc/opcode:/etc/opcode:ro
+      - /srv/opcode/repos:/srv/opcode/repos
+      - /srv/opcode/tasks:/srv/opcode/tasks
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    cpus: 4
+    mem_limit: 4g

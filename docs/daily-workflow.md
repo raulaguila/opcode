@@ -1,5 +1,9 @@
 # Configurar e trabalhar com o Opcode
 
+Para [delegar a partir do chat](mcp-clients.md), guarde o `task_id`. Use
+`task_status` para acompanhar e `task_result` com `get_diff` para revisar.
+Se a conversa mudar, `list_tasks` recupera IDs recentes do projeto.
+
 ## Primeiro acesso
 
 Ao iniciar, o Opcode cria `~/.opcode/config.json` quando ausente: preserva o JSON

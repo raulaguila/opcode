@@ -1,5 +1,9 @@
 # Configurar provedores e escolher o modelo
 
+Para o [agente de servidor](mcp-server.md), indique um arquivo dedicado
+em `agentConfig`. Adapte o [exemplo Ollama](../examples/mcp-agent.json)
+e confira se o modelo atende a chamadas de ferramentas no servidor.
+
 Configure uma vez em `~/.opcode/config.json` (ou no arquivo global já utilizado
 pelo aplicativo). A conexão é global. O projeto pode selecionar um modelo de
 provedor configurado globalmente, mas não redefinir endpoints e credenciais.

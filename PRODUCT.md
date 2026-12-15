@@ -17,6 +17,12 @@ Git são opcionais e preservam mudanças preparadas fora da tarefa.
 Consulte [Terminal e app](docs/interfaces.md) para os controles disponíveis e
 [o contrato](CONTRACT.md) para as garantias de execução.
 
+O [fluxo delegado](docs/mcp-clients.md) permite planejar e revisar na
+conversa com ChatGPT, Claude ou Codex enquanto o Opcode implementa e testa
+em um servidor Linux. O operador escolhe projetos, modelo, limites e
+verificações. As mudanças ficam disponíveis para revisão antes de qualquer
+publicação. Cada instalação atende um operador.
+
 ## Histórico das propostas e entregas
 
 Os registros abaixo preservam requisitos de etapas anteriores, inclusive

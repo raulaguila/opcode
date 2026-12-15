@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "opcode": {
+      "command": "/usr/local/bin/opcode",
+      "args": ["mcp", "serve", "--stdio", "--config", "/etc/opcode/server.json"]
+    }
+  }
+}

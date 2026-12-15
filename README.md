@@ -5,6 +5,12 @@ terminal ou use `opcode app` para conversar, acompanhar o plano e enfileirar
 instruções. A CLI e o app compartilham configuração e histórico do projeto.
 Veja o [índice da documentação](docs/README.md).
 
+Para planejar e revisar pelo **ChatGPT, Claude ou Codex**, use
+[`opcode mcp serve`](docs/mcp-server.md). O agente no servidor implementa o
+plano em uma worktree separada. O cliente recebe o diff e os resultados dos
+testes e pode pedir correções na mesma sessão. Veja como
+[conectar o cliente](docs/mcp-clients.md).
+
 O suporte a Ollama inclui o protocolo nativo e APIs compatíveis com OpenAI.
 Servidores compatíveis personalizados usam uma conexão própria, com TLS inseguro
 opcional por conexão. Veja [a configuração](docs/model-selection.md#servidor-openai-compatible-e-tls).
@@ -273,6 +279,7 @@ mais recentemente. Se nenhuma servir, inicia uma nova. `--resume` e
 | Revisar edições | `/changes`, `/undo` e `/redo` no app. |
 | Retomar e exportar | `opcode continue` ou `Ctrl+S` no app para abrir, renomear, arquivar e exportar. |
 | Gerenciar contexto e busca | `/context` e `/compact` no app, `opcode index` e `opcode doctor --languages --json` na CLI. |
+| Delegar programação ao servidor | [`opcode mcp serve --config ARQUIVO`](docs/mcp-server.md) |
 | Integrar ferramentas | `opcode mcp`, `opcode skill`, LSP e hooks opcionais. |
 | Acompanhar outra instância | `opcode watch` para leitura ou `opcode serve` e `opcode attach` para interação. |
 | Avaliar o agente | `opcode evaluate` com fixtures locais ou testes reais optativos. |
@@ -306,8 +313,20 @@ Para manter a aplicação e os PTYs abertos enquanto um cliente desconecta, use
 `opcode serve` e `opcode attach`. A autenticação vem de `OPCODE_SERVER_TOKEN`;
 o servidor aceita somente loopback e nunca autoaprova ferramentas. Leia o
 [guia do servidor e OAuth](docs/server-and-auth.md) antes de usar a API.
-Servidores MCP (os mesmos que Claude e ChatGPT usam como plugins) e skills
-valem para qualquer provedor:
+
+Para oferecer o Opcode como servidor MCP, adapte a [configuração do agente](examples/mcp-agent.json)
+e a [configuração local](examples/mcp-server.json). Em Linux com Bubblewrap,
+um cliente local pode iniciar o processo assim.
+
+```sh
+opcode mcp serve --stdio --config /etc/opcode/server.json
+```
+
+Clientes de nuvem usam [HTTPS e OAuth](docs/mcp-server.md#2-escolher-o-transporte).
+Commit e push vêm desativados e exigem aprovações locais separadas.
+
+Para usar o Opcode como cliente de outros servidores MCP e instalar skills,
+use os comandos de integração abaixo.
 
 ```sh
 opcode mcp add arquivos -- npx -y @modelcontextprotocol/server-filesystem ~/docs
@@ -361,7 +380,7 @@ encurtar saídas antigas. Se ainda faltar espaço, o agente pode chamar o modelo
 de resumo e continuar a tarefa, com custo adicional. O app oferece `/context`
 e `/compact`. Veja os [limites de execução](docs/agent-runtime.md).
 
-MCP não inicia processos ou rede ao cadastrar/abrir a aplicação. Descoberta e
+O cliente MCP não inicia processos ou rede ao cadastrar/abrir a aplicação. Descoberta e
 chamadas acontecem sob demanda, com aprovação e prazos. Alterações no cadastro
 valem para a próxima chamada. Servidores LSP ativos são atualizados no próximo
 início. Credenciais conhecidas são redigidas, mas esse mecanismo não identifica
@@ -402,6 +421,8 @@ as APIs reais. `make quality` reúne complexidade, Staticcheck, vet, a suíte co
 `make test-integration`. Este último executa as regressões determinísticas com
 a tag `integration` e detector de corridas, com os opt-ins de serviços reais
 desativados. O CI executa essas duas suítes e verifica o inventário de linguagens.
+O CI também executa `make test-mcp` com um modelo local simulado, Git,
+Bubblewrap, Python 3, OpenSSL e `timeout`. Veja [validação](docs/validation.md).
 Para regenerar o código SQLC, consulte `internal/db/generate.go`: o pós-processador
 reproduzível de prepared statements mantém os métodos gerados dentro do limite.
 

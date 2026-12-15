@@ -1,5 +1,10 @@
 # Arquivos de distribuição locais
 
+O binário comum inclui `opcode mcp serve`. Para um servidor Linux, veja
+a [instalação nativa](mcp-server.md#serviço-systemd) e a
+[imagem Docker](mcp-server.md#docker). `make mcp-image` gera a imagem local.
+`make test-mcp-image` verifica também os namespaces necessários.
+
 O build normal é `go build -trimpath -o bin/opcode .`. Para gerar arquivos de
 distribuição e SHA256 sem tags, push ou publicação:
 

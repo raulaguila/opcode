@@ -1,0 +1,23 @@
+[Unit]
+Description=Opcode MCP delegation server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=opcode
+Group=opcode
+EnvironmentFile=/etc/opcode/mcp.env
+ExecStart=/usr/local/bin/opcode mcp serve --config /etc/opcode/server.json
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/opcode/repos /srv/opcode/tasks
+UMask=0077
+TasksMax=512
+MemoryMax=4G
+CPUQuota=400%
+
+[Install]
+WantedBy=multi-user.target

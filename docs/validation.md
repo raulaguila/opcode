@@ -5,6 +5,37 @@ transações, persistência, contexto, extensões e fluxos da interface. As aval
 com um modelo real medem outra coisa: se esse modelo consegue cumprir os
 critérios de uma tarefa usando a aplicação. Um resultado não substitui o outro.
 
+## Servidor de delegação MCP — 15/12/2026
+
+Verificação em Linux amd64. O [guia do servidor](mcp-server.md) descreve
+o isolamento e o [guia de clientes](mcp-clients.md) cobre a conexão.
+
+```sh
+make quality
+go test -race -count=1 ./internal/delegation
+make test-mcp
+go run ./scripts/language-docs -check
+go run ./cmd/schema | diff -u opcode-schema.json -
+make vet-desktop build-desktop
+go run ./scripts/platform-smoke -binary ./bin/opcode
+./bin/opcode evaluate
+```
+
+| Área | Resultado observado |
+| --- | --- |
+| Qualidade | Gocognit, Staticcheck, vet, testes Go, integração com `-race` e três testes JavaScript passaram |
+| Delegação | Contratos, deduplicação, caminhos privados, filtros Git, cancelamento, restauração, revisão, revalidação, recusa de uma árvore alterada após aprovação e publicação em repositório local descartável |
+| Transporte | Streamable HTTP com token local, descoberta OAuth e recusa de Host, Origin, escopo, emissor, operador, validade ou audiência incompatíveis |
+| Ponta a ponta | Binário de produção por stdio e HTTPS local com certificado temporário. As duas execuções descobriram 13 ferramentas, editaram uma worktree, retomaram a sessão após feedback, mudaram a revisão e passaram pelos checks. O checkout original permaneceu intacto |
+| Aplicativo e contratos | Compilação e vet da janela, smoke da CLI, geração do schema e inventário de linguagens passaram. `evaluate` validou os 16 contratos offline |
+| Implantação | A imagem Docker foi construída e a configuração do Compose foi validada. `make test-mcp-image` falhou no teste de namespaces do Bubblewrap no Docker local. O isolamento funcionou na execução nativa |
+
+O teste de ponta a ponta usa clientes de teste, um Ollama simulado e um
+endpoint de introspecção simulado. A emissão real de tokens, login nas
+plataformas, implantação pública, operação contínua via systemd e qualidade
+de um modelo real estão fora desses resultados. A etapa `make test-mcp`
+roda separadamente no CI.
+
 ## CLI, app, checkpoints e documentação — 14/12/2026
 
 Verificação local em Linux amd64 com Go 1.27.5 e Node.js 24.15.0. Os comandos

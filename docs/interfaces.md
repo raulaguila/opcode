@@ -1,5 +1,9 @@
 # Terminal e app
 
+Para iniciar tarefas de outra conversa, use a [interface MCP](mcp-clients.md).
+O servidor de delegação pode rodar sem janela e expõe ferramentas próprias
+de inspeção, revisão e cancelamento.
+
 ## Primeiro uso
 
 Use `opcode app` para configurar uma conexão e escolher um modelo ou siga o

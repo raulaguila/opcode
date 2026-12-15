@@ -1,0 +1,18 @@
+{
+  "listen": "127.0.0.1:4097",
+  "stateDir": "/srv/opcode/tasks",
+  "agentConfig": "/etc/opcode/agent.json",
+  "parallel": 2,
+  "timeoutSeconds": 900,
+  "maxSteps": 80,
+  "maxCost": 0,
+  "projects": {
+    "demo": {
+      "root": "/srv/opcode/repos/demo",
+      "checks": {
+        "test": {"command": "bash scripts/test.sh", "timeout": 120000}
+      },
+      "publish": false
+    }
+  }
+}

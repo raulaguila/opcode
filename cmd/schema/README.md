@@ -2,6 +2,10 @@
 
 This tool generates a JSON Schema for the Opcode configuration file. The schema can be used to validate configuration files and provide autocompletion in editors that support JSON Schema.
 
+The [MCP server](../../docs/mcp-server.md) uses a separate configuration
+file checked by `internal/delegation.Load`. The agent model settings in
+[the worker example](../../examples/mcp-agent.json) use the Opcode schema.
+
 ## Usage
 
 ```bash

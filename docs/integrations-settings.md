@@ -1,5 +1,9 @@
 # Integrações MCP e LSP
 
+Este guia cobre o Opcode como cliente. Para **oferecer o agente** ao
+ChatGPT, Claude ou Codex, configure [`opcode mcp serve`](mcp-server.md)
+e cadastre o endereço no [cliente planejador](mcp-clients.md).
+
 No [app](interfaces.md), abra Configurações › Integrações para consultar os
 serviços configurados e ativar servidores de linguagem detectados. Para
 gerenciar MCP, use `opcode mcp` ou edite o arquivo global.

@@ -2,9 +2,15 @@
 
 Prepare o [servidor](mcp-server.md) e escolha o endereço conforme o cliente.
 Para o ChatGPT e o Claude na web, neste guia usaremos
-`https://opcode.example.com:4097/mcp`. Substitua pelo domínio real, inclusive
+`https://opcode.example.com/mcp`. Substitua pelo domínio real, inclusive
 no recurso OAuth. Uma conta de chat não configura o modelo executor. O servidor
 pode usar Ollama ou um provedor configurado separadamente.
+
+A [instalação automática](installation-server.md#4-conectar-chatgpt-e-claude)
+cria `opcode-chatgpt` e `opcode-claude`. Selecione um cliente já registrado
+e configure seu segredo na tela de autenticação de cada plataforma. Faça login
+com `operator`. O cliente `opcode-resource` é reservado à introspecção.
+O Claude exige a porta pública **443**. Use a URL sem porta explícita.
 
 ## ChatGPT na web
 
@@ -17,6 +23,9 @@ ações de escrita. Acesso somente de leitura permite inspeção, mas impede
 1. Em **Plugins**, use **+** e **Add custom MCP server**. Dê o nome Opcode.
 2. Em **Connection**, informe a URL pública completa. Selecione OAuth e configure
    o cliente no seu provedor de identidade conforme a tela de conexão.
+   Se a URL de retorno informada diferir da inicial, execute
+   `sudo python3 scripts/install_opcode.py --set-chatgpt-redirect URL`
+   no servidor instalado antes de iniciar a autorização.
 3. Autentique o operador mapeado em `oauth.subject`. Revise as ferramentas
    descobertas e mantenha as confirmações de escrita. Teste em conversa privada
    antes de decidir a distribuição.
@@ -35,11 +44,16 @@ alcançar o servidor a partir da infraestrutura do Claude.
 
 ## Claude Code
 
+Os comandos de terminal a seguir pressupõem um cliente OAuth compatível
+com o provedor configurado. O instalador provisiona retornos para os dois
+chats web. Para Claude Code e Codex, registre clientes apropriados no provedor
+ou use as alternativas locais descritas abaixo.
+
 Com o [cliente MCP do Claude Code](https://code.claude.com/docs/en/mcp),
 cadastre o servidor HTTPS e conclua a autorização em `/mcp`.
 
 ```sh
-claude mcp add --transport http opcode https://opcode.example.com:4097/mcp
+claude mcp add --transport http opcode https://opcode.example.com/mcp
 claude mcp list
 ```
 
@@ -58,7 +72,7 @@ entre processos stdio e um serviço HTTP simultaneamente.
 
 Para OAuth, adicione a seção do [exemplo TOML](../examples/codex-mcp.toml)
 a `~/.codex/config.toml` e atualize a URL. Execute `codex mcp login opcode`
-e confira `codex mcp list`. Para HTTP local use a seção abaixo no lugar da
+e confira `codex mcp list`. Para uma instância HTTP local independente, use a seção abaixo no lugar da
 remota e forneça ao Codex a mesma variável de ambiente do servidor.
 
 ```toml

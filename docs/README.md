@@ -10,6 +10,7 @@ opções o seu binário aceita, execute `opcode --help` e `opcode help run`.
 | --- | --- |
 | Executar, continuar ou auditar uma tarefa | [Fluxo diário](daily-workflow.md) e [modos, contrato e limites](agent-runtime.md) |
 | Trabalhar na janela | [Telas e atalhos](interfaces.md) e [raciocínio e cópia](model-and-clipboard.md) |
+| Instalar o servidor completo | [Ollama, Keycloak e HTTPS com o instalador](installation-server.md) |
 | Planejar e revisar pelo ChatGPT, Claude ou Codex | [Servidor MCP](mcp-server.md), [clientes](mcp-clients.md) e [instruções para o planejador](../examples/mcp-planner.md) |
 | Automatizar | [Saída JSON e códigos de saída](../README.md#automação) |
 | Escolher um provedor | [Modelos e perfis](model-selection.md) e [cofre nativo](native-vault.md) |

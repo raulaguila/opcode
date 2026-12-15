@@ -4,6 +4,12 @@ O [serviço MCP](mcp-server.md) é opcional e usa um arquivo de configuração
 próprio. A instalação existente continua funcionando sem migração. Reserve
 um estado novo para a delegação, separado do banco e do HOME pessoais.
 
+O [instalador automático](installation-server.md) é para máquinas dedicadas
+novas. Para migrar uma URL remota anterior, publique em 443 e atualize em
+conjunto `oauth.resource`, a audiência no provedor, o proxy e os clientes.
+Remova o sufixo `:4097` da URL externa e reautorize as conexões. A porta
+interna e o HTTP de loopback podem continuar em 4097.
+
 O módulo Go agora é `github.com/raulaguila/opcode` e o executável se chama
 `opcode`. Instalações novas usam os nomes Opcode. A aplicação mantém caminhos e
 variáveis anteriores como aliases de leitura. A inicialização normal adota o JSON

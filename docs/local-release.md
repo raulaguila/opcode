@@ -1,9 +1,15 @@
 # Arquivos de distribuição locais
 
 O binário comum inclui `opcode mcp serve`. Para um servidor Linux, veja
-a [instalação nativa](mcp-server.md#serviço-systemd) e a
+o [instalador com HTTPS](installation-server.md), a [instalação nativa](mcp-server.md#serviço-systemd) e a
 [imagem Docker](mcp-server.md#docker). `make mcp-image` gera a imagem local.
 `make test-mcp-image` verifica também os namespaces necessários.
+
+O alvo `make package-installer` usa GNU tar para gerar o pacote Linux
+AMD64 em `bin/opcode-server-linux-amd64.tar.gz` e seu SHA256. Use
+`INSTALL_ARCH=arm64` para o pacote ARM64. O pacote contém binário, scripts,
+modelos de configuração e guias. As credenciais são geradas no destino.
+Veja [transferência e instalação](installation-server.md#transferir-o-pacote-opcional).
 
 O build normal é `go build -trimpath -o bin/opcode .`. Para gerar arquivos de
 distribuição e SHA256 sem tags, push ou publicação:

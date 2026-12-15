@@ -5,6 +5,10 @@ Para receber tarefas do ChatGPT, Claude ou Codex, use
 O modo remoto exige HTTPS e um provedor OAuth com introspecção. Esses
 segredos e endpoints são separados dos de `opcode serve` e `opcode mcp login`.
 
+O [instalador com Keycloak](installation-server.md) mantém o serviço MCP
+atrás de HTTPS na porta 443. As credenciais dos clientes, do operador e
+da introspecção ficam separadas. O realm administrativo é local.
+
 > `opcode serve` é a API para clientes como `opcode attach`. O app gráfico
 > (`opcode app`) tem um servidor próprio, só para a sua janela, descrito em
 > [Terminal e app](interfaces.md#segurança-do-app).

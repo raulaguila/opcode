@@ -49,6 +49,8 @@ jobs:
         run: |
           go test -race -p 1 -tags integration ./...
           go vet -tags integration ./...
+      - name: Validate installation plan and server templates
+        run: make test-installer
       - name: Exercise MCP delegation with a local model fixture
         run: make test-mcp
       - name: Verify complexity and static analysis

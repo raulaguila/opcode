@@ -1,0 +1,58 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name @DOMAIN@ @AUTH@;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/opcode-acme; }
+    location / { return 404; }
+}
+
+# TLS
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name @DOMAIN@;
+    if ($host != @DOMAIN@) { return 421; }
+    ssl_certificate /etc/letsencrypt/live/opcode-mcp/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/opcode-mcp/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    client_max_body_size 64k;
+    location / {
+        proxy_pass https://127.0.0.1:4097;
+        proxy_ssl_server_name on;
+        proxy_ssl_name @DOMAIN@;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 4;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_set_header Host @DOMAIN@;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 120s;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name @AUTH@;
+    if ($host != @AUTH@) { return 421; }
+    ssl_certificate /etc/letsencrypt/live/opcode-mcp/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/opcode-mcp/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    proxy_set_header Host @AUTH@;
+    proxy_set_header X-Forwarded-Host @AUTH@;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Port 443;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Prefix "";
+    proxy_set_header Forwarded "";
+    location /realms/opcode/ { proxy_pass http://127.0.0.1:18080; }
+    location /resources/ { proxy_pass http://127.0.0.1:18080; }
+    location = /.well-known/oauth-authorization-server/realms/opcode {
+        proxy_pass http://127.0.0.1:18080/realms/opcode/.well-known/openid-configuration;
+    }
+    location / { return 404; }
+}

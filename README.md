@@ -20,6 +20,28 @@ O código deste fork é desenvolvido em
 `develop`. A qualidade das respostas depende do modelo, do contexto e das
 verificações executadas; os recursos disponíveis não garantem correção geral.
 
+## Instalar o servidor para ChatGPT e Claude
+
+Em um servidor Linux dedicado com dois domínios e portas 80 e 443 disponíveis,
+siga o [guia de instalação](docs/installation-server.md). A prévia abaixo
+funciona sem privilégios. Substitua os valores, confira o plano e use `sudo`
+sem `--dry-run` para instalar.
+
+```sh
+python3 scripts/install_opcode.py --dry-run \
+  --domain opcode.example.com --auth-domain auth.example.com \
+  --email operador@example.com
+```
+
+Para [transferir um pacote](docs/installation-server.md#transferir-o-pacote-opcional)
+com o binário Linux já compilado, execute `make package-installer`.
+
+O instalador configura Opcode e Ollama como serviços nativos, Keycloak e
+PostgreSQL no Docker, Nginx em HTTPS 443 e renovação pelo Certbot.
+Cadastre `https://opcode.example.com/mcp` nos [dois clientes](docs/mcp-clients.md).
+A conta `operator` é compartilhada pelo mesmo usuário e cada cliente tem
+sua própria credencial OAuth.
+
 ## Instalar e executar
 
 Use Go 1.27 ou posterior para compilar o checkout. O módulo recomenda a toolchain
@@ -417,7 +439,8 @@ busca completa, imagens e tokenizer reconhecido.
 O limite é 30 por função, incluindo testes e código gerado, sem exclusões.
 Staticcheck cobre também os arquivos com a tag `integration`, sem executar
 as APIs reais. `make quality` reúne complexidade, Staticcheck, vet, a suíte comum,
-`make test-desktop` (JavaScript, requer Node.js com `node --test`) e
+`make test-desktop` (JavaScript, requer Node.js com `node --test`),
+`make test-installer` (Python 3.10 ou superior) e
 `make test-integration`. Este último executa as regressões determinísticas com
 a tag `integration` e detector de corridas, com os opt-ins de serviços reais
 desativados. O CI executa essas duas suítes e verifica o inventário de linguagens.

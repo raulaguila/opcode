@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     user: "${OPCODE_UID:-10001}:${OPCODE_GID:-10001}"
     ports:
-      - "4097:4097"
+      - "443:4097"
     environment:
       OPCODE_MCP_CLIENT_SECRET: ${OPCODE_MCP_CLIENT_SECRET:?Set OAuth introspection secret}
     volumes:

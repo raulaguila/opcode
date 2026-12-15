@@ -12,6 +12,11 @@ pode fechar a conversa e voltar pelo ID se o serviço HTTP continuar rodando.
 | `opcode mcp add` e `login` | [Conectar o Opcode a ferramentas de terceiros](integrations-settings.md) |
 | `opcode serve` e `attach` | [Manter uma sessão interativa local](server-and-auth.md) |
 
+Para uma máquina dedicada, o [instalador automático](installation-server.md)
+prepara Ollama, Keycloak, PostgreSQL e HTTPS na porta 443. Se já instalou
+por esse fluxo, passe para [planejamento e revisão](#3-planejar-e-revisar).
+As etapas de preparação abaixo atendem instalações manuais.
+
 ## 1. Preparar o servidor
 
 Use Linux com Git, Bash, ripgrep e Bubblewrap com namespaces de usuário.
@@ -102,9 +107,11 @@ login, autorização com PKCE, registro de clientes, emissão e renovação de t
 Configure os clientes e respectivos retornos conforme cada plataforma.
 
 1. Defina `oauth.resource` como a URL HTTPS pública exata terminada em `/mcp`.
-   O exemplo usa a porta 4097. Se publicar pela porta 443, ajuste a URL, o
-   certificado e o encaminhamento de TLS. Preserve o Host público e use TLS
-   até o processo. `tlsCert` e `tlsKey` são obrigatórios com OAuth.
+   Publique em **443** e omita a porta na URL. A porta 4097 do exemplo é
+   interna. Com Nginx no mesmo host, use `listen` igual a `127.0.0.1:4097`
+   e encaminhe HTTPS preservando Host e SNI, como no
+   [modelo do proxy](../deploy/mcp/https.conf.in). Use `tlsCert` e `tlsKey`
+   mesmo atrás do proxy. Bloqueie 4097 para acesso externo.
 2. Defina `issuer`, `introspection`, `clientId` e `subject`. O `clientId` é da
    credencial de introspecção do Opcode. Armazene `OPCODE_MCP_CLIENT_SECRET`
    no ambiente do serviço. Os clientes de chat usam suas próprias credenciais.
@@ -118,8 +125,8 @@ Configure os clientes e respectivos retornos conforme cada plataforma.
    e o desafio HTTP antes de cadastrar os [clientes](mcp-clients.md).
 
 ```sh
-curl -fsS https://opcode.example.com:4097/.well-known/oauth-protected-resource/mcp
-curl -i https://opcode.example.com:4097/mcp
+curl -fsS https://opcode.example.com/.well-known/oauth-protected-resource/mcp
+curl -i https://opcode.example.com/mcp
 ```
 
 O primeiro retorna o recurso, emissor e escopo. O segundo deve responder
@@ -275,7 +282,10 @@ o Bubblewrap sem privilégios. **Se o teste falhar, use a instalação nativa.**
 O Docker deste ambiente de validação bloqueou namespaces aninhados. O servidor
 recusa iniciar sem isolamento. Mantenha as proteções do contêiner.
 
-O [Compose](../deploy/mcp/compose.yaml) espera configuração remota com TLS,
+O [Compose opcional](../deploy/mcp/compose.yaml) publica a porta 443 do
+host na 4097 do contêiner. É uma alternativa para o executor em um host sem
+Nginx em 443. O instalador usa outro [Compose](../deploy/mcp/identity.yaml),
+específico para a identidade. O executor em contêiner exige configuração remota com TLS,
 `OPCODE_MCP_CLIENT_SECRET` disponível no ambiente e acesso aos volumes pelos
 UID/GID configurados (10001 por padrão). Preserve os caminhos absolutos das
 worktrees. O [Dockerfile](../deploy/mcp/Dockerfile) inclui Git, Bash, ripgrep,

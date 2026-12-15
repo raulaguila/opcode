@@ -7,6 +7,10 @@ accepted
 
 ## Comportamento vigente em 15/12/2026
 
+- A [instalação automatizada](docs/installation-server.md) separa os
+  domínios de identidade e MCP, expõe HTTPS em 443 e mantém o executor, o
+  modelo e a administração da identidade em endereços internos. A retomada
+  preserva as credenciais e os projetos configurados.
 - A [delegação MCP](docs/mcp-server.md) exige projeto cadastrado, base Git
   atual, ID de requisição, objetivo, plano e critérios de aceitação. Repetir
   o contrato com o mesmo ID recupera a tarefa.

@@ -2,6 +2,9 @@
 
 ## Em desenvolvimento — 2026-12-15
 
+- [Instalador do servidor](docs/installation-server.md) com prévia, retomada,
+  validação, Ollama local, Keycloak, PostgreSQL e HTTPS na porta 443.
+  Configuração dos dois clientes OAuth e renovação automática do certificado.
 - [Servidor MCP](docs/mcp-server.md) com 13 ferramentas para inspecionar,
   delegar, verificar e revisar tarefas assíncronas. Cada tarefa tem uma
   worktree Git, uma sessão e um contrato de aceitação.

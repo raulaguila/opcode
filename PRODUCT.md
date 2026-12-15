@@ -23,6 +23,10 @@ em um servidor Linux. O operador escolhe projetos, modelo, limites e
 verificações. As mudanças ficam disponíveis para revisão antes de qualquer
 publicação. Cada instalação atende um operador.
 
+O [instalador de servidor](docs/installation-server.md) prepara um host
+dedicado com Ollama, dois clientes OAuth e um projeto de demonstração.
+O operador configura o DNS, conecta cada chat e valida a primeira tarefa.
+
 ## Histórico das propostas e entregas
 
 Os registros abaixo preservam requisitos de etapas anteriores, inclusive

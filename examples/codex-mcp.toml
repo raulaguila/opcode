@@ -1,2 +1,2 @@
 [mcp_servers.opcode]
-url = "https://opcode.example.com:4097/mcp"
+url = "https://opcode.example.com/mcp"

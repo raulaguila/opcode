@@ -17,6 +17,13 @@ Linux, Git, Bash, Bubblewrap e as ferramentas dos projetos. O alvo separado
 A imagem opcional usa Docker e Compose. O modo HTTPS depende de um provedor
 OAuth externo com introspecção.
 
+O [instalador](installation-server.md) exige Python 3.10+ e systemd. APT
+fornece Docker com Compose, Nginx, Certbot e dependências do host. O build
+usa `golang:1.27-bookworm` ou `--binary`. Ollama v0.40.22 tem verificação
+SHA256 para Linux amd64 e arm64. O serviço de identidade utiliza Keycloak
+26.8.2 e PostgreSQL 17. `make test-installer` é offline. `make test-identity`
+também exige Docker Compose, OpenSSL e as imagens do Nginx e da identidade.
+
 ## Histórico da migração
 
 > **Desde 10/12/2026 o opcode não tem interface de terminal:** ele virou um

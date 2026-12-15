@@ -2,6 +2,21 @@
 
 Este documento descreve os limites alterados na modernização. A visão geral do restante do aplicativo permanece no README.
 
+## Instalação do servidor
+
+O [instalador](scripts/install_opcode.py) valida a máquina, prepara os
+serviços nativos e delega o provisionamento do realm ao
+[módulo de identidade](scripts/opcode_identity.py). Nginx termina o HTTPS
+público em 443 e valida novamente o certificado do Opcode em 4097. O segundo
+domínio atende login e descoberta do Keycloak, pela porta local 18080. O
+PostgreSQL permanece na rede do Compose. O Ollama atende em loopback.
+
+A criação do realm precede a inclusão do escopo `opcode` para preservar o
+escopo padrão `basic` e o identificador `sub`. A audiência inclui a URL do
+recurso e o cliente confidencial de introspecção. A manutenção da identidade
+usa a API administrativa por loopback. O [guia operacional](docs/installation-server.md)
+cobre o estado privado, a renovação do certificado e a retomada.
+
 ## Delegação por MCP
 
 `cmd/mcp_serve.go` inicia [o servidor](docs/mcp-server.md). O pacote

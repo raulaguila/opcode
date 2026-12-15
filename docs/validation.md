@@ -5,6 +5,36 @@ transações, persistência, contexto, extensões e fluxos da interface. As aval
 com um modelo real medem outra coisa: se esse modelo consegue cumprir os
 critérios de uma tarefa usando a aplicação. Um resultado não substitui o outro.
 
+## Instalação do servidor — 15/12/2026
+
+Os testes do [instalador](installation-server.md) usam dois alvos separados.
+
+```sh
+make test-installer
+make test-identity
+```
+
+- `make test-installer` passou com oito testes offline sobre configuração,
+  entradas inválidas, clientes, projetos, sigilo, retomada e proxy. O alvo
+  também verifica a sintaxe do hook e integra `make quality` e o CI.
+- A integração opcional com Docker validou `nginx -t` nas duas fases com
+  certificado temporário. Keycloak 26.8.2 e PostgreSQL 17 reais rodaram em
+  contêineres descartáveis. A segunda execução preservou o UUID. O teste
+  trocou o retorno do ChatGPT, simulou os dois clientes e confirmou código
+  de autorização, PKCE e introspecção com usuário, escopo e audiências.
+  O teste define a senha pelo administrador em lugar da primeira troca interativa.
+- O build em `golang:1.27-bookworm` gerou um binário Linux e executou a ajuda
+  de `mcp serve`. A suíte MCP passou por stdio e HTTPS com modelo simulado.
+- `make package-installer` gerou o pacote AMD64. Foram verificados o
+  SHA256, a extração, o reconhecimento do binário pela prévia e a ajuda
+  da CLI. O `systemd-analyze verify` validou a sintaxe das duas unidades
+  temporárias com os caminhos dos executáveis substituídos por `/usr/bin/true`.
+
+O host de desenvolvimento não recebeu uma instalação privilegiada. Permanecem
+para validação no destino a instalação completa com APT e systemd, a emissão
+e renovação públicas do certificado, o download e a inferência do modelo
+e a autorização nas contas reais do ChatGPT e Claude.
+
 ## Servidor de delegação MCP — 15/12/2026
 
 Verificação em Linux amd64. O [guia do servidor](mcp-server.md) descreve

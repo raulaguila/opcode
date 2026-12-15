@@ -3,6 +3,11 @@
 Para o [agente de servidor](mcp-server.md), indique um arquivo dedicado
 em `agentConfig`. Adapte o [exemplo Ollama](../examples/mcp-agent.json)
 e confira se o modelo atende a chamadas de ferramentas no servidor.
+O [instalador](installation-server.md) usa `--model qwen2.5-coder:14b`
+por padrão e testa a capacidade `tools` pela API local. Para trocar depois,
+baixe os pesos com `sudo -u opcode-ollama /opt/opcode-ollama/bin/ollama pull MODELO`,
+edite `api_model` em `/etc/opcode/agent.json` e reinicie `opcode-mcp`.
+O parâmetro `--verify` consulta o modelo local selecionado em `agent.json`.
 
 Configure uma vez em `~/.opcode/config.json` (ou no arquivo global já utilizado
 pelo aplicativo). A conexão é global. O projeto pode selecionar um modelo de

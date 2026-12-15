@@ -1,10 +1,29 @@
-.PHONY: test test-mcp mcp-image test-mcp-image test-desktop test-integration vet vet-desktop build build-desktop app release-local complexity staticcheck quality bench-performance bench-compile bench-compare
+.PHONY: test test-installer test-identity package-installer test-mcp mcp-image test-mcp-image test-desktop test-integration vet vet-desktop build build-desktop app release-local complexity staticcheck quality bench-performance bench-compile bench-compare
 
 test:
 	go test ./...
 
 test-desktop:
 	node --test internal/desktop/app.test.mjs
+
+test-installer:
+	python3 scripts/install_opcode_test.py
+	sh -n deploy/mcp/renew.sh
+
+test-identity:
+	python3 scripts/identity_smoke.py
+
+INSTALL_ARCH ?= amd64
+INSTALL_NAME := opcode-server-linux-$(INSTALL_ARCH)
+package-installer:
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(INSTALL_ARCH) go build -trimpath -o bin/$(INSTALL_NAME) .
+	tar -czf bin/$(INSTALL_NAME).tar.gz --transform='s,^,opcode-server/,' \
+		bin/$(INSTALL_NAME) scripts/install_opcode.py scripts/opcode_identity.py \
+		deploy/mcp/https.conf.in deploy/mcp/identity.yaml deploy/mcp/ollama.service \
+		deploy/mcp/opcode-mcp.service deploy/mcp/renew.sh examples/mcp-agent.json \
+		examples/mcp-remote.json examples/mcp-planner.md docs/installation-server.md \
+		docs/mcp-clients.md docs/mcp-server.md
+	cd bin && sha256sum $(INSTALL_NAME).tar.gz > $(INSTALL_NAME).tar.gz.sha256
 
 test-mcp: build
 	timeout 90s python3 scripts/mcp-smoke.py ./bin/opcode
@@ -30,7 +49,7 @@ staticcheck:
 	staticcheck ./...
 	staticcheck -tags integration ./...
 
-quality: complexity staticcheck vet test test-desktop test-integration
+quality: complexity staticcheck vet test test-desktop test-installer test-integration
 
 # Identical offline fixtures/toolchain are required for paired comparisons.
 BENCH_PACKAGES := ./internal/llm/tools ./internal/llm/agent ./internal/llm/provider ./internal/message ./internal/desktop

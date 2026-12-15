@@ -2,7 +2,8 @@
 
 Este guia cobre o Opcode como cliente. Para **oferecer o agente** ao
 ChatGPT, Claude ou Codex, configure [`opcode mcp serve`](mcp-server.md)
-e cadastre o endereço no [cliente planejador](mcp-clients.md).
+e cadastre o endereço no [cliente planejador](mcp-clients.md). Em servidor
+dedicado, o [instalador](installation-server.md) já prepara os clientes OAuth.
 
 No [app](interfaces.md), abra Configurações › Integrações para consultar os
 serviços configurados e ativar servidores de linguagem detectados. Para

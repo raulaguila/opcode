@@ -1,0 +1,21 @@
+[Unit]
+Description=Ollama for Opcode
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=opcode-ollama
+Group=opcode-ollama
+StateDirectory=opcode-ollama
+Environment=HOME=/var/lib/opcode-ollama
+Environment=OLLAMA_HOST=127.0.0.1:11434
+ExecStart=/opt/opcode-ollama/bin/ollama serve
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

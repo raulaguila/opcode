@@ -8,7 +8,7 @@
   "tlsCert": "/etc/opcode/fullchain.pem",
   "tlsKey": "/etc/opcode/privkey.pem",
   "oauth": {
-    "resource": "https://opcode.example.com:4097/mcp",
+    "resource": "https://opcode.example.com/mcp",
     "issuer": "https://id.example.com",
     "introspection": "https://id.example.com/oauth2/introspect",
     "clientId": "opcode-resource",

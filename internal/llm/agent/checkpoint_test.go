@@ -27,6 +27,8 @@ func TestCheckpointLeavesTheDefaultBranchAndCommitsOnlyTaskFiles(t *testing.T) {
 	run("commit", "-qm", "init")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "a.go"), []byte("changed"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "mine.txt"), []byte("user's"), 0o600))
+	run("add", "mine.txt")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "mine.txt"), []byte("newer draft"), 0o600))
 	t.Setenv("GIT_AUTHOR_NAME", "t")
 	t.Setenv("GIT_AUTHOR_EMAIL", "t@t")
 	t.Setenv("GIT_COMMITTER_NAME", "t")
@@ -37,5 +39,19 @@ func TestCheckpointLeavesTheDefaultBranchAndCommitsOnlyTaskFiles(t *testing.T) {
 	require.Equal(t, "opcode: Ler", run("log", "-1", "--format=%s"))
 	require.Equal(t, "a.go", run("show", "--name-only", "--format=", "HEAD"))
 	require.Contains(t, run("status", "--porcelain"), "mine.txt", "the user's own file stays uncommitted")
+	require.Equal(t, "user's", run("show", ":mine.txt"))
+	require.Equal(t, "AM mine.txt", run("status", "--porcelain"))
 	require.Equal(t, "init", run("log", "-1", "--format=%s", "main"))
+
+	checkpoint := func(files ...string) error {
+		return commitCheckpoint(t.Context(), root, "next", "session", "next", files)
+	}
+	require.NoError(t, checkpoint("a.go"))
+	require.Equal(t, "opcode: Ler", run("log", "-1", "--format=%s"))
+	require.NoError(t, os.Rename(filepath.Join(root, "a.go"), filepath.Join(root, "new.go")))
+	require.NoError(t, checkpoint("a.go", "new.go"))
+	require.Equal(t, "new.go", run("ls-tree", "--name-only", "HEAD"))
+	require.ErrorContains(t, checkpoint("mine.txt"), "clean index")
+	require.Equal(t, "user's", run("show", ":mine.txt"))
+	require.Equal(t, "AM mine.txt", run("status", "--porcelain"))
 }

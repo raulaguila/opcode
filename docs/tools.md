@@ -34,7 +34,7 @@ de comando. Os prazos são em milissegundos.
 
 No Linux, o padrão exige Bubblewrap (`bwrap`). Ele fornece namespaces separados, rede desabilitada, diretórios de sistema somente para leitura, workspace gravável e `/tmp` privado. Caminhos convencionais de credenciais dentro do workspace são mascarados, incluindo dependências locais. A inspeção tem limite de 1000000 de entradas; workspaces maiores exigem escolher um diretório de trabalho mais específico. `.git` também é oculto para comandos genéricos; as ferramentas específicas de Git recebem acesso de leitura aos metadados do repositório. LSP e servidores MCP stdio usam o mesmo executor.
 
-Quando o host recusa o Bubblewrap (`bwrap: setting up uid map: Permission denied` costuma ser AppArmor, política de namespaces ou contêiner), comandos não rodam fora do sandbox: cada um devolve a causa e a correção, e `opcode doctor` mostra o mesmo texto. Busca, listagem e índice passam a rodar dentro do processo, sem `rg`, com a mesma política de caminhos. O teste roda ao abrir: a interface avisa, o modelo é informado de que comandos não rodam e `/sandbox` mostra a causa e testa de novo depois de corrigir o host, sem reiniciar. Fora da interface, reinicie o opcode. O opcode nunca aplica a correção nem desliga o sandbox: isso é decisão sua.
+Quando o host recusa o Bubblewrap (`bwrap: setting up uid map: Permission denied` costuma ser AppArmor, política de namespaces ou contêiner), comandos não rodam fora do sandbox: cada um devolve a causa e a correção, e `opcode doctor` mostra o mesmo texto. Busca, listagem e índice passam a rodar dentro do processo, sem `rg`, com a mesma política de caminhos. Depois de corrigir o host, execute `opcode doctor` e reinicie o Opcode. O opcode nunca aplica a correção nem desliga o sandbox: isso é decisão sua.
 
 Se o binário ou o suporte a namespaces estiver indisponível, o comando falha. Não existe fallback automático para execução sem isolamento. Em plataformas sem esse mecanismo, ou quando o usuário optar conscientemente por execução sem isolamento, `security.sandbox: "none"` pode ser definido **na configuração global**. Nesse modo, a filtragem de ambiente continua ativa, mas o processo possui o acesso ao sistema de arquivos e à rede do usuário.
 
@@ -213,13 +213,10 @@ Cada processo pertence à sessão que o iniciou. Outras sessões não podem cons
 
 ### Terminal e entrada do usuário
 
-`Ctrl+P` alterna entre chat e terminal. Sem processos existentes, abre um pedido
-de aprovação para iniciar um shell com PTY. O shell mantém `cd`, exports e
-programas interativos na mesma sessão. O prazo dos shells criados pela interface
-é dez minutos. `Ctrl+N` cria outro, `Alt+Left/Right` escolhe o processo,
-`Ctrl+X` encerra o selecionado e `Ctrl+C` é enviado ao processo em foco.
-`Ctrl+P` volta ao chat sem encerrar o processo. Comandos sem PTY aparecem como
-saída de leitura, navegável com PgUp/PgDn.
+Use [`opcode serve` e `opcode attach`](server-and-auth.md) para manter um
+processo interativo. No cliente conectado, `/terminal comando` inicia um PTY
+após autorização, `/input ID texto` envia uma linha e `/key ID ctrl-c` envia
+a interrupção. `/quit` desconecta o cliente.
 
 O PTY é próprio do processo e usa o mesmo workspace, máscaras de credenciais,
 ambiente filtrado e política de rede dos comandos normais. No Linux, sua sessão
@@ -230,24 +227,22 @@ As teclas digitadas pelo usuário são entrada direta no processo já aprovado.
 O agente usa `process_write`, com autorização independente de `process_start`.
 Entrada de outra sessão, filas cheias e processos encerrados são rejeitados.
 A fila de entrada tem até 32 blocos de 16 KiB; a tela fica limitada a 240x80.
-Saída é capturada com os limites existentes e atualizada na interface a cada
-100 ms. Uma emulação VT interpreta o conteúdo do PTY, sem repassar OSC/CSI ao
+A saída capturada respeita os limites do processo. Uma emulação VT interpreta o conteúdo do PTY, sem repassar OSC/CSI ao
 terminal externo. Valores conhecidos de credenciais são ocultados inclusive
 quando chegam em trechos separados ou ocupam várias linhas da tela.
 
 ### Instruções durante o trabalho
 
-Enter continua enviando mensagens enquanto o agente gera ou executa ferramentas.
-`Submit` inicia um turno ou acrescenta uma instrução à fila da sessão, com limite
-de oito mensagens e 1 MiB. Somente o worker grava essas mensagens no histórico,
-depois dos resultados de ferramentas pendentes, preservando a ordem exigida
-pelas APIs. Chamadas antigas ainda não iniciadas recebem um resultado de
-cancelamento, e a próxima chamada ao modelo inclui as novas instruções.
+No app, `Enter` envia um pedido mesmo durante uma geração. `Submit` inicia
+o turno ou enfileira a instrução para o fim do trabalho atual, com até oito
+itens e 1 MiB por sessão. O app limita a mensagem a 32.000 bytes. Enquanto o
+agente trabalha, o envio deve manter o modo e a política de aprovação.
+O worker registra as instruções depois dos resultados de ferramentas
+pendentes para preservar a ordem do protocolo.
 
-Uma operação já em execução termina antes de aplicar a instrução. Escape
-cancela o turno, seus processos e a fila. Instruções ainda na fila ficam somente
-em memória; são persistidas ao serem aplicadas. Um erro no envio preserva o
-rascunho do editor. Resumir a sessão continua sendo uma operação exclusiva.
+Com o campo vazio, `↑` recupera o último pedido pendente para edição e
+`Delete` o remove. O cancelamento explícito descarta a fila. Falhas de envio
+preservam o texto e uma confirmação tardia não apaga um rascunho mais recente.
 
 ## Rede e extensões
 

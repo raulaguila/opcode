@@ -33,7 +33,7 @@ those copies, still sandboxed. Reports never contain credentials.`,
 	command.Flags().Int64Var(&contextWindow, "context-window", 0, "Explicit shared comparison context; 0 uses normal provider discovery for native Opcode")
 	command.Flags().IntVar(&repeat, "repeat", 1, "Repeat live cases 1–3 times in fresh workspaces (multiplies inference requests)")
 	command.Flags().StringSliceVar(&caseIDs, "case", nil, "Run only these bundled/custom case IDs (comma separated); criteria stay unchanged")
-	command.Flags().StringVar(&casesPath, "cases", "", "JSON suite (default: six bundled fixtures)")
+	command.Flags().StringVar(&casesPath, "cases", "", "JSON suite (defaults to the bundled fixtures)")
 	command.Flags().StringVar(&outputPath, "output", "", "Write a private JSON report")
 	command.Flags().BoolVar(&live, "live", false, "Explicitly allow real provider requests (may incur costs)")
 	command.Flags().BoolVar(&allowExecution, "allow-execution", false, "Allow approved tools inside disposable execution fixtures; sandbox remains enforced")

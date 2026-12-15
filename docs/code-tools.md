@@ -11,6 +11,11 @@ Filtros permanecem desativados quando o usuário configura `sandbox=none`.
 O diff inspeciona o conteúdo sem executar conversores do repositório; alterações
 de worktrees continuam exigindo aprovação e usam sua capacidade separada.
 
+A inspeção Git é independente de `runtime.checkpoints`. Quando essa opção
+está ativa, o agente revalida os recibos antes de tentar um commit das edições
+da tarefa. Mudanças preparadas no mesmo caminho impedem o checkpoint. Veja
+[execução sem supervisão](agent-runtime.md#execução-sem-supervisão).
+
 O índice separa até 20 MiB de texto da leitura total de até 128 MiB por refresh;
 os limites de arquivos e bytes por arquivo continuam ativos. Arquivos binários
 não consomem a cota de texto. Os limites menores de texto configurados pelo

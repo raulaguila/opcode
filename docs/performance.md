@@ -40,6 +40,11 @@ renderiza até 300 mensagens por vez e preserva páginas anteriores durante a
 leitura. Ao acompanhar o fim, libera essas páginas quando a página recente
 avança. O cursor permite buscar o histórico novamente.
 
+Valide o comportamento do cliente separadamente com `make test-desktop`.
+A suíte cobre a atualização de histórico ainda em andamento, a preservação do
+rascunho e o descarte de uma resposta provisória substituída fora da janela de
+300 mensagens. Esses testes não medem latência.
+
 A revisão de código ordena os caminhos uma vez. Para uma única análise com
 até dois identificadores usa busca direta. Nas demais, indexa as definições
 solicitadas e volta à busca direta se exceder 32.768 posições. Cada trecho
@@ -99,6 +104,9 @@ para excluir a latência do watcher sem sleeps ou concorrência na região medid
 A amostragem padrão usa 100 operações por caso e três amostras por revisão.
 Rodadas muito curtas podem ficar dominadas pelo aquecimento/descarte de buffers
 internos de JSON; aumentar a região medida não muda o limite de regressão de 10%.
+
+Os resultados datados a seguir incluem componentes da interface de terminal
+removida. Preserve as revisões e os ambientes originais ao interpretá-los.
 
 ## Atualização das dependências visuais — 30/10/2026
 

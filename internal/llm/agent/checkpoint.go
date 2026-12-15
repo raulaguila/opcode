@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/raulaguila/opcode/internal/config"
+	"github.com/raulaguila/opcode/internal/llm/tools"
 	"github.com/raulaguila/opcode/internal/logging"
 	"github.com/raulaguila/opcode/internal/pubsub"
 	"github.com/raulaguila/opcode/internal/workflow"
@@ -40,7 +41,16 @@ func (a *agent) checkpoint(ctx context.Context, session string, before []workflo
 	}
 	var files []string
 	for _, change := range task.FileChanges {
-		files = append(files, change.Path)
+		if change.Before != change.After {
+			files = append(files, change.Path)
+		}
+	}
+	if len(files) == 0 {
+		return
+	}
+	if err := tools.VerifyFileReceipts(ctx, task.FileChanges); err != nil {
+		logging.Warn("checkpoint skipped after file changes", "error", err)
+		return
 	}
 	message := "opcode: " + strings.Join(finished, "; ")
 	if err := commitCheckpoint(ctx, config.WorkingDirectory(), task.Objective, session, message, files); err != nil {
@@ -51,8 +61,11 @@ func (a *agent) checkpoint(ctx context.Context, session string, before []workflo
 }
 
 func commitCheckpoint(ctx context.Context, root, objective, session, message string, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
 	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs"}, args...)...)
 		cmd.Dir = root
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -67,19 +80,26 @@ func commitCheckpoint(ctx context.Context, root, objective, session, message str
 	if branch == "" {
 		return fmt.Errorf("detached HEAD: no branch to commit to")
 	}
+	// A path-limited commit takes the worktree version of each named file.
+	// Never replace a user's staged (possibly partial) version of a task file.
+	if _, err := git(append([]string{"diff", "--cached", "--quiet", "--"}, files...)...); err != nil {
+		return fmt.Errorf("task files must have a clean index: %w", err)
+	}
+	if changes, err := git(append([]string{"status", "--porcelain", "--untracked-files=all", "--"}, files...)...); err != nil || changes == "" {
+		return err
+	}
 	if protectedBranch(branch, git) {
 		// switch -c carries the working tree along: nothing of the user's is lost.
 		if _, err := git("switch", "-c", checkpointBranch(objective, session)); err != nil {
 			return err
 		}
 	}
-	if _, err := git(append([]string{"add", "-A", "--"}, files...)...); err != nil {
+	// --only also needs new files to be known to Git. Keep their content and
+	// any deletions out of the real index until the commit succeeds.
+	if _, err := git(append([]string{"add", "--intent-to-add", "--ignore-removal", "--"}, files...)...); err != nil {
 		return err
 	}
-	if _, err := git("diff", "--cached", "--quiet"); err == nil {
-		return nil // the step changed nothing new
-	}
-	_, err = git("commit", "-m", message)
+	_, err = git(append([]string{"commit", "--only", "-m", message, "--"}, files...)...)
 	return err
 }
 

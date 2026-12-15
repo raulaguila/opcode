@@ -1,6 +1,7 @@
 # Protótipos
 
-As duas interfaces novas seguem estes protótipos. Abra os arquivos no navegador.
+Abra os arquivos no navegador para consultar os desenhos de referência.
+As telas disponíveis estão no [guia de interfaces](../interfaces.md).
 
 - [proposta-visual.html](proposta-visual.html): a proposta visual original, com
   as 12 telas (conversa, seletor e detalhes do modelo, comandos, aprovação,
@@ -8,8 +9,6 @@ As duas interfaces novas seguem estes protótipos. Abra os arquivos no navegador
   compacta). É a referência do app (`opcode app`). Arquivo único, com as fontes
   embutidas.
 - [terminal.html](terminal.html): as mesmas 12 telas como o terminal consegue
-  desenhá-las, numa grade de caracteres. É a referência de `opcode` e foi
-  gerada a partir da própria interface (`internal/ui`), então mostra o estado
-  atual dela.
-
-Ao mudar uma tela, atualize o protótipo correspondente junto.
+  desenhá-las, numa grade de caracteres. É um registro histórico gerado a
+  partir de `internal/ui` antes da remoção da interface de terminal. A CLI
+  atual executa uma tarefa por chamada.

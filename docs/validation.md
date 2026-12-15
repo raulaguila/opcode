@@ -5,6 +5,42 @@ transações, persistência, contexto, extensões e fluxos da interface. As aval
 com um modelo real medem outra coisa: se esse modelo consegue cumprir os
 critérios de uma tarefa usando a aplicação. Um resultado não substitui o outro.
 
+## CLI, app, checkpoints e documentação — 14/12/2026
+
+Verificação local em Linux amd64 com Go 1.27.5 e Node.js 24.15.0. Os comandos
+abaixo usam as [dependências de desenvolvimento](dependencies.md). A janela
+nativa no Linux requer GTK 3 e WebKitGTK 4.1.
+
+```sh
+make quality
+go run . evaluate
+go run ./scripts/language-docs -check
+go run ./cmd/schema | diff -u opcode-schema.json -
+make vet-desktop build-desktop build
+go run ./scripts/platform-smoke -binary ./bin/opcode
+```
+
+| Área | Resultado observado |
+| --- | --- |
+| Aprovações | A solicitação escolhida mantém o ID quando a ordem das pendências varia. |
+| Git | O checkpoint exclui arquivos preparados pelo usuário, recusa sobreposição no índice e cobre renomeação e ausência de mudanças. |
+| CLI e app | O teste [TestResumeAndQueueAcrossInterfaces](../cmd/chat_integration_test.go) usa HOME e SQLite temporários. Confere retomada por UUID e implícita, recusa de mudanças de modo ou política em execução e entrega do pedido enfileirado ao provedor simulado. |
+| Cliente web | Os [três testes JavaScript](../internal/desktop/app.test.mjs) passaram. Cobrem envio durante atualização, preservação de rascunho e resposta substituída além da janela visível. |
+| Automação | Erros de inicialização em JSON e custo final acima do limite sem entrega do evento foram cobertos por testes. |
+| Avaliação offline | `opcode evaluate` validou a preparação dos 16 casos padrão. Os critérios de qualidade do modelo ficaram sem pontuação. |
+| Documentação | Inventário de linguagens e schema conferidos com os geradores. Links locais, blocos JSON e opções dos exemplos de CLI conferidos. O [teste do schema](../cmd/schema/main_test.go) confere os campos do runtime e o arquivo publicado no repositório. |
+| Plataforma | Compilação comum e nativa, vet e teste de inicialização da CLI aprovados no Linux. |
+
+A integração determinística usa `-race`, servidores locais e opt-ins de APIs
+reais desligados. A validação não inclui inferência real, desbloqueio do cofre
+do usuário, interação visual com a janela nativa ou execução em macOS e Windows.
+
+## Registros anteriores
+
+As seções a seguir preservam condições, medições e resultados das versões
+testadas, inclusive da antiga interface de terminal. Para os comandos e atalhos
+atuais, consulte o [índice da documentação](README.md).
+
 ## Cinco ajustes de clareza e recuperação — 01/11/2026
 
 A recuperação tem uma única lista de comandos para desenhar ações e testar

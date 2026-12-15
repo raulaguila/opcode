@@ -130,9 +130,12 @@ func TestModeCannotChangeDuringRunAndRevokesOnIdleChange(t *testing.T) {
 	require.NoError(t, err)
 	call := nextGeneration(t, p)
 	require.ErrorIs(t, a.SetMode(context.Background(), "s", workflow.Ask), ErrSessionBusy)
+	require.NoError(t, a.SetMode(t.Context(), "s", workflow.Execute))
+	require.Zero(t, revoked.Load())
 	call.reply <- provider.ProviderResponse{Content: "Olá", FinishReason: message.FinishReasonEndTurn}
 	require.NoError(t, finishGeneration(t, done).Error)
 	require.NoError(t, a.SetMode(context.Background(), "s", workflow.Ask))
+	require.NoError(t, a.SetMode(t.Context(), "s", workflow.Ask))
 	require.EqualValues(t, 1, revoked.Load())
 }
 

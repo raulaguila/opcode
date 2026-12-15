@@ -10,8 +10,10 @@ import (
 	"github.com/raulaguila/opcode/internal/extensions"
 	"github.com/raulaguila/opcode/internal/llm/agent"
 	"github.com/raulaguila/opcode/internal/llm/models"
+	"github.com/raulaguila/opcode/internal/logging"
 	"github.com/raulaguila/opcode/internal/message"
 	"github.com/raulaguila/opcode/internal/pubsub"
+	"github.com/raulaguila/opcode/internal/session"
 	"github.com/raulaguila/opcode/internal/workflow"
 )
 
@@ -98,7 +100,9 @@ func (p *configurableCoder) Run(ctx context.Context, id, content string, attachm
 	if err := p.validateConnection(); err != nil {
 		return nil, err
 	}
-	return p.delegate.Run(ctx, id, content, attachments...)
+	done, err := p.delegate.Run(ctx, id, content, attachments...)
+	rememberSession(id, err)
+	return done, err
 }
 func (p *configurableCoder) Submit(ctx context.Context, id, content string, attachments ...message.Attachment) (<-chan agent.AgentEvent, bool, error) {
 	p.mu.RLock()
@@ -109,8 +113,23 @@ func (p *configurableCoder) Submit(ctx context.Context, id, content string, atta
 	if err := p.validateConnection(); err != nil {
 		return nil, false, err
 	}
-	return p.delegate.Submit(ctx, id, content, attachments...)
+	done, queued, err := p.delegate.Submit(ctx, id, content, attachments...)
+	rememberSession(id, err)
+	return done, queued, err
 }
+
+// Record accepted user requests across the CLI, desktop and local server.
+// A preferences write failure must not cause a running request to be retried.
+func rememberSession(id string, submitErr error) {
+	cfg := config.Get()
+	if submitErr != nil || cfg == nil {
+		return
+	}
+	if err := session.NewCatalog(cfg.WorkingDir, cfg.Data.Directory).Activate(id); err != nil {
+		logging.Warn("could not remember active session", "error", err)
+	}
+}
+
 func (p *configurableCoder) Cancel(id string) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -236,7 +255,9 @@ func (p *configurableCoder) Audit(ctx context.Context, id string) (<-chan agent.
 	if err := p.validateConnection(); err != nil {
 		return nil, err
 	}
-	return c.Audit(ctx, id)
+	done, err := c.Audit(ctx, id)
+	rememberSession(id, err)
+	return done, err
 }
 
 func (p *configurableCoder) InvokeSkill(ctx context.Context, id, name, args string) (<-chan agent.AgentEvent, bool, error) {
@@ -246,7 +267,9 @@ func (p *configurableCoder) InvokeSkill(ctx context.Context, id, name, args stri
 		if err := p.validateConnection(); err != nil {
 			return nil, false, err
 		}
-		return c.InvokeSkill(ctx, id, name, args)
+		done, queued, err := c.InvokeSkill(ctx, id, name, args)
+		rememberSession(id, err)
+		return done, queued, err
 	}
 	return nil, false, errSetupRequired
 }

@@ -64,10 +64,7 @@ func resolveResumeSession(ctx context.Context, cfg *config.Config, requested str
 	if err != nil {
 		return session.Session{}, err
 	}
-	if id == "" {
-		return session.Session{}, nil
-	}
-	if !metadata[id].Archived {
+	if id != "" && !metadata[id].Archived {
 		saved, err := get(ctx, id)
 		if err == nil && saved.ParentSessionID == "" && saved.MessageCount > 0 {
 			return saved, nil
@@ -76,7 +73,7 @@ func resolveResumeSession(ctx context.Context, cfg *config.Config, requested str
 			return session.Session{}, err
 		}
 	}
-	// The last one was deleted, archived or empty: the newest that remains takes over.
+	// Older installations may have a history but no last-session marker.
 	sessions, err := list(ctx)
 	if err != nil {
 		return session.Session{}, err

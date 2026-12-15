@@ -15,7 +15,7 @@ são preservadas. Para aplicar uma opção, edite `~/.opcode/config.json` ou use
 `/settings` — o arquivo de exemplo não é carregado pelo aplicativo.
 
 `opcode --reset` guarda o JSON global anterior em `~/.opcode/config-backups/`,
-recria a configuração ativa com os padrões e inicia a aplicação. Funciona mesmo
+recria a configuração ativa com os padrões e, sem pedido, termina. Funciona mesmo
 com JSON inválido. O caminho do backup é informado no terminal; para desfazer,
 feche a aplicação e restaure essa cópia em `~/.opcode/config.json`. O backup pode
 conter credenciais e tem permissão 0600. Encerre outras instâncias antes do reset.
@@ -49,27 +49,22 @@ clicar; `/` oferece as ações mais usadas e `Ctrl+K` a busca por todas. Pergunt
 usam painel destacado, aguardam seleção ou texto explícito e não concedem
 autorização para ferramentas.
 
-LSP ausente gera um aviso curto com orientação para `/integrations`; não impede
-conversar com o modelo. A saída bruta de erro do servidor LSP é descartada para
-evitar expor conteúdo sensível. Durações ao lado das
-respostas usam segundos/minutos e medem aquela resposta, não a tarefa inteira.
+Confira os serviços de linguagem com `opcode doctor --languages --json` e
+consulte [integrações](integrations-settings.md) para configurar um servidor.
+`opcode doctor --check-provider` consulta o catálogo. `--probe-model` faz uma
+inferência com uma ferramenta inerte e pode consumir tokens.
 
-Os dois testes opcionais exigem confirmação. O probe faz uma inferência com uma
-ferramenta inerte; nenhuma ferramenta é executada. A tarefa de exemplo muda a
-sessão para Perguntar e pede uma explicação a partir de arquivos reais. Ambos
-podem consumir tokens; nenhum deles certifica a qualidade geral do modelo.
+Quando quiser complementar um pedido em andamento no app, mantenha o modo e
+a aprovação atuais. Com o editor vazio, `↑` recupera o último item da fila
+para edição e `Delete` o remove. Um texto novo digitado durante o envio é
+preservado. Veja [atalhos e limites](interfaces.md).
 
 ## Resultado esperado da tarefa
 
-`/contract` permite escolher Explicar, Planejar, Alterar ou Verificar, informar
-arquivos relativos, critérios de aceite e verificações já configuradas. Use
-vírgulas entre arquivos/checks e ponto e vírgula entre critérios. `Tab` muda de
-campo, `Ctrl+S` salva e `Esc` preserva o rascunho da conversa.
-
-O contrato é salvo na tarefa e continua ativo até ser removido pelo mesmo painel
-ou por `/task new`. `/task` mostra os alvos e critérios. O contrato não concede
-permissões nem amplia `/mode`: Alterar/Verificar exigem Execute; salvar plano
-exige Plan ou Execute. Explicar restringe as ferramentas à leitura; Verificar
+Defina o contrato com `--task-kind explain|plan|change|verify`, arquivos relativos
+em `--target`, critérios em `--accept` e verificações configuradas em `--check`.
+O contrato fica salvo na tarefa e respeita o modo e as permissões atuais.
+No app, `/task` exibe o plano. Explicar restringe as ferramentas à leitura; Verificar
 recusa edição, shell livre e integrações opacas, mantendo `run_checks` com suas
 aprovações normais. Os checks do contrato exigem recibos da revisão atual.
 Arquivos e critérios são orientações, não uma prova automática de correção
@@ -116,40 +111,27 @@ reverter, restaure esse arquivo no caminho original. Repetir a migração não c
 outra cópia; configurações sem versão continuam aceitas. Versões futuras são
 recusadas em vez de regravadas. Não há migração automática destrutiva.
 
-`/local-status` consulta somente `GET /api/ps` do Ollama: contexto alocado,
-CPU/GPU e memória usada pelo modelo. Não informa VRAM livre, não carrega modelos
-e não muda sua configuração. Uma alocação diferente pode ser substituída pela
-próxima geração; `/context` mostra o orçamento efetivo e `/recalibrate` remove
-um limite temporário aprendido. Mais contexto exige mais memória.
+`opcode doctor --ollama-status` consulta a alocação do Ollama sem carregar
+modelos. No app, `/context` mostra o orçamento efetivo. Um limite temporário
+aprendido após falta de memória pode reduzir o contexto do próximo pedido.
 
 ## Git e projetos isolados
 
-`/worktrees` reúne projeto atual, branch, arquivos alterados, diferenças Git,
-recibos da tarefa e criação de worktree a partir do HEAD commitado. A criação
-exige Execute, agente ocioso e aprovação do comando Git exato; Bubblewrap continua
-habilitado. Alterações locais não são copiadas para a nova worktree.
+Confira `git status` e `git diff --cached` antes de executar uma tarefa.
+Para trabalhar em uma worktree já existente, use `opcode -c /caminho "pedido"`.
+As aprovações da sessão anterior não acompanham esse novo processo.
 
-Escolher outra worktree pede confirmação e abre uma instância do Opcode no mesmo
-terminal. Ao sair dela, você retorna à conversa anterior. A instância tem seus
-próprios processos, sessões e autorizações; não recebe as aprovações atuais.
-Encerre processos da conversa e aguarde/cancele o agente antes de abrir outra.
-Worktrees desaparecidas, não registradas ou com caminhos simbólicos são recusadas.
-
-As diferenças Git incluem alterações manuais; undo/redo continua limitado às
-edições capturadas pelas ferramentas. Não há commit, merge, reset ou push
-automático nesse painel. Worktrees cujo diretório Git comum fique fora dos
-caminhos permitidos pelo sandbox podem ter operações indisponíveis; a proteção
-não é desativada para contornar isso.
-
-
-Veja também a [evolução comparativa](comparative-evolution.md) para perguntas agrupadas, busca aproximada de modelos, citações verificadas e diagnóstico de linguagens.
+`/changes`, `/undo` e `/redo` atuam nas edições registradas pelo agente.
+`git diff` também mostra alterações manuais. Se ativar `runtime.checkpoints`,
+um arquivo da tarefa já preparado no índice impede o checkpoint. Outros
+arquivos preparados ficam fora do commit. Veja [limites](agent-runtime.md).
 
 ## Auditar o projeto
 
-`/auditoria` (ou `/audit`, na paleta e em `opcode -p /auditoria`) revisa o projeto
-inteiro. É o programa, não o modelo, que decide o que ler: um arquivo por vez,
-sem ferramentas, então um modelo pequeno não para nos primeiros arquivos. Acima
-de 12 KB, o arquivo vai em pedaços. Testes e código gerado ficam de fora.
+`opcode -p /auditoria` (ou `opcode -p /audit`) percorre os arquivos
+elegíveis das linguagens atendidas pela auditoria. O programa divide arquivos
+grandes em partes e mantém a versão lida para a revisão. Testes e código gerado
+ficam de fora. Confira a cobertura e as falhas de leitura no relatório.
 
 As etapas, em ordem:
 
@@ -160,11 +142,10 @@ As etapas, em ordem:
    crashes, erros perdidos, segurança e concorrência. Cada achado precisa citar o
    trecho e a linha; o programa confere no arquivo e descarta o que não estiver
    lá, além de alegações de erro de compilação.
-3. **Revisão:** cada achado de severidade alta volta ao modelo sozinho, com
-   thinking, com o código em volta, quem chama aquela função e o que ela usa, para
-   ser confirmado ou recusado. Média e baixa não passam por isso. O que resiste
-   aparece como média, marcado "revisado": severidade alta fica para o que um
-   analisador encontrou.
+3. **Revisão** de cada achado de severidade alta produzido pelo modelo. Uma
+   confirmação o mantém como médio e revisado. Uma refutação o retira da lista.
+   Sem veredito válido, o achado permanece como médio e sem revisão, e a
+   auditoria fica parcial. Só achados de analisadores mantêm severidade alta.
 
 Para revisar com um modelo mais forte que o da varredura, configure
 `agents.review`.
@@ -175,8 +156,8 @@ fica na conversa, com repetições agrupadas; o completo e os dados ficam em
 achado de vez, copie a chave dele, listada no fim de `report.md`, para
 `.opcode/audit/ignored.txt`.
 
-Em `-p`, resposta faltando sai com código 2. `Esc` interrompe e mantém o que já
-foi encontrado. Pedir "analise o código" em texto livre não dispara a auditoria.
+Respostas ausentes podem deixar a auditoria parcial (saída 2).
+Use `Ctrl+C` para interromper a CLI. Pedir "analise o código" em texto livre não dispara a auditoria.
 
 Para medir uma mudança na auditoria, `scripts/audit-bench` roda tudo sobre um
 projeto com bugs plantados e dá acertos e achados errados:

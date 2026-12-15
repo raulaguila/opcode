@@ -63,6 +63,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Test desktop chat
+        run: make test-desktop
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
@@ -115,7 +117,7 @@ jobs:
           go test -count=1 ./internal/localstate ./internal/session
           go test -count=1 ./internal/permission
           go test -count=1 ./internal/llm/tools/shell -run '^TestNativeSmoke'
-          go test -count=1 ./internal/ui/...
+          go test -count=1 ./internal/desktop -run '^Test(DecisionUsesOneSnapshotOfPendingApprovals|RepliesRenderTablesButNoRawHTML|ConversationPageAndDelta)$'
           go test -count=1 ./scripts/build-release
       - name: Build native CLI and exercise first/second startup without inference
         run: |

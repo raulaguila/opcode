@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,21 +21,43 @@ func TestRootStartupSubprocess(t *testing.T) {
 		os.Exit(3)
 	}
 	rootCmd.SetArgs(flags)
-	if rootCmd.Execute() != nil {
+	if err := executeRoot(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 	os.Exit(0)
 }
 
-func rootStartupProcess(t *testing.T, home string, args ...string) (string, error) {
+func rootStartupCommand(t *testing.T, home string, args ...string) *exec.Cmd {
 	t.Helper()
 	raw, err := json.Marshal(args)
 	require.NoError(t, err)
 	process := exec.Command(os.Args[0], "-test.run=^TestRootStartupSubprocess$")
 	// Do not inherit real provider credentials, configuration or discovery URLs.
 	process.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "OPCODE_STARTUP_TEST_ARGS=" + string(raw)}
-	output, err := process.CombinedOutput()
+	return process
+}
+
+func rootStartupProcess(t *testing.T, home string, args ...string) (string, error) {
+	t.Helper()
+	output, err := rootStartupCommand(t, home, args...).CombinedOutput()
 	return string(output), err
+}
+
+func TestJSONReportForStartupErrors(t *testing.T) {
+	for _, args := range [][]string{{"hello"}, {"--resume=", "hello"}, {"--max-cost", "NaN", "hello"}, {"--bad-flag"}, {}} {
+		cmd := rootStartupCommand(t, t.TempDir(), append([]string{"-f", "json", "--cwd", t.TempDir()}, args...)...)
+		out, err := cmd.Output()
+		require.Error(t, err)
+		var report struct {
+			Version        int
+			Outcome, Error string
+		}
+		require.NoError(t, json.Unmarshal(out, &report), "%v: %s", args, out)
+		require.Equal(t, 1, report.Version)
+		require.Equal(t, "error", report.Outcome)
+		require.NotEmpty(t, report.Error)
+	}
 }
 
 func TestResetFlagRecoversInvalidGlobalBeforeStartingAndKeepsExampleSeparate(t *testing.T) {

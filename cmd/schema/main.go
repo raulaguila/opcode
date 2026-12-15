@@ -213,10 +213,14 @@ func generateSchema() map[string]any {
 		"command": map[string]any{"type": "string", "minLength": 1},
 		"timeout": map[string]any{"type": "integer", "minimum": 1, "maximum": 600000, "default": 60000},
 	}}}
-	// Add providers
+	// Execution limits and optional automation.
 	runtimeDefaults := (config.RuntimeConfig{}).Defaults()
 	runtimeProperties := map[string]any{"mode": map[string]any{"type": "string", "enum": []string{"ask", "plan", "execute"}, "default": "execute"}}
 	runtimeProperties["webSearch"] = map[string]any{"type": "boolean", "default": false, "description": "Opt-in external web_search tool; network approval, private-address policy and output bounds still apply."}
+	runtimeProperties["checkpoints"] = map[string]any{"type": "boolean", "default": false, "description": "Commit task files when plan steps finish. Staged changes to a task file prevent the checkpoint."}
+	runtimeProperties["autoChecks"] = map[string]any{"type": "boolean", "default": false, "description": "Use detected checks for this run when no checks are configured."}
+	runtimeProperties["maxCost"] = map[string]any{"type": "number", "minimum": 0, "default": 0, "description": "Estimated USD per turn, checked before each model request. Zero disables the limit."}
+	runtimeProperties["embeddingModel"] = map[string]any{"type": "string", "default": "", "maxLength": 160, "pattern": `^[^\r\n\u0000]*$`, "description": "Local Ollama embedding model from global settings. Leave empty to disable this shortcut."}
 	for _, limit := range []struct {
 		name          string
 		min, max, def int
@@ -294,6 +298,7 @@ func generateSchema() map[string]any {
 	profileProperties["name"] = map[string]any{"type": "string", "maxLength": 128}
 	schema["properties"].(map[string]any)["providerProfiles"] = map[string]any{"type": "object", "description": "Named connections: multiple endpoints may use the same backend.", "propertyNames": map[string]any{"pattern": "^[a-z0-9_-]{1,64}$"}, "additionalProperties": map[string]any{"type": "object", "required": []string{"backend"}, "properties": profileProperties}}
 	schema["properties"].(map[string]any)["preferences"] = map[string]any{"type": "object", "properties": map[string]any{
+		"modelTitles":    map[string]any{"type": "boolean", "default": false, "description": "Ask the title model to name new conversations."},
 		"resumeLast":     map[string]any{"type": "boolean", "default": false},
 		"showProcess":    map[string]any{"type": "boolean", "default": false},
 		"favoriteModels": map[string]any{"type": "array", "maxItems": 100, "uniqueItems": true, "items": map[string]any{"type": "string"}},
@@ -326,6 +331,7 @@ func generateSchema() map[string]any {
 					"description": "Maximum tokens for the agent",
 					"minimum":     1,
 				},
+				"ownModel": map[string]any{"type": "boolean", "default": false, "description": "Keep the auxiliary role on its selected model when the chat model changes."},
 				"reasoningEffort": map[string]any{
 					"type":        "string",
 					"description": "Reasoning effort for models that support it (OpenAI, Anthropic)",

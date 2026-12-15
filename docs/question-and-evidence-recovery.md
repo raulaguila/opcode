@@ -85,14 +85,11 @@ nem uma promessa de latência menor em todo caso.
 
 ## O que o processo mostra
 
-O resumo distingue leituras/buscas de contexto, fontes reutilizadas, chamadas de
-terminal, outras ferramentas e reparos. `Ctrl+B` continua abrindo os detalhes.
-Cada sequência consecutiva de ferramentas forma um grupo recolhível entre as
-mensagens públicas. Novas mensagens encerram o grupo anterior; novas chamadas
-abrem outro. `Ctrl+B` e `/process` alternam o grupo mais recente, e o clique no
-cabeçalho alterna um grupo específico. A resposta humana a uma pergunta aparece
-na sequência como “Você respondeu: …”.
-Essas contagens representam operações da aplicação; não são contagens de
+No app, habilite **Mostrar processo** para acompanhar as ferramentas.
+A CLI interativa informa o progresso em stderr. Para conferir a conversa
+salva, use `/export` no app ou [`opcode watch`](shared-observer.md).
+
+As contagens de ferramentas representam operações da aplicação; não são contagens de
 requisições ao modelo nem prova de que a resposta interpretou as fontes corretamente.
 A classificação usa metadados da aplicação, que são removidos de chamadas
 recebidas do provedor. Conversas antigas sem esses metadados mostram ferramentas

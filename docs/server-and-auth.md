@@ -25,7 +25,7 @@ opcode attach ID_DA_SESSAO --url http://127.0.0.1:4096
 opcode attach ID_DA_SESSAO --once
 ```
 
-O cliente é uma interface de linhas, distinta da TUI completa. Texto envia uma
+`opcode attach` é um cliente de linha de comando. Texto envia uma
 instrução; `/help` lista controles. `/terminal comando` inicia PTY após aprovação;
 `/input ID texto` envia uma linha; `/key ID enter|ctrl-c|tab` envia uma tecla.
 `/approve ID`, `/allow-session ID` e `/deny ID` respondem a pedidos pendentes.

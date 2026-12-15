@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/charmbracelet/x/term"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,8 +95,8 @@ Modes, approvals, the JSON report, exit codes and every flag: opcode help run`,
 		default:
 			return fmt.Errorf("--approval must be sandbox or auto")
 		}
-		if maxCost < 0 {
-			return fmt.Errorf("--max-cost must be positive")
+		if maxCost < 0 || math.IsNaN(maxCost) || math.IsInf(maxCost, 0) {
+			return fmt.Errorf("--max-cost must be a finite non-negative amount")
 		}
 
 		// Validate format option
@@ -128,6 +129,9 @@ Modes, approvals, the JSON report, exit codes and every flag: opcode help run`,
 		if prompt == "" {
 			// opcode runs a request; a screen of its own is another program's job.
 			if reset, _ := cmd.Flags().GetBool("reset"); !reset {
+				if f, _ := format.Parse(outputFormat); f == format.JSON {
+					return errors.New("a task is required")
+				}
 				fmt.Fprintln(cmd.ErrOrStderr(), config.Text(`Diga o que fazer: opcode "pedido" · opcode continue "pedido" · opcode provider add / opcode model use para configurar · opcode --help`, `Say what to do: opcode "task" · opcode continue "task" · opcode provider add / opcode model use to set up · opcode --help`))
 				return &app.ExitError{Code: 1}
 			}
@@ -220,7 +224,10 @@ Modes, approvals, the JSON report, exit codes and every flag: opcode help run`,
 		// MCP tools load while the run starts.
 		initMCPTools(ctx, app)
 
-		return app.RunNonInteractive(ctx, prompt, outputFormat, quiet, autoApprove, resumeID)
+		if err := app.RunNonInteractive(ctx, prompt, outputFormat, quiet, autoApprove, resumeID); err != nil {
+			return reportedRunError{err}
+		}
+		return nil
 	},
 }
 
@@ -257,10 +264,29 @@ func initMCPTools(ctx context.Context, app *app.App) {
 	}()
 }
 
+// RunNonInteractive prints its own report, including on non-zero exits.
+type reportedRunError struct{ error }
+
+func executeRoot() error {
+	started := time.Now()
+	rootCmd.SilenceErrors, rootCmd.SilenceUsage = true, true // printed here, so an exit code can come without a message
+	cmd, err := rootCmd.ExecuteC()
+	if reported, ok := err.(reportedRunError); ok {
+		return reported.error
+	}
+	if err != nil && cmd == rootCmd {
+		output, _ := cmd.Flags().GetString("output-format")
+		if f, _ := format.Parse(output); f == format.JSON {
+			report := format.Result{Outcome: "error", Error: err.Error(), DurationMS: time.Since(started).Milliseconds()}
+			fmt.Fprintln(cmd.OutOrStdout(), format.FormatOutput(report, output))
+		}
+	}
+	return err
+}
+
 func Execute() {
 	organizeHelp(rootCmd)
-	rootCmd.SilenceErrors, rootCmd.SilenceUsage = true, true // printed here, so an exit code can come without a message
-	err := rootCmd.Execute()
+	err := executeRoot()
 	if err == nil {
 		return
 	}
@@ -295,14 +321,14 @@ func init() {
 	rootCmd.Flags().BoolP("quiet", "q", false, "No progress and no questions; what needs approval is refused")
 	rootCmd.Flags().String("mode", "", "Mode: ask (reads), plan (prepares) or execute (changes files)")
 	addResumeFlag(rootCmd)
-	rootCmd.Flags().Int("max-steps", 0, "Maximum model requests per turn (0–500; 0: no cap)")
+	rootCmd.Flags().Int("max-steps", 0, "Maximum model requests per attempt (0–500; 0: no cap)")
 	rootCmd.Flags().Int("max-seconds", 0, "Maximum turn duration including user waits (seconds, 0–86400; 0: no cap)")
-	rootCmd.Flags().Int("tool-budget", 0, "Maximum bytes of tool results per turn (4096–1048576)")
+	rootCmd.Flags().Int("tool-budget", 0, "Maximum bytes of tool results per attempt (4096–1048576)")
 	rootCmd.Flags().Int("first-token-timeout", 0, "Maximum wait for initial model output (seconds, 1–1800)")
 	rootCmd.Flags().Int("idle-timeout", 0, "Maximum model streaming inactivity (seconds, 1–600)")
 	rootCmd.Flags().Bool("auto-approve", false, "Approve all tool permissions (unsafe)")
 	rootCmd.Flags().String("approval", "", "Approve without asking: sandbox (edits and sandboxed commands) or auto (also restores dependencies)")
-	rootCmd.Flags().Float64("max-cost", 0, "Stop once the estimated cost passes this many dollars (exit 3)")
+	rootCmd.Flags().Float64("max-cost", 0, "Stop once the estimated session cost passes this many dollars (exit 3)")
 
 	// Register custom validation for the format flag
 	rootCmd.RegisterFlagCompletionFunc("output-format", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

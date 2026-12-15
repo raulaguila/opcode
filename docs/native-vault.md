@@ -1,11 +1,16 @@
 # Cofre nativo opcional
 
-Em **Conexões → Editar → Autenticação**, escolha **Cofre do sistema** para guardar
+Em **Conexões → Editar → Autenticação**, escolha **Cofre** para guardar
 uma chave no cofre do sistema operacional. Cole a chave no campo mascarado e
 salve explicitamente. Chave direta no JSON, variável de ambiente e conexão sem
 chave continuam disponíveis; não há migração automática nem fallback entre eles.
 
-O JSON guarda somente `apiKeyRef`, por exemplo:
+Pela CLI, `opcode provider add NOME --key-stdin` lê a chave da entrada
+padrão para armazená-la no cofre. Use o nome da conexão e forneça os demais
+parâmetros ao criá-la. A opção `--key-in-file` muda o destino para o JSON
+privado, onde a chave fica em texto claro.
+
+O JSON com cofre guarda somente `apiKeyRef`, por exemplo:
 
 ```json
 {
@@ -41,11 +46,9 @@ Editar uma entrada existente mostra o campo vazio: deixe vazio para manter sua
 chave, ou cole outra para substituir. Uma chave resolvida nunca é copiada para o
 modo de chave direta ao mudar a autenticação.
 
-O desbloqueio nativo não oferece cancelamento na biblioteca. Durante uma gravação
-a interface informa que está aguardando o SO, bloqueia novas gravações e aguarda
-o resultado antes de sair do formulário. A limpeza nativa após falha também
-ocorre fora do loop da interface e mantém esse estado até terminar. Não existe timeout que reporte falha e
-grave a configuração depois. Consultar catálogo não salva o candidato.
+O desbloqueio nativo depende do sistema operacional e a biblioteca não
+oferece cancelamento. Aguarde o resultado antes de tentar de novo. Consultar
+o catálogo não salva o candidato.
 
 A gravação cria a nova entrada antes de persistir a referência atomicamente. Se
 validação ou persistência falhar, a configuração anterior permanece e a entrada

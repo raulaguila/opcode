@@ -55,6 +55,11 @@ Output
 Exit codes
   0 completed or planned · 1 error · 2 partial or blocked · 3 cost limit · 130 cancelled
 
+Limits
+  --max-steps and --tool-budget reset on automatic resume (up to three resumes).
+  --max-seconds covers the whole turn. --max-cost uses the estimated session total,
+  including earlier turns. The last response can exceed the limit.
+
 Task contract (optional)
   --task-kind explain|plan|change|verify with --target FILE, --accept "CRITERION" and
   --check NAME (a check configured in the project) states what done means; the run

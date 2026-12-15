@@ -39,13 +39,19 @@ func runtimeConfig() config.RuntimeConfig {
 func (a *agent) SetMode(ctx context.Context, id string, mode workflow.Mode) error {
 	a.runMu.Lock()
 	defer a.runMu.Unlock()
-	if a.IsSessionBusy(id) {
-		return ErrSessionBusy
-	}
 	if a.workflow == nil {
 		return fmt.Errorf("task storage is unavailable")
 	}
-	_, err := a.workflow.SetMode(ctx, id, mode)
+	// The desktop includes the current mode with every queued instruction.
+	// Only a change should revoke grants or stop session processes.
+	task, err := a.workflow.Get(ctx, id)
+	if err != nil || task.Mode == mode {
+		return err
+	}
+	if a.IsSessionBusy(id) {
+		return ErrSessionBusy
+	}
+	_, err = a.workflow.SetMode(ctx, id, mode)
 	if err == nil && a.onModeChange != nil {
 		a.onModeChange(id)
 	}

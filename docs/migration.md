@@ -48,8 +48,8 @@ arquivo existente não é substituído; se for apagado, será recriado.
 
 O reset é explícito: `opcode --reset` salva uma cópia exata do global selecionado
 em `~/.opcode/config-backups/`, inclusive quando o JSON estiver inválido, e
-recria `~/.opcode/config.json` usando o template embutido antes de iniciar a
-aplicação. Um global legado permanece intacto e fica inativo depois do reset.
+recria `~/.opcode/config.json` usando o template embutido. Sem pedido, o comando
+termina depois do reset. Um global legado permanece intacto e fica inativo depois do reset.
 A cópia tem permissão 0600; falhas ao salvar o backup impedem a substituição.
 Diretórios e links simbólicos não são aceitos como arquivos de configuração,
 nem são seguidos nos caminhos de escrita. O reset não remove dados, JSONs do
@@ -61,6 +61,14 @@ para `~/.opcode/config.json`, ou o JSON do projeto para `.opcode/config.json`.
 Não sobrescreva um destino existente: compare e combine os campos antes.
 O rollback de caminho consiste em mover o JSON atualizado de volta ao caminho
 anterior, guardando antes o original inativo quando existir. Não remova a pasta `.opcode`, que também pode conter dados.
+
+## Retomar conversas após a atualização
+
+`opcode continue "pedido"` e `--resume` leem o marcador da última sessão do
+projeto. Instalações antigas sem marcador podem retomar a conversa principal
+não arquivada mais recente que tenha mensagens. Para selecionar uma específica,
+use `opcode continue ID "pedido"`. A CLI agora executa uma tarefa por chamada.
+Abra [`opcode app`](interfaces.md) para trabalhar em uma janela.
 
 ## Histórico e SQLite
 

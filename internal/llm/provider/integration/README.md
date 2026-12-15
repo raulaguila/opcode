@@ -2,6 +2,11 @@
 
 Estes testes usam a mesma interface `provider.Provider` do aplicativo. Fazem chamadas de geração que podem consumir créditos da conta. Os testes comuns e o CI padrão continuam locais: a execução real exige **a tag `integration` e `OPCODE_LIVE_TESTS=1`**. Ter chaves no ambiente não ativa os testes.
 
+Para testar a integração local sem acessar essas APIs, execute
+`make test-integration` na raiz. O alvo desativa os dois opt-ins de serviços
+reais e inclui um provedor Ollama simulado para testar retomada pela CLI e
+entrega da fila no app. Veja [validação](../../../../docs/validation.md).
+
 Cada provedor selecionado executa, em sequência:
 
 1. Uma resposta normal com um marcador conhecido.

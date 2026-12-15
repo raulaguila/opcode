@@ -15,7 +15,7 @@ A leitura e a gravação de arquivos usam raízes `os.Root`. A instalação de e
 A navegação LSP utiliza os clientes existentes. Alterações no registro de clientes passam por `lsp.SetClient`/`DeleteClient`, e consumidores de ferramentas usam snapshots protegidos. As gravações do protocolo são serializadas e chamadas aguardam resposta com cancelamento.
 
 O aplicativo é dono de um `ProcessManager` compartilhado por shell, verificações,
-processos e painel de terminal. A interface consulta snapshots limitados; não
+processos e PTYs de `serve`. O cliente consulta snapshots limitados; não
 consome nem remove a saída que as ferramentas recebem. PTYs usam `creack/pty` e
 uma tela VT limitada de `hinshun/vt10x`, sem suas sequências de controle chegarem
 ao terminal externo. São duas dependências focadas, sem novos serviços. Ferramentas que recebem esse
@@ -24,7 +24,7 @@ manager apenas o emprestam: fechar um agente para trocar conexão não o encerra
 atribuem um único dono ao manager que criam.
 
 `agent.Submit` usa um único worker por sessão. Instruções durante uma geração
-ficam em uma fila limitada, aplicada em limites entre operações. O worker é o
+ficam em uma fila limitada e aguardam o fim do trabalho atual. O worker é o
 único escritor das mensagens, mantendo chamadas/resultados de ferramentas antes
 da próxima mensagem do usuário. Os canais de conclusão são bufferizados para
 que a interface não precise drená-los para liberar o worker.
@@ -42,15 +42,13 @@ configurado e à revisão atual. A migração pode ser revertida sem remover o
 histórico da conversa.
 
 `interaction.Questions` pertence ao aplicativo e mantém no máximo uma pergunta
-pendente por sessão. A TUI consulta snapshots, recebe uma escolha/texto real e
+pendente por sessão. O app consulta snapshots, recebe uma escolha/texto real e
 devolve o resultado pelo protocolo de ferramentas. Cancelamento libera a espera;
 respostas não alteram o serviço de permissões.
 
-O editor mantém o filtro, a seleção e o fechamento das sugestões de comandos
-`/`; a página posiciona o menu acima do campo e entrega suas teclas antes do
-cancelamento da sessão. A seleção usa o mesmo envio/ACK dos comandos digitados.
-Falhas locais e recusa da fila preservam o rascunho. O menu não aparece no PTY
-nem captura a entrada destinada a perguntas ao usuário.
+A paleta do app usa a lista de ações de `internal/desktop/web/screens.js`.
+O diálogo ativo recebe as teclas antes da conversa. Falhas de envio e recusa
+da fila preservam o rascunho.
 
 Limites de etapas, duração e resultados pertencem ao worker. Um wrapper da
 interface Provider limita a primeira resposta e o silêncio entre eventos, sem
@@ -82,14 +80,13 @@ A suíte real dos provedores exige tag de build e opt-in por ambiente; seu relat
 
 Credenciais de provedores podem usar referências opcionais ao cofre nativo via
 `go-keyring`. A lista e o diagnóstico offline permanecem em metadados; operações
-autenticadas resolvem somente a conexão usada. A TUI prepara a entrada no cofre
-fora do loop, aguarda o resultado nativo e persiste metadados no dono da configuração.
+autenticadas resolvem somente a conexão usada. Ao salvar no cofre, o app aguarda o resultado nativo antes de persistir a referência.
 Falhas removem apenas a entrada nova; não há fallback para chave literal. O backend
 injetável separa testes do cofre real. Limites e recuperação: [cofre nativo](docs/native-vault.md).
 
 ## Entrega e verificação
 
-Go 1.27 ou posterior. O build continua sendo `go build .`; o módulo recomenda a toolchain Go 1.27.3 e os workflows acompanham os patches `1.27.x`. A verificação comum é `go test -race ./...` e `go vet ./...`. Testes de sandbox usam dados temporários e indicam quando o ambiente não suporta namespaces. Testes externos de geração são separados e optativos.
+Go 1.27 ou posterior. O build continua sendo `go build .`; o módulo recomenda a toolchain Go 1.27.4 e os workflows acompanham os patches `1.27.x`. A verificação comum é `go test -race -p 1 ./...`, `make test-desktop`, `make test-integration` e `make vet`. Testes de sandbox usam dados temporários e indicam quando o ambiente não suporta namespaces. Testes externos de geração são separados e optativos.
 
 `scripts/build-release` gera tar.gz (Linux/macOS), ZIP (Windows) e SHA256 locais com metadados fixos, trimpath,
 CGO desativado e versão explícita. `make release-local` e o workflow de build
@@ -141,8 +138,8 @@ continua selecionando o adaptador. `ProviderForModel` fornece credenciais e
 endpoint da mesma conexão usada para a descoberta. `LOCAL_ENDPOINT` sobrescreve
 somente a conexão local legada. Variáveis de ambiente não são serializadas.
 
-A TUI consulta no abrir/atualizar, filtra localmente e descarta respostas atrasadas.
-Cliques no modelo do rodapé e `Ctrl+O` abrem o mesmo seletor. Favoritos/recentes e
+O app consulta o catálogo ao abrir o seletor (`Ctrl+O`), permite filtrar
+e definir o modelo por função (`Ctrl+A`). As escolhas de modelo para as
 funções coder/task/title/summarizer persistem no JSON. Modelos sem contexto
 informado identificam seu limite conservador como estimativa. Metadados
 persistidos permitem reconhecer uma escolha mesmo sem catálogo disponível.
@@ -154,11 +151,9 @@ um erro explícito; endpoint ou credenciais alterados sem reconstrução bem-suc
 não continuam usando o cliente anterior. O primeiro acesso interativo abre o
 cadastro; `--prompt` exige configuração válida antecipadamente.
 
-Os formulários guardam rascunhos e referências a variáveis. Testes de provedores
-consultam somente catálogos. Testes MCP/LSP exigem aprovação antes de iniciar o
-cliente, usam escopo efêmero revogado no final, prazo de 8 s após aprovação e
-fecham o cliente. Não instalam ferramentas nem chamam uma operação MCP. Salvar
-LSP aplica no próximo início; MCP consulta o cadastro atual em cada chamada.
+O teste de conexão consulta o catálogo. A prova de chamada de ferramenta em
+`opcode doctor --probe-model` requer inferência. Servidores MCP são cadastrados
+pela CLI ou no arquivo global. A configuração de LSP vale no próximo início.
 Escritas JSON preservam campos desconhecidos, usam temp privado e rename
 atômico; alterações de settings são recusadas durante a execução do agente.
 Veja `docs/model-selection.md` e `docs/integrations-settings.md`.
@@ -170,8 +165,9 @@ sistema efetivo, histórico/anexos/continuação, schemas e reserva de saída, c
 margem de segurança. Usa tokenizer compatível em famílias reconhecidas e heurística nas demais;
 JSON/overhead ainda são aproximações calibradas por uso real. Compactação
 preventiva mantém instruções humanas e troca mais recente e substitui lotes
-concluídos integralmente por recibos recuperáveis, inclusive no turno atual. Se ainda não couber,
-recusa antes de abrir o stream. Títulos e resumos também têm orçamento.
+concluídos integralmente por recibos recuperáveis, inclusive no turno atual. Se o pedido
+ainda não couber, o agente pode chamar o modelo de resumo e continuar com
+o histórico reduzido. Títulos e resumos também têm orçamento.
 `ContextControl` e `QueueControl` são capacidades opcionais; editar a fila retira
 atomicamente o item sob o lock do worker e volta pelo Submit/ACK normal.
 
@@ -179,8 +175,8 @@ Conversas recuperadas e findings com SHA256 são dados históricos, sem evidênc
 atual de leitura nem autorização. Findings privados usam `internal/localstate`,
 separados por workspace/sessão, com limites de 32 registros e 128 KiB; cada fonte
 é lida com a política de acesso existente e limite de 16 MiB. Alterações nas
-fontes são marcadas como stale. O agente registra apenas metadados de operações
-nos logs, sem despejar seus payloads.
+fontes são marcadas como stale. O log de depuração pode incluir pedidos e saídas de ferramentas.
+Trate esse arquivo como privado.
 
 `internal/extensions` lê somente diretórios de skills explicitamente configurados
 no JSON global (até 64 skills de 16 KiB). `ExtensionControl.InvokeSkill` aceita
@@ -194,7 +190,7 @@ permissões nem reverte efeitos de comandos. Contratos e exemplos estão em
 
 ## Avaliações reproduzíveis
 
-`internal/evaluation` e `opcode evaluate` validam offline seis fixtures com
+`internal/evaluation` e `opcode evaluate` validam offline 16 fixtures com
 contratos limitados; resultados não executados são null, sem nota de modelo.
 `--live --provider-config` usa um subprocesso real por caso com HOME/workspace/DB
 privados, descartados no final. Execute exige opt-in adicional e grants únicos
@@ -206,52 +202,37 @@ estão em `docs/evaluation.md`.
 
 ## Workspace da interface e estado local
 
-A paleta de `internal/ui` lista os comandos e as sugestões `/`. A página de
-chat mantém painéis de fila, contexto, alterações, skills, permissões, ações de
-resposta e recuperação. Operações assíncronas têm sequência/sessão de origem;
-fechar ou trocar de conversa cancela a operação e descarta resultados atrasados.
-Autorizações aparecem acima do painel que as solicitou. Os controles estão em
-`docs/interfaces.md`.
+`session.Catalog` persiste a última conversa e o arquivamento por projeto.
+`configurableCoder` registra a sessão após aceitar pedidos, inclusive skills e
+auditorias. A CLI verifica o marcador antes de retomar. Na ausência de um alvo
+válido, escolhe a conversa principal mais recente com mensagens, excluindo as
+arquivadas. Um UUID solicitado explicitamente é consultado diretamente.
 
-O transcript agrupa mensagens por turno, com processo recolhível separado da
-resposta. Atualizações preservam a posição de leitura e indicam novas mensagens;
-o usuário volta ao final explicitamente. Ações copiam texto/código ou abrem uma
-prévia protegida de arquivo, sem criar evidência de leitura para o agente.
-Rascunhos e histórico de entrada são preservados por conversa; a recuperação
-reenvia uma instrução pelo Submit/ACK normal, sem autoaprovar operações.
-
-`session.Catalog` persiste arquivamento e última conversa em documento privado
-limitado, separado por raiz do workspace. O editor guarda texto e anexos em
-`composer-drafts.json`, inclusive o rascunho anterior à primeira sessão, e não
-efetiva troca/saída se a persistência falhar. Limites: 64 rascunhos, 64 KiB de
-texto/16 MiB de anexos por entrada e documento de 64 MiB. Conversas e mensagens
-continuam em SQLite; exportações Markdown são dados históricos redigidos, sem
-autoridade sobre ferramentas ou permissões. `internal/localstate` centraliza
-limites, validação de arquivos, locks e gravação atômica dos documentos locais.
+`internal/desktop/web/app.js` associa cada envio à conversa de origem. A
+confirmação libera o editor independentemente da atualização do histórico.
+Uma edição posterior ou a troca de conversa prevalece sobre a confirmação.
+O cliente consulta a fila do agente e evita exibir uma resposta provisória
+quando já há uma resposta posterior no mesmo turno.
 
 ## Interfaces: terminal e app
 
-Há três interfaces sobre os mesmos serviços de `internal/app` (agente,
-sessões, mensagens, permissões, perguntas, workflows). Nenhuma delas guarda
-regra de agente, permissão ou armazenamento; todas leem e chamam esses serviços.
-
-- `internal/ui` é a interface de terminal atual (Bubble Tea v2), o padrão de
-  `opcode`. Recebe os eventos pelo mesmo `setupSubscriptions` e consulta
-  perguntas e plano enquanto uma execução está viva. Os editores de conexão e de
-  integrações ficam em `internal/ui/dialog` (`hosted`), e o editor
-  de conexão expõe seu estado (`FormState`) para ser desenhado no estilo novo;
-  chaves, validação e cofre continuam nele.
-- `internal/desktop` é o backend de `opcode app`: uma API HTTP local e a página
-  (`web/`, embutida). Escuta só em `127.0.0.1`, exige uma chave por abertura num
-  cabeçalho, recusa `Host` diferente do endereço aberto e outras origens, e
-  serve a página com uma política de conteúdo que só admite os próprios
-  arquivos. Eventos dos serviços chegam à página como IDs de sessão por um
-  stream; a página relê a conversa. Respostas viram HTML pelo Goldmark sem
-  HTML cru; chaves de API nunca são enviadas à página.
-- `cmd/app.go` sobe o backend e abre a janela: com a tag `desktop`,
-  `cmd/app_native.go` abre uma janela Wails que carrega a mesma página local;
-  sem ela, `cmd/app_browser.go` faz o comando abrir a janela de app de um
-  navegador. O binário sem a tag não usa cgo nem bibliotecas gráficas.
+- A CLI (`cmd/root.go`, `internal/app/console.go`) separa o resultado em stdout
+  do progresso em stderr. Com `-f json` reconhecido, falhas de inicialização
+  também produzem um relatório v1. Depois que a execução entrega o relatório,
+  o comando propaga o código de saída sem repetir o JSON.
+- `internal/app` observa o custo da sessão e relê o valor persistido ao
+  encerrar. Se o total passar de `--max-cost`, o resultado é `cost_limit`
+  (saída 3), mesmo se o evento final ainda não tiver sido entregue.
+- `opcode app` serve a página embutida em loopback. O bilhete de abertura
+  é trocado uma vez por uma chave da instância. O navegador e a janela Wails
+  usam o mesmo backend. Veja [interfaces](docs/interfaces.md).
+- A API aceita mensagens com HTTP 202 e `queued` retornado por `Submit`.
+  Reaplicar o mesmo modo preserva permissões e processos. Uma mudança real
+  de modo ou política requer o agente ocioso. O backend resolve o ID de uma
+  aprovação em uma única lista de pendências. A ordem de apresentação não
+  determina a qual operação a decisão se aplica.
+- `serve` e `attach` têm autenticação própria e dão acesso a processos
+  persistentes. `watch` observa o histórico salvo em modo de leitura.
 
 Uma conexão cuja variável de chave não está definida carrega desligada e
 marcada (`config.KeyMissing`), em vez de impedir o carregamento; a chave literal
@@ -259,6 +240,12 @@ do arquivo nunca a substitui. As perguntas do agente podem trazer uma nota curta
 por opção (`notes`), validada como as opções.
 
 ## Revisão e undo/redo de arquivos
+
+Com `runtime.checkpoints`, a conclusão de etapas pode gerar um commit Git.
+O agente revalida os recibos e ignora arquivos sem diferença. Se um dos
+caminhos da tarefa tiver alterações no índice, o checkpoint é recusado.
+`git commit --only` recebe caminhos literais e deixa alterações preparadas de
+outros arquivos fora do commit. Consulte os [limites](docs/agent-runtime.md).
 
 Commits bem-sucedidos das ferramentas notificam um observador com conteúdo
 anterior/posterior e identificador do turno. `review.Store` guarda snapshots
@@ -324,7 +311,6 @@ reconhecidas antes de conteúdo/chamadas permitem até dois novos pedidos de
 geração. O histórico e ferramentas já executadas não são repetidos. A pasta de
 dados recebe documento privado limitado com chaves hash e validade de 24 horas;
 falha de leitura/gravação gera aviso e o ajuste permanece possível em memória.
-A interface opcional de recalibração exige agente ocioso.
 
 `explore_code` e o alias legado `agent` usam outro histórico, sem outro worker,
 com lista explícita de ferramentas locais de leitura. Não recebem MCP, comandos,
@@ -337,10 +323,8 @@ A manutenção offline de configuração fica em `internal/config/manage.go`; a
 versão do documento é aditiva. `workflow.Contract` persiste o resultado esperado
 definido pelo usuário, e o runtime filtra suas capacidades na exposição e na
 execução. `plan_arguments.go` mantém o binding plano de Ollama separado da
-validação do Store. `models.InspectOllama` consulta somente metadados. A página
-Git reutiliza ferramentas e permissões existentes; worktrees abrem outro processo
-Opcode, preservando o isolamento dos singletons e retornando à TUI anterior.
-
+validação do Store. `models.InspectOllama` consulta somente metadados. Para isolar outra
+worktree, execute o Opcode com `--cwd` apontando para ela.
 
 ## Recuperação estrutural e projeções derivadas
 
@@ -361,7 +345,7 @@ atualizações incrementais de até oito arquivos, prazo configurável, até 2.0
 observadores de diretório e cancelamento/join em Shutdown. Falha na observação
 mantém reconciliação e refresh por busca. Arquivos lidos/recentes têm prioridade.
 SQLite mantém a transação anterior em falhas de refresh/rebuild; pause é estado
-privado, sem alterar a configuração do usuário. `opcode index` e `/index` não usam inferência.
+privado, sem alterar a configuração do usuário. `opcode index` não faz inferência.
 Limites de cache SQLite/parser não são uma promessa de RSS total do processo.
 
 `memoryindex` é dono de outra projeção privada SQLite/FTS5, por hash do projeto.
@@ -397,23 +381,18 @@ ao conteúdo realmente entregue. Citações são orientação do prompt: o runti
 as valida nem bloqueia a resposta.
 
 `interaction.Questions` mantém uma decisão pendente por sessão; lotes de até
-cinco itens têm IDs e validação por tipo. A TUI coleta as respostas em etapas,
-preserva o composer e só envia após revisão. O contrato simples segue válido.
-Respostas e cancelamento não alteram autorizações.
-
-A descoberta inicial mantém o fluxo de metadados completo. Na TUI, um contexto
-optativo solicita apenas o catálogo; a seleção consulta `/api/show` individual,
-com debounce, cancelamento e identificadores contra respostas atrasadas. Os
-fetchers capturam configuração na thread da UI e não publicam no registro
-global. O cache visual dura o diálogo e preserva seleção/último catálogo.
+cinco itens têm IDs e validação por tipo. A CLI e o app
+coletam respostas sem alterar autorizações. Os diálogos e as teclas em uso
+estão no [guia de interfaces](docs/interfaces.md).
 
 A avaliação compara relatórios limitados por hash/condições/versões, com null
 para métricas ausentes. Drivers Codaro/Crush usam workspaces descartáveis e
 capacidades declaradas, sem inventar recibos externos. O worker de ranking
 reutiliza a ferramenta protegida de busca, mede cache frio/quente e informa
 a estratégia efetiva inclusive fallback lexical. Não há instalação automática
-nem serviço adicional. A política `parser-v4` invalida chunks de parsers antigos;
-26 perfis têm fixtures locais, com fallback e limites preservados.
+nem serviço adicional. A política `parser-v5` invalida blocos de parsers antigos.
+O [inventário gerado](docs/language-support.md) registra os 42 perfis atuais e
+suas fixtures de extração local.
 
 
 A recuperação de protocolo reconhece uma resposta final Ollama malformada por
@@ -423,24 +402,13 @@ continuam exigidos. A avaliação inclui temperatura
 observada; o driver Codaro fixa zero apenas no codec público, preservando seu
 transporte e execução. Comparação distingue zero de observação ausente.
 
-## Integridade da TUI e processos LSP
+## Processos LSP
 
-O renderer da TUI é o único escritor do terminal durante a conversa. O cliente
-LSP drena stderr com buffer fixo de 4 KiB, inclusive linhas enormes, sem reter
+O cliente LSP drena stderr com buffer fixo de 4 KiB, inclusive linhas enormes, sem reter
 ou registrar o conteúdo. `StderrStatus()` contém apenas bytes/estado em memória.
 O executável é verificado antes do wrapper de sandbox; avisos de ausência são
 localizados e deduplicados por fingerprint da configuração. O fechamento é
 idempotente e aguarda o processo, o transporte e o dreno.
-
-Foco do composer depende da página, janela, diálogos, perguntas e terminal.
-Atualizações assíncronas continuam sendo processadas com diálogos abertos.
-Container, split e quadro raiz limitam dimensões; o rodapé reserva a última
-célula em branco para evitar que erase com autowrap pendente apague seu botão.
-O input cresce por linhas visuais (3–8 quando há espaço), com prévia de anexos
-limitada e rascunho preservado. Busca do catálogo usa seu próprio textinput e
-geometria compartilhada entre desenho e mouse. Metadados continuam canceláveis,
-sem inferência automática e sem mudar autorizações.
-
 
 ## Responsabilidades nos caminhos de streaming e busca
 
@@ -461,14 +429,6 @@ preparação. Título, resumo e exploração seguem o mesmo contrato. Transporte
 autenticação pertencem à conexão; clones de prompt/contexto preservam
 esse proprietário sem misturar conexões, credenciais ou políticas TLS.
 
-A TUI separa projeção, layout e comandos de carregamento. Renderizadores não
-consultam o armazenamento: subtarefas chegam por projeções assíncronas limitadas
-e protegidas por geração. Caches de mensagens/processos e turnos têm limites de
-4 MiB cada; busca normalizada usa até 2 MiB, e subtarefas até 2 MiB/32 tarefas.
-Troca de conversa, tema e largura invalidam as projeções correspondentes.
-Atualizações estáveis reutilizam o layout; polling de terminal ocioso evita SQL
-ou reconstrução de saída sem revisão nova.
-
 O broker mantém uma fila limitada por assinante. Saturação preserva a cauda e
 marca `ReconcileRequired`; não oferece entrega ilimitada de todo evento.
 Forwarders usam `PublishEvent` para preservar a marca. Mensagens e sessões
@@ -487,9 +447,8 @@ resultados revalidam política e hash antes de sair. O índice continua navegaç
 sem fornecer evidência de leitura para edição ou citação. Redatores preparados
 pertencem à operação; a saída de `SecureTool` captura credenciais novamente.
 
-Formulários de conexão têm handlers tipados e módulos próprios para campos,
-validação, persistência, navegação e apresentação. Commit/rollback do cofre e
-as permissões permanecem nas camadas que executam essas operações.
+O app edita conexões em `internal/desktop/web/screens.js` e usa a API local.
+A persistência da configuração e o acesso ao cofre ficam no backend.
 
 ## Correções da auditoria de integridade
 
@@ -498,18 +457,12 @@ consultar arquivos, inclusive durante `status` e listagem de nomes. A capacidade
 de inspeção monta a workspace somente leitura no sandbox; a capacidade de
 mutação de worktrees continua separada e dependente de aprovação.
 
-`localstate.LockFile` protege catálogo de sessões, composer e journal de revisão
+`localstate.LockFile` protege o catálogo de sessões e o registro de revisão
 entre processos. Usa um arquivo de trava estável e privado, separado do JSON
 substituído por rename, valida os handles e falha explicitamente após cinco
 segundos de disputa. O kernel libera a trava ao fechar o handle ou encerrar o
 processo. Os sidecars `.nome.json.lock` permanecem no diretório privado. O
 `Lock` anterior continua sendo uma exclusão local ao processo para outros usos.
-
-Rascunhos completos têm uma única origem em `composer-drafts.json`. A migração
-lê o texto legado quando necessário e só limpa sua cópia no catálogo depois
-de salvar o documento canônico. Preferências de arquivo/última conversa são
-preservadas. History usa o pipeline cancelável da aplicação; a lateral recebe
-eventos e reconcilia lacunas sem abrir assinaturas adicionais.
 
 O orçamento visual separa os bytes enviados do texto tokenizado e acrescenta
 uma reserva por imagem. O envelope aprovado continua sendo o enviado, com o
@@ -537,20 +490,9 @@ verificação mais antiga. Isso permite avançar mesmo quando entradas do começ
 expiram. Transações limitam texto armazenado, leitura por refresh e quantidade
 de arquivos também nas atualizações parciais.
 
-O transcript instalado retém blocos e referências de linhas para navegação,
-em vez de concatenar e separar todo o histórico a cada evento. Somente o
-trecho alterado é substituído; o viewport recebe a janela visível. Os caches
-auxiliares continuam limitados, independentemente dos blocos necessários ao
-transcript apresentado. A abertura de uma conversa carrega seu histórico em
-comando cancelável, protegido por geração, e apresenta inicialmente até 64
-turnos. Rolar para trás amplia essa apresentação; seleção e busca materializam
-o histórico local completo antes de usar suas coordenadas. O histórico durável
-não é truncado nem passa a ser uma página de contexto do modelo. Enquanto uma
-leitura inicial perde validade por eventos novos, uma prévia limitada mostra
-somente o texto da resposta em andamento. Ela não fornece ações, seleção,
-busca ou evidência e não é instalada no histórico; gaps, exclusões e troca de
-conversa a descartam. Erros de leitura são reportados mesmo quando houve
-streaming durante a espera.
+O app recebe avisos de mudança e relê a conversa por página ou por delta.
+O histórico em SQLite é independente do limite de apresentação. A visualização
+da conversa não concede evidência de leitura às ferramentas.
 
 A projeção de busca de mensagens pertence ao serviço de mensagens, com uma
 conexão SQLite preguiçosa e limitada. Cada uso revalida diretório/arquivo
@@ -584,23 +526,10 @@ além dele são descartados, sem ignorar falhas de autorização ou leitura.
 `message.HistoryPager` é opcional e serve somente à apresentação. A implementação
 SQLite usa páginas por `(created_at,rowid)` e retira dados binários e continuação
 opaca do provedor antes de decodificar o JSON no Go. `List`/`Get` permanecem
-completos para o agente. O primeiro carregamento da conversa pede até 128 mensagens;
-rolagem carrega páginas anteriores e busca/seleção terminam o carregamento necessário
-antes de registrar coordenadas. Um turno maior que a página permanece limitado e
-seu usuário original pode ser alcançado pela rolagem. Não são inventadas mensagens.
-
-Enquanto uma consulta está pendente, a TUI guarda até 128 eventos/2 MiB de partes
-de apresentação imutáveis. O resultado é reconciliado com essa sequência; gaps,
-ordem incompleta ou excesso do limite exigem outra leitura autoritativa. Geração,
-sessão, cancelamento e erros continuam sendo validados. Histórico de prompts e
-projeção de tarefas também usam páginas nativas quando disponíveis, preservando
-seus limites anteriores. Essa camada não fornece evidência ao agente.
-
-A resposta em andamento pode reaproveitar até 128 parágrafos estáveis/1 MiB
-renderizados. O AST é reconstruído em cada atualização; links, imagens, HTML,
-código, listas, tabelas e o último parágrafo seguem o renderer completo. Mudanças
-de identidade visual invalidam o cache e a conclusão descarta o cache e faz uma
-renderização completa. Não há cache global de respostas.
+completos para o agente. O app consulta até
+100 mensagens por página e limita a apresentação a 300 mensagens. A versão da
+conversa permite reaproveitar conteúdo estável e atualizar apenas a parte recente.
+O servidor mantém um cache limitado de Markdown renderizado.
 
 O payload dos provedores é serializado uma vez para o envio. A projeção de imagens
 para orçamento usa os nós tipados já construídos, sem decodificar novamente o

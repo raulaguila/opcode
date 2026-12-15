@@ -1,11 +1,26 @@
 <!-- bridge:product-schema 1 -->
 # Opcode — evolução do fork
 
-Agente de desenvolvimento em Go para perguntar, planejar e executar trabalho em
-repositórios locais, no terminal (`opcode`) ou numa janela própria
-(`opcode app`); as duas interfaces seguem a mesma proposta visual e compartilham
-agente, conversas e configuração. O usuário utiliza Ollama com
-`llama3.1:8b`; provedores remotos também são suportados.
+O Opcode permite perguntar, planejar e executar tarefas em repositórios locais
+com modelos locais ou remotos. O comando `opcode` atende ao terminal, scripts
+e CI. `opcode app` oferece a conversa gráfica no navegador ou em janela nativa.
+O histórico e a configuração são compartilhados por projeto.
+
+## Experiência atual
+
+O usuário pode continuar uma conversa por ID ou retomar a última elegível,
+enfileirar pedidos sem perder o rascunho e decidir cada aprovação pelo pedido
+correspondente. Em automação, o relatório JSON inclui o custo da sessão e
+distingue conclusão, trabalho parcial, cancelamento, limite e erro. Checkpoints
+Git são opcionais e preservam mudanças preparadas fora da tarefa.
+
+Consulte [Terminal e app](docs/interfaces.md) para os controles disponíveis e
+[o contrato](CONTRACT.md) para as garantias de execução.
+
+## Histórico das propostas e entregas
+
+Os registros abaixo preservam requisitos de etapas anteriores, inclusive
+controles da antiga interface de terminal que já foi removida.
 
 O pedido aceito é implementar as oito frentes da comparação com Codaro/Crush:
 configuração acessível, chat organizado e fila editável, contexto preventivo,

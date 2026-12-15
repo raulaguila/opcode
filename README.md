@@ -1,8 +1,10 @@
 # Opcode
 
-Agente de desenvolvimento em Go para trabalhar em repositórios pelo terminal.
-A interface permite perguntar, planejar e executar com ferramentas protegidas,
-acompanhar comandos ao vivo e enviar novas instruções durante o trabalho.
+Agente em Go para trabalhar em repositórios locais. Execute uma tarefa no
+terminal ou use `opcode app` para conversar, acompanhar o plano e enfileirar
+instruções. A CLI e o app compartilham configuração e histórico do projeto.
+Veja o [índice da documentação](docs/README.md).
+
 O suporte a Ollama inclui o protocolo nativo e APIs compatíveis com OpenAI.
 Servidores compatíveis personalizados usam uma conexão própria, com TLS inseguro
 opcional por conexão. Veja [a configuração](docs/model-selection.md#servidor-openai-compatible-e-tls).
@@ -15,7 +17,7 @@ verificações executadas; os recursos disponíveis não garantem correção ger
 ## Instalar e executar
 
 Use Go 1.27 ou posterior para compilar o checkout. O módulo recomenda a toolchain
-1.27.3; com `GOTOOLCHAIN=auto`, o Go pode obtê-la automaticamente. O CI acompanha
+1.27.4. Com `GOTOOLCHAIN=auto`, o Go pode obtê-la automaticamente. O CI acompanha
 os patches da linha 1.27.
 
 As versões das bibliotecas estão no [guia de dependências](docs/dependencies.md).
@@ -24,6 +26,7 @@ As versões das bibliotecas estão no [guia de dependências](docs/dependencies.
 git clone --branch develop https://github.com/raulaguila/opcode.git
 cd opcode
 go build -o opcode .
+./opcode app  # configure uma conexão e selecione um modelo no primeiro acesso
 ./opcode "explique a arquitetura deste projeto"
 ```
 
@@ -46,6 +49,7 @@ Para instalar a partir da branch de desenvolvimento publicada:
 
 ```sh
 go install github.com/raulaguila/opcode@develop
+opcode app  # primeiro acesso
 opcode "explique a arquitetura deste projeto"
 ```
 
@@ -102,8 +106,10 @@ só mostrar o endereço.
 
 `opcode -p "pedido"` roda um pedido sem interface. O pedido também pode vir pela
 entrada padrão (`git diff | opcode -p "revise"` ou `opcode < pedido.txt`, até
-1 MiB). Com `-f json`, a saída é um relatório impresso em todo desfecho,
-inclusive erro, para quem automatiza ler sempre o mesmo formato:
+1 MiB). Depois que a CLI reconhece `-f json`, a execução de uma tarefa
+escreve um único relatório em stdout, inclusive em falhas de configuração
+ou inicialização. Erros de sintaxe anteriores à leitura da opção podem sair
+apenas em stderr.
 
 | Campo | Conteúdo |
 | --- | --- |
@@ -120,20 +126,22 @@ inclusive erro, para quem automatiza ler sempre o mesmo formato:
 
 | Saída | Significado |
 | --- | --- |
-| `0` | tarefa concluída |
+| `0` | tarefa concluída ou planejada |
 | `1` | erro |
 | `2` | tarefa parcial ou bloqueada; a resposta foi impressa |
-| `3` | `--max-cost` atingido; a conversa fica salva |
+| `3` | `--max-cost` ultrapassado; a conversa fica salva |
 | `130` | cancelada |
 
-Sem interface ninguém aprova nada, então as alterações são recusadas.
+Na CLI sem interação, operações que exigem aprovação são recusadas por padrão.
 `--approval sandbox` deixa editar o projeto e rodar comandos no sandbox, e recusa
 internet e arquivos fora do projeto; `--approval auto` também restaura
 dependências declaradas enquanto o worktree for igual ao último commit (com
 alterações locais, a rede volta a pedir permissão); `--auto-approve` aprova
 tudo (inseguro).
-`--max-cost 0.50` cancela a execução quando o custo estimado passa de US$ 0,50,
-verificado após cada resposta do modelo. `--debug` grava `debug.log` (0600) na
+`--max-cost 0.50` compara o custo estimado acumulado da conversa, incluindo
+turnos anteriores, com US$ 0,50. O limite é verificado após respostas e de novo
+ao encerrar. A última geração pode ultrapassá-lo. Zero desativa o limite.
+`--debug` grava `debug.log` (0600) na
 pasta de dados e mostra o caminho; o arquivo contém pedidos e saídas de
 ferramentas.
 
@@ -193,7 +201,7 @@ catálogo, salve e escolha o modelo. A autenticação aceita chave direta em cam
 mascarado, variável de ambiente, o cofre do sistema ou nenhuma chave;
 [veja como configurar](docs/model-selection.md#informar-a-api-key-diretamente).
 `~/.opcode/config.json` é reutilizado entre projetos;
-`./.opcode/config.json` pode acrescentar ou sobrescrever configurações do projeto.
+`./.opcode/config.json` aceita ajustes do projeto. Defina conexões e credenciais no arquivo global.
 Os formatos anteriores `.opcode.json` e `.opencode.json` continuam reconhecidos
 e os arquivos do projeto permanecem no próprio caminho. Veja [precedência e compatibilidade](docs/migration.md).
 
@@ -247,32 +255,27 @@ opcode continue "agora adicione os testes"
 opcode continue ID_DA_SESSAO "agora adicione os testes"
 ```
 
-Sem ID, continua a última conversa do projeto; sem conversa anterior, começa
-uma nova. `--resume` (ou `--resume=ID`) junto de um pedido faz o mesmo. O
-`session_id` do relatório JSON é o ID a usar.
+Sem ID, o Opcode procura a última conversa ativa do projeto. Se o marcador
+estiver ausente ou apontar para uma conversa excluída, arquivada, vazia ou
+auxiliar, procura a conversa principal não arquivada com mensagens atualizada
+mais recentemente. Se nenhuma servir, inicia uma nova. `--resume` e
+`--resume=ID` aceitam os mesmos pedidos. Para escolher uma conversa, use o
+`session_id` do relatório JSON.
 
 ## Recursos
 
-| Frente | Disponível neste fork |
+| Objetivo | Como usar |
 | --- | --- |
-| Tarefas | Contratos explícitos em `/contract` ou `--task-kind`, com alvos, critérios e checks da revisão atual. |
-| Auditoria | `/auditoria` revisa todo o projeto, inclusive com modelos pequenos: analisadores, três passadas por arquivo, revisão dos achados altos com chamadores e testes que os provam; repetir só pergunta sobre o que mudou |
-| Configuração | Perfis com ID, nome e backend separados; múltiplos endpoints, formulários, teste de conexão, catálogo dinâmico, favoritos, recentes e modelos auxiliares independentes. |
-| Chat | Mensagens em ordem cronológica intercaladas com grupos recolhíveis de ferramentas, seleção/cópia, aviso de novas mensagens e rascunhos por conversa. |
-| Execução | Terminal PTY com entrada do usuário, saída ao vivo e fila de instruções editável durante o trabalho. |
-| Contexto | Estimativa preventiva do payload e schemas, reserva de resposta e compactação local preservando a conversa salva. |
-| Revisão | Diffs por interação, recibos de checks e undo/redo de edições de arquivos com detecção de conflitos e aprovação. |
-| Conversas | Busca, renomeação, arquivamento, exportação, retomada opcional e ações de recuperação de erro. |
-| Ferramentas | Listagem paginada, índice local com filtros e prévias curtas, mapa, outline/símbolos, artefatos paginados, checks, navegação/edição LSP e MCP sob demanda. |
-| Linguagens | 26 perfis de parsers locais; diagnóstico `doctor --languages --json` distingue parser, LSP e checks sem instalar ferramentas. |
-| Referências | Citações verificadas contra caminho, linhas realmente lidas e hash atual; reparo limitado preserva o pedido original. |
-| Decisões | Painel destacado de perguntas individuais ou agrupadas, seleção explícita única/múltipla, texto livre e revisão antes do envio. |
-| Extensões | Skills invocadas explicitamente pelo usuário e hooks globais opt-in, sujeitos às permissões e ao sandbox. |
-| Avaliações | Fixtures e avaliações reais opt-in, drivers Codaro/Crush, comparação de condições e medição de ranking lexical/híbrido sem inferência. |
-| Confiabilidade | Conclusão com evidência de alteração ou justificativa explícita, estado parcial/bloqueado e recuperação de contexto/OOM com calibração local temporária. |
-| Produtividade | Índice incremental FTS5/BM25, exploração somente leitura com orçamento, formatação e worktrees protegidas. |
-| Preferências | Input crescente, busca de configurações com origem efetiva, atalhos, idioma e notificações opcionais. |
-| Reconexão | Servidor local autenticado e cliente `attach`, com snapshots de sessão, aprovações, perguntas e PTY sem repetir comandos. |
+| Perguntar, planejar ou editar | `--mode ask`, `plan` ou `execute`. No app, use `Shift+Tab`. |
+| Definir critérios de conclusão | `--task-kind`, `--target`, `--accept` e `--check`, conforme `opcode help run`. |
+| Auditar o projeto | `opcode -p /auditoria`. Confira a cobertura e os achados no relatório. |
+| Acompanhar uma tarefa | No app, veja o plano com `/task` e envie instruções enquanto o agente trabalha. |
+| Revisar edições | `/changes`, `/undo` e `/redo` no app. |
+| Retomar e exportar | `opcode continue` ou `Ctrl+S` no app para abrir, renomear, arquivar e exportar. |
+| Gerenciar contexto e busca | `/context` e `/compact` no app, `opcode index` e `opcode doctor --languages --json` na CLI. |
+| Integrar ferramentas | `opcode mcp`, `opcode skill`, LSP e hooks opcionais. |
+| Acompanhar outra instância | `opcode watch` para leitura ou `opcode serve` e `opcode attach` para interação. |
+| Avaliar o agente | `opcode evaluate` com fixtures locais ou testes reais optativos. |
 
 ## Configuração pela CLI
 
@@ -285,7 +288,7 @@ opcode config migrate  # backup privado antes de adicionar schemaVersion
 
 Os JSONs antigos continuam aceitos. A migração não move arquivos nem resolve
 chaves do ambiente para gravá-las no disco. Veja [compatibilidade](docs/migration.md).
-`/local-status` e `opcode doctor --ollama-status` consultam contexto e CPU/GPU
+`opcode doctor --ollama-status` consulta contexto e CPU/GPU
 observados no Ollama, sem carregar ou baixar modelos.
 
 ## Diagnóstico, configuração e reconexão
@@ -295,12 +298,9 @@ observados no Ollama, sem carregar ou baixar modelos.
 real e inerte de chamada de ferramenta, que pode consumir tokens. Um teste de
 catálogo aprovado não certifica a capacidade de executar tarefas.
 
-As preferências pesquisáveis mostram o valor efetivo e sua origem. Por exemplo,
-no JSON global, `"tui": {"language":"pt","notifications":"off"}` seleciona
-controles em português. Sem `language`, o idioma segue o locale (`LANG`).
-Valores controlados por ambiente precisam ser alterados na variável
-correspondente. Alguns textos legados e mensagens técnicas mantêm o
-idioma original.
+No app, `Ctrl+,` abre Preferências. O JSON global aceita
+`"tui": {"language":"pt","notifications":"off"}`. Para conferir a configuração
+efetiva sem exibir as chaves, use `opcode config show --redacted`.
 
 Para manter a aplicação e os PTYs abertos enquanto um cliente desconecta, use
 `opcode serve` e `opcode attach`. A autenticação vem de `OPCODE_SERVER_TOKEN`;
@@ -318,7 +318,7 @@ opcode skill add ~/.claude/skills
 
 Segredos vêm de variáveis (`--env-from`, `--header-env`), nunca da linha de
 comando. OAuth de integrações MCP é iniciado explicitamente por
-`opcode mcp login NOME` ou pelo cadastro da integração. Não concede permissão de
+`opcode mcp login NOME`. Não concede permissão de
 executar ferramentas.
 
 Arquivos e checksums locais são gerados por `make release-local`, conforme
@@ -334,11 +334,10 @@ Comece por [Terminal e app](docs/interfaces.md). Os principais controles do app:
 | `Ctrl+O` | Escolher modelo |
 | `Ctrl+S` | Conversas: abrir, renomear, exportar, arquivar |
 | `Ctrl+N` | Nova conversa |
-| `Ctrl+P` | Comandos executados: saída e cópia |
-| `F1` | Todas as teclas |
-| `Esc` | Cancela a execução |
-| `1` `2` `3` | Responde a uma aprovação |
-| `@`, `Ctrl+F` | Cita um arquivo do projeto |
+| `Ctrl+,` ou `/keys` | Preferências ou lista de atalhos |
+| `Esc` | Fecha o diálogo ativo ou cancela a execução |
+| `1` `2` `3` | Aprova uma vez, aprova na sessão ou recusa |
+| `@` | Cita um arquivo do projeto |
 
 ## Permissões, contexto e limites
 
@@ -356,12 +355,11 @@ revalidação. Não reverte efeitos de comandos, processos, serviços externos o
 alterações manuais. Recibos de verificações ficam vinculados à revisão/digest
 atual e são invalidados quando os arquivos mudam.
 
-Antes de gerar, o agente estima instruções, histórico, anexos, schemas e reserva
-de saída. Essa é uma heurística conservadora, não o tokenizer do provedor.
-`autoCompact` e `/compact` preparam localmente o contexto da mesma conversa;
-não fazem uma geração escondida nem criam uma conversa resumida automaticamente.
-Se ainda não couber, o pedido é recusado antes da rede. O histórico salvo
-continua disponível.
+O agente reserva espaço para a resposta e calcula o tamanho do pedido com o
+contador disponível para o modelo ou uma estimativa. A preparação local pode
+encurtar saídas antigas. Se ainda faltar espaço, o agente pode chamar o modelo
+de resumo e continuar a tarefa, com custo adicional. O app oferece `/context`
+e `/compact`. Veja os [limites de execução](docs/agent-runtime.md).
 
 MCP não inicia processos ou rede ao cadastrar/abrir a aplicação. Descoberta e
 chamadas acontecem sob demanda, com aprovação e prazos. Alterações no cadastro
@@ -397,40 +395,41 @@ Benchmarks de componente e comparação de alocações estão em
 `make bench-compare`), com comparação pareada no CI e fixtures de SQLite,
 busca completa, imagens e tokenizer reconhecido.
 
-O limite é 15 por função, incluindo testes e código gerado, sem exclusões.
+O limite é 30 por função, incluindo testes e código gerado, sem exclusões.
 Staticcheck cobre também os arquivos com a tag `integration`, sem executar
-as APIs reais. `make quality` reúne complexidade, Staticcheck, vet, a suíte comum
-e `make test-integration`. Este último executa as regressões determinísticas com
+as APIs reais. `make quality` reúne complexidade, Staticcheck, vet, a suíte comum,
+`make test-desktop` (JavaScript, requer Node.js com `node --test`) e
+`make test-integration`. Este último executa as regressões determinísticas com
 a tag `integration` e detector de corridas, com os opt-ins de serviços reais
 desativados. O CI executa essas duas suítes e verifica o inventário de linguagens.
 Para regenerar o código SQLC, consulte `internal/db/generate.go`: o pós-processador
 reproduzível de prepared statements mantém os métodos gerados dentro do limite.
 
-A avaliação offline verifica contratos das fixtures; não executa nem simula um
-agente. O modo real exige `--live --provider-config /caminho/provedor.json` e pode
+A avaliação offline verifica os contratos dos 16 casos padrão ou da suíte
+escolhida, sem executar nem simular um agente. O modo real exige `--live --provider-config /caminho/provedor.json` e pode
 gerar custos em provedores remotos; casos de execução exigem também
 `--allow-execution`. Ele usa projetos, HOME e bancos temporários. Passar critérios
 não demonstra correção semântica geral.
 
 Consulte [avaliações repetíveis](docs/evaluation.md),
-[testes reais com Ollama](docs/ollama-live-tests.md) e
+[registro histórico com Ollama](docs/ollama-live-tests.md) e
 [testes das APIs dos provedores](internal/llm/provider/integration/README.md).
 A suíte comum não requer credenciais nem executa inferência paga. Os resultados
 observados com `llama3.1:8b`, incluindo os critérios reprovados, estão no
 [registro de validação](docs/validation.md). A
-[nova comparação com Codaro e Crush](docs/comparison-2026-10-29.md) registra também
+[comparação de outubro com Codaro e Crush](docs/comparison-2026-10-29.md) registra também
 condições ausentes e limites dos adapters.
 
 ## Recuperação e controle do contexto
 
 O [inventário gerado de linguagens](docs/language-support.md) registra os perfis de extração local, listagem e leitura com páginas verificadas,
-índice incremental e memória de projeto. `/index` controla o índice; `/runtime`
-mostra um diagnóstico sem credenciais; `/context` mostra origem e orçamento.
+índice incremental e memória de projeto. `opcode index` gerencia o índice. Use
+`opcode doctor` para diagnóstico e `/context` no app para consultar o orçamento.
 Embeddings locais são opcionais. Veja [guia de recuperação](docs/retrieval-runtime.md)
 e [o registro desta implementação](docs/implementation-2026-10.md).
 
 [Raciocínio e clipboard](docs/model-and-clipboard.md)
-descreve controles por capacidade e cópia por SSH. O comando
+descreve os controles do modelo e a cópia de respostas. O comando
 [`watch`](docs/shared-observer.md) acompanha mensagens salvas em outra janela
 somente para leitura; os comandos existentes `serve`/`attach` continuam disponíveis
 para reconectar um cliente à instância ativa.

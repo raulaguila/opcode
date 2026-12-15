@@ -13,6 +13,7 @@ import (
 	"github.com/raulaguila/opcode/internal/app"
 	"github.com/raulaguila/opcode/internal/llm/agent"
 	"github.com/raulaguila/opcode/internal/message"
+	"github.com/raulaguila/opcode/internal/permission"
 	"github.com/raulaguila/opcode/internal/session"
 	"github.com/stretchr/testify/require"
 )
@@ -20,6 +21,33 @@ import (
 type routeSessions struct {
 	session.Service
 	saved []session.Session
+}
+
+type changingApprovals struct {
+	permission.Service
+	calls   int
+	granted string
+}
+
+func (a *changingApprovals) PendingRequests(id string) []permission.PermissionRequest {
+	a.calls++
+	first := permission.PermissionRequest{SessionID: id, ID: "first"}
+	second := permission.PermissionRequest{SessionID: id, ID: "second"}
+	if a.calls == 1 {
+		return []permission.PermissionRequest{first, second}
+	}
+	return []permission.PermissionRequest{second, first}
+}
+
+func (a *changingApprovals) Grant(p permission.PermissionRequest) { a.granted = p.ID }
+
+func TestDecisionUsesOneSnapshotOfPendingApprovals(t *testing.T) {
+	approvals := &changingApprovals{}
+	s := &Server{app: &app.App{Permissions: approvals}, key: "k", host: "127.0.0.1:4000"}
+	w := route(s, http.MethodPost, "/api/sessions/s/permissions/first", `{"decision":"once"}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, "first", approvals.granted)
+	require.Equal(t, 1, approvals.calls)
 }
 
 func (s *routeSessions) Get(_ context.Context, id string) (session.Session, error) {

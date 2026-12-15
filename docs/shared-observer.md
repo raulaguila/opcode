@@ -18,6 +18,11 @@ opcode watch --database /caminho/privado/opcode.db --session ID --follow
 opcode watch --database /caminho/privado/opcode.db --session ID --follow --format json
 ```
 
+Use o `session_id` retornado por `opcode -f json "pedido"` como `--session`.
+O observador não consome a fila nem responde a decisões. Para enviar um novo
+pedido à conversa salva, use `opcode continue ID "pedido"` depois que a execução
+terminar. Para interagir com um servidor ativo, use [attach](server-and-auth.md).
+
 O caminho é explícito; consulte a configuração da instância dona para localizar
 seu banco. Arquivo ausente, diretório ou link simbólico são recusados. SQLite é
 aberto com `mode=ro` e `query_only=1`; nenhuma inicialização ou migração ocorre.

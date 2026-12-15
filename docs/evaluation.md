@@ -20,9 +20,12 @@ caso fica `validated` e cada resultado `passed` fica `null`. **Isso não executa
 nem simula um agente e não é uma nota de qualidade do modelo.** Nenhum provedor
 ou chave é necessário.
 
-O conjunto incluído cobre seis fluxos: explicar um projeto a partir de arquivos,
-localizar um erro, corrigir um arquivo, executar uma verificação nomeada,
-interpretar um erro de leitura e retomar um plano na mesma conversa.
+O conjunto padrão tem 16 casos. Os seis primeiros cobrem explicação do
+projeto, localização de erro, edição, verificação, erro de leitura e retomada
+de plano. Os demais incluem restrições de modo, pedidos em inglês, renomeação
+em vários arquivos, busca, falha de verificação, correção seguida de teste,
+acesso fora do projeto e variações de tamanho do pedido e da resposta.
+Consulte `selected_cases` no relatório para conferir a seleção efetiva.
 
 ## Live: executar o provedor real
 
@@ -120,7 +123,7 @@ O teste não instala modelos. Usa `llama3.1:8b` por padrão e admite
 `OPCODE_LIVE_OLLAMA_MODEL` e `LOCAL_ENDPOINT`. O teste é opt-in; a suíte comum
 não faz inferência nem acessa uma API externa.
 
-Para as seis tarefas originais, incluindo edição, citação e retomada de plano:
+Para avaliar o conjunto padrão completo, incluindo edição e retomada de plano, use
 
 ```sh
 OPCODE_LIVE_TESTS=1 OPCODE_LIVE_OLLAMA=1 \
@@ -456,14 +459,14 @@ opcode evaluate --live --cases internal/evaluation/testdata/project_questions.js
   --output /caminho/privado/project-questions.json
 ```
 
-A pergunta interativa é exercitada no PTY real com o Ollama. A regressão do
+O [ensaio com PTY e Ollama](ollama-live-tests.md) é histórico. A regressão do
 runtime injeta exatamente o formato `choices` codificado como string, verifica
 que a pergunta aguarda a resposta humana e que não há geração de reparo antes
 da resposta. Nenhum teste supõe uma resposta humana para aprovar ferramentas.
 
 ### Campos de tempo
 
-O runtime expõe métricas agregadas por sessão em `/runtime` → detalhes, no objeto
+O runtime expõe métricas agregadas por sessão por meio de `get_runtime_info`, no objeto
 `usage`. Cada caso nativo da avaliação inclui `phase_metrics`, mesmo se o
 provedor falhar sem informar tokens. Os valores são números/counters, sem prompt,
 argumentos de ferramentas, conteúdo de arquivos ou credenciais:

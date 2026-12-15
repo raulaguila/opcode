@@ -131,7 +131,7 @@ function commands() {
     { title: t("Exportar conversa", "Export conversation"), desc: t("salva em Markdown", "saves as Markdown"), right: "/export", group: t("Conversa", "Conversation"), run: exportCurrent },
     { title: t("Conexões", "Connections"), desc: t("provedores e chaves", "providers and keys"), right: "/connections", group: settings, run: () => openSettings(0) },
     { title: t("Preferências", "Preferences"), desc: t("idioma, notificações, modo inicial", "language, notifications, initial mode"), right: "/preferences", group: settings, run: () => openSettings(1) },
-    { title: t("Aprovação", "Approval"), desc: t("pedir · editar no projeto", "ask · project edits"), right: "/approval", group: settings, run: () => openSettings(3) },
+    { title: t("Aprovação", "Approval"), desc: t("sandbox · aprovar por mim", "sandbox · approve for me"), right: "/approval", group: settings, run: () => openSettings(3) },
     { title: t("Atalhos", "Shortcuts"), desc: t("teclas dos comandos", "command keys"), right: "/keys", group: settings, run: () => openSettings(4) },
   ];
 }
@@ -701,11 +701,11 @@ const helpText = {
   "tui.notifications": ["Ao terminar uma tarefa longa ou pedir aprovação", "When a long task ends or asks for approval"],
   "preferences.showProcess": ["Mostra cada ferramenta numa linha, sem agrupar", "Shows each tool on its own line, ungrouped"],
   "preferences.resumeLast": ["Abre a última conversa ao iniciar", "Opens the last conversation at start"],
-  "preferences.modelTitles": ["Uma consulta ao modelo por conversa · Não usa a primeira mensagem", "One model request per conversation · No uses the first message"],
+  "preferences.modelTitles": ["Permite uma consulta para gerar o título · Desative para usar a primeira mensagem", "Allow a model request to generate the title · Turn off to use the first message"],
   "runtime.mode": ["Modo das novas conversas", "Mode for new conversations"],
-  "runtime.maxSteps": ["Etapas por resposta · 1–200", "Steps per reply · 1–200"],
-  "runtime.maxSeconds": ["Segundos por resposta · 1–7200", "Seconds per reply · 1–7200"],
-  "runtime.toolBudget": ["Bytes de saída por ferramenta · 4096–1048576", "Output bytes per tool · 4096–1048576"],
+  "runtime.maxSteps": ["Chamadas ao modelo por tentativa · 0–500 (0 sem limite)", "Model requests per attempt · 0–500 (0 for no cap)"],
+  "runtime.maxSeconds": ["Segundos por turno · 0–86400 (0 sem limite)", "Seconds per turn · 0–86400 (0 for no cap)"],
+  "runtime.toolBudget": ["Bytes de resultados de ferramentas por tentativa · 4096–1048576", "Tool result bytes per attempt · 4096–1048576"],
   "runtime.firstTokenTimeout": ["Segundos até o primeiro token · 1–1800", "Seconds to the first token · 1–1800"],
   "runtime.idleTimeout": ["Segundos sem resposta do modelo · 1–600", "Seconds without model output · 1–600"],
   "runtime.embeddingModel": ["Modelo de embeddings no Ollama local, ex.: nomic-embed-text · vazio desliga", "Embedding model in the local Ollama, e.g. nomic-embed-text · empty turns it off"],
@@ -846,7 +846,7 @@ async function openSettings(section = 0) {
           el("span", { class: "desc" }, found.languages.join(", ")), el("span", {}))),
         el("div", { class: "desc" }, t("O servidor liga ao abrir um arquivo da linguagem.", "It starts when a file of its language is opened."))) : null,
       saved ? el("div", { class: "ok-t", style: "margin-top:12px" }, saved) : null,
-      el("div", { class: "tip" }, t("Para adicionar ou editar integrações, use opcode no terminal: Configurações › Integrações.", "To add or edit integrations, use opcode in the terminal: Settings › Integrations."))));
+      el("div", { class: "tip" }, t("Use opcode mcp no terminal para gerenciar MCP. Configure outros servidores de linguagem em ~/.opcode/config.json.", "Use opcode mcp in the terminal to manage MCP. Configure other language servers in ~/.opcode/config.json."))));
   };
   const enableServer = async (name) => {
     try {

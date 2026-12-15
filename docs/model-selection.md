@@ -1,30 +1,34 @@
 # Configurar provedores e escolher o modelo
 
 Configure uma vez em `~/.opcode/config.json` (ou no arquivo global já utilizado
-pelo aplicativo). `./.opcode/config.json` pode sobrescrever essas configurações
-por projeto. A inicialização normal cria o arquivo global canônico quando ausente:
+pelo aplicativo). A conexão é global. O projeto pode selecionar um modelo de
+provedor configurado globalmente, mas não redefinir endpoints e credenciais.
+A inicialização normal cria o arquivo global canônico quando ausente e
 preserva nele a configuração global antiga, mantendo o original, ou usa um template
 se nenhuma existir. Não sobrescreve um destino existente. O template
 está em [`internal/config/template.json`](../internal/config/template.json), com
 Ollama, LM Studio e exemplos remotos desativados, sem credenciais ou modelo escolhido.
 Reinicie o aplicativo depois de editar os provedores no JSON.
 
-Clique no modelo no rodapé para abrir o seletor. Contexto, origem e suporte a
-ferramentas aparecem ao selecionar uma linha. “Não informado” significa que o
-provedor não enviou essa capacidade; não é uma inferência pelo nome do modelo.
-`Ctrl+D` mostra ID, protocolo e outros detalhes. O formulário básico da conexão
-mostra nome, URL, autenticação e Conexão ativa. Em **Autenticação**, use
-`←`/`→` para escolher **Chave direta**, **Variável de ambiente** ou **Sem autenticação**.
-Apenas o campo correspondente é exibido. `Ctrl+S` salva sem mudar
-esse estado; `Ctrl+G` salva e ativa explicitamente. Perfis desativados permanecem
-visíveis em Conexões, mas não entram no catálogo ativo. `Ctrl+A` abre os campos
-técnicos sem alterar valores escondidos.
+Para começar pela CLI com um Ollama local que já tenha modelos, execute
+
+```sh
+opcode provider add ollama --preset ollama
+opcode provider list
+opcode provider test ollama
+opcode model list
+opcode model use profile.ollama.llama3.1:8b
+```
+
+Na última linha, use o ID que apareceu na sua lista. O teste consulta o
+catálogo. Para verificar a geração de uma chamada estruturada, use
+`opcode doctor --probe-model`, que pode consumir tokens.
 
 Uma cópia de referência também é criada em `~/opcode/config.example.json` a cada
 inicialização normal em que estiver ausente. Esse arquivo não é carregado e não
 recebe suas credenciais; use seus campos como guia ao editar a configuração
-ativa. `opcode --reset` faz backup da configuração global, restaura os padrões e
-inicia o aplicativo. Veja [reset e recuperação](daily-workflow.md#primeiro-acesso).
+ativa. `opcode --reset` faz backup da configuração global, restaura os padrões e,
+sem pedido, encerra o comando. Veja [reset e recuperação](daily-workflow.md#primeiro-acesso).
 
 Para Ollama, não é necessário cadastrar manualmente cada modelo:
 
@@ -75,52 +79,24 @@ quando você escolhe um modelo.
 
 ## Na aplicação
 
-- Clique no nome do modelo com `▾`, no rodapé, ou pressione `Ctrl+O`.
-- O seletor começa no provedor do modelo atual e consulta seu catálogo ao vivo.
-- A faixa destacada é a posição de navegação; `Enter` escolhe esse modelo.
-  **Em uso** aparece somente na linha do modelo ativo. O rodapé mostra apenas
-  posição/total e setas de paginação, sem uma legenda fixa de modelo atual.
-- Use `Alt+←`/`Alt+→` para alternar entre os provedores habilitados. `Shift+Tab`/`Tab`
-  fazem a mesma navegação quando o terminal ou editor intercepta o atalho Alt.
-  Também é possível clicar na metade esquerda/direita do título. Com apenas um
-  provedor habilitado, a tentativa mostra um aviso e `Ctrl+P` abre as conexões.
-  Navegar consulta o catálogo da conexão escolhida e limpa o filtro anterior;
-  o modelo ativo só muda após confirmar uma linha.
-- Digite parte do nome ou ID para filtrar. A busca tem cursor próprio; `←`/`→`,
-  `Home`, `End` e `Backspace` editam o texto sem alterar o rascunho da conversa.
-- Use `↑`/`↓`, `PgUp`/`PgDn` ou a roda do mouse para navegar; `Enter` ou clique
-  em uma linha confirma. `›` indica o destaque e `✓` identifica o modelo ativo.
-  O contador informa a posição e a quantidade de resultados; setas indicam mais linhas.
-- Nomes longos são abreviados na lista. `Ctrl+D` mostra ID, contexto/origem,
-  protocolo e capacidades; ausência de metadados aparece como não informada.
-- Modelos explicitamente informados como somente embeddings não são oferecidos
-  para conversa. Ausência de capacidade ou de suporte a ferramentas não é prova
-  de incompatibilidade: modelos desconhecidos continuam disponíveis. Esses
-  metadados não alteram a configuração salva nem impedem seu uso em embeddings.
-- Marcadores Local/Nuvem usam informação explícita do provedor; nomes ou sufixos
-  não determinam a hospedagem. Metadados opcionais em formatos desconhecidos
-  são ignorados sem descartar o catálogo ou o contexto reconhecido.
-- Quando o contexto máximo e o efetivo são iguais, o resumo mostra apenas uma
-  linha. Se diferirem, ambos aparecem. `Ctrl+D detalhes` (também clicável)
-  conserva contagens exatas e origem; catálogo informado não é teste de saúde.
-- `Ctrl+R` atualiza a lista; `Esc` fecha sem mudar o modelo.
+Abra `Ctrl+O`, digite parte do nome ou ID e use `↑`/`↓` e `Enter` para
+selecionar. `Tab` e `Shift+Tab` alternam os provedores ativos. Com a busca
+vazia e detalhes fechados, `←` e `→` também trocam de provedor. `Ctrl+P` abre
+Conexões. `Esc` fecha o seletor.
 
-A interface continua respondendo durante a consulta. Fechar, atualizar ou trocar
-de provedor cancela a consulta anterior e descarta respostas atrasadas. Uma lista
-vazia é exibida sem erro. A troca de provedor e a atualização limpam a lista
-imediatamente. Se a consulta falhar, o título continua no provedor escolhido,
-a lista permanece vazia e aparece uma mensagem de falha; `Ctrl+R` tenta novamente.
-Modelos de outro provedor ou de uma consulta anterior não são usados nessa falha.
-Provedores sem API de catálogo exibem o catálogo configurado, identificado como tal.
-A mudança do modelo ativo é recusada enquanto o agente trabalha; aguarde terminar
-ou cancele a execução antes de tentar novamente.
+`Ctrl+D` mostra detalhes. Uma estimativa de contexto leva o prefixo `~`.
+O catálogo pode omitir capacidades. Para o modelo principal ativo, use os
+controles de contexto e, quando disponível, de raciocínio. Aguarde o agente
+terminar antes de alterar o modelo.
 
-A escolha altera o agente `coder`. Os agentes auxiliares (títulos, resumos e
+Por padrão a escolha altera o agente `coder`. Os agentes auxiliares (títulos, resumos e
 tarefas) usam sempre o modelo do chat, a menos que um modelo tenha sido
 escolhido para a função (`"ownModel": true` no agente). O título da conversa,
 por padrão, é a primeira mensagem (até 72 caracteres, sem credenciais) e não
 consulta modelo; `"preferences": {"modelTitles": true}` (Preferências → Título
-pelo modelo) volta a pedi-lo ao agente de títulos, uma consulta por conversa. O ID e a referência do modelo são salvos para reconhecê-lo na próxima
+pelo modelo) permite uma consulta por conversa. Se o mesmo modelo local atende
+ao chat e aos títulos, o título continua vindo da primeira mensagem.
+O ID e a referência do modelo são salvos para reconhecê-lo na próxima
 inicialização. O contexto automático é consultado no provedor e fica em memória.
 Se o projeto já define `agents.coder.model`, a escolha vai para esse
 `.opcode/config.json` (ou o formato anterior em uso); caso contrário, vai para
@@ -175,7 +151,7 @@ As APIs compatíveis que não expõem esses dados usam uma estimativa identifica
 Veja as referências de [metadados do Ollama](https://docs.ollama.com/api-reference/show-model-details)
 e [contexto alocado](https://docs.ollama.com/api/ps).
 
-A inicialização normal e `Ctrl+R` consultam os metadados. A seleção automática
+O Opcode consulta metadados na descoberta do modelo. A seleção automática
 não grava `context_window`, `context_source`, `context_estimated` nem
 `context_auto` no JSON: o valor descoberto e sua origem ficam somente em memória.
 Offline ou sem metadados do provedor, usa o catálogo interno quando disponível ou
@@ -209,19 +185,13 @@ definição manual antiga, remova `context_window` e o `contextWindow` do proved
 sem alterar os demais campos. Para voltar a uma versão antiga que exige contexto
 no JSON, restaure um backup da configuração ou informe o limite manualmente.
 
-## Perfis, favoritos e preferências
+## Perfis e preferências
 
-`Ctrl+P` dentro do seletor abre **Connections and preferences**. Use `N` para
-cadastrar uma conexão, `Enter` para editar uma conexão existente e `P` para
-editar preferências. No formulário, `Tab` alterna campos, `Ctrl+T` testa o
-catálogo e `Ctrl+S` salva. O teste não gera respostas nem baixa modelos. `Esc`
-cancela o teste mantendo as edições; um segundo `Esc` volta à lista.
-
-O formulário pede o **nome da variável de ambiente**, sem exibir seu conteúdo.
-Chaves já presentes em um arquivo privado são preservadas; segredos resolvidos
-do ambiente não são gravados. Feche a execução atual antes de salvar ajustes de
-provedor ou limites. Editar um provedor existente no projeto salva no mesmo
-arquivo; conexões novas são salvas na configuração global em uso.
+Em `/connections`, use `N` para criar, `Enter` para editar, `A` para ativar
+ou desativar, `M` para ver os modelos de uma conexão ativa e `T` para testar
+o catálogo. No formulário, `Ctrl+T` testa e `Ctrl+S` salva. Revise nome, URL,
+autenticação e estado da conexão. Em **Variável de ambiente**, informe o nome
+da variável. Para guardar a chave fora do JSON, veja [cofre](native-vault.md).
 
 Perfis permitem dois servidores com o mesmo protocolo. O ID do perfil é
 independente do `backend`, enquanto `name` é o rótulo exibido na interface:
@@ -257,68 +227,38 @@ são salvos com `provider_profile: "casa"`. Definições manuais também podem u
 `providers.local`, `providers.openai`, etc. continua válido. `LOCAL_ENDPOINT`
 sobrescreve apenas a conexão legada `local`, sem alterar perfis nomeados.
 
-No seletor, `Ctrl+F` marca/desmarca um favorito e os modelos usados recentemente
-aparecem antes dos demais. `Ctrl+A` alterna a função configurada: principal
-(`coder`), tarefas (`task`), títulos (`title`) e resumos (`summarizer`). Escolher
-um auxiliar não altera o modelo principal e marca a função com `ownModel`;
-escolher para ela o próprio modelo do chat faz a função voltar a segui-lo. Os limites de contexto, saída,
-protocolo e capacidades declaradas aparecem abaixo da lista. Quando o servidor
-não fornece contexto, o seletor identifica o limite como **fallback estimate**;
-configure um limite adequado em vez de presumir a capacidade máxima do modelo.
-
-A primeira abertura sem modelo inicia a configuração. Após salvar uma conexão,
-escolha um modelo para começar; os agentes auxiliares seguem essa escolha. Preferências permitem definir modo inicial, retomada da
-última conversa, visibilidade do processo e os limites existentes do runtime.
+No seletor, `Ctrl+A` alterna a função configurada entre principal (`coder`),
+tarefas (`task`), títulos (`title`) e resumos (`summarizer`). Em `Ctrl+,`
+ajuste preferências e limites. Veja também [MCP e LSP](integrations-settings.md).
 
 IDs de perfis usam letras minúsculas, números, `_` ou `-` (até 64 caracteres).
-O nome exibido pode conter letras maiúsculas e espaços. Em **Settings**, `I`
-abre o [cadastro de integrações MCP e LSP](integrations-settings.md).
+O nome exibido pode conter letras maiúsculas e espaços.
 
 ## Presets e opções avançadas
 
-Em `/settings`, `N` abre presets de Ollama, LM Studio, OpenAI, Anthropic, Gemini e
-OpenRouter e **OpenAI compatible**. `↑↓` escolhe e `Enter` prepara o formulário; nada é salvo ou conectado
-nesse passo. Revise o ID, endereço e referência da chave antes de salvar.
-`Ctrl+A` mostra/oculta protocolo, limites de contexto/saída e desativação.
-Os modelos não são baixados automaticamente.
-
-A consulta `Ctrl+T` do formulário verifica **somente metadados do catálogo**.
-Ela não confirma a qualidade do modelo nem sua capacidade de chamar ferramentas.
-O catálogo cancelável e a seleção mantêm o modelo ativo quando uma consulta falha;
-resultados de uma consulta fechada ou anterior são descartados.
-
-A origem efetiva e referências redigidas ficam em `/settings` → `P` → `Ctrl+E`.
-Variáveis `OPCODE_...` e aliases anteriores `OPENCODE_...` são identificadas pelo
-nome da variável realmente definida, sem serializar seu valor.
-
-No seletor de modelos, `Ctrl+T` abre uma confirmação separada para **teste real de
-ferramentas**. Revise o modelo e pressione `Enter` para enviar uma inferência;
-`Esc` volta sem enviar. Pode haver cobrança do provedor. O teste usa um desafio
-aleatório e schema inerte, limita contexto a 4096 e saída a 256 tokens, e não
-executa comandos nem ferramentas. Ele não envia o repositório ou a conversa.
-Enquanto testa, `Esc` cancela; resultados atrasados são descartados. A seleção
-ativa não é alterada pelo teste, e um sucesso comprova apenas aquela chamada
-estruturada, não a qualidade geral nem a segurança de futuras execuções.
+Em `/connections`, use `N` e escolha o ponto de partida do formulário.
+Revise o ID e o endereço. `Ctrl+A` fora de um campo de texto alterna as
+opções avançadas. O teste do catálogo não baixa modelos. Para consultar a
+configuração efetiva com credenciais ocultas, use `opcode config show --redacted`.
 
 ## Alocação real do Ollama
 
-`/local-status` e `opcode doctor --ollama-status [--model ID]` usam somente
-[GET /api/ps](https://docs.ollama.com/api/ps). Mostram a janela configurada, o
-contexto observado no modelo carregado, CPU/GPU e `size_vram`. Não medem a memória
-livre e não prometem que outra janela caberá. Se o modelo estiver descarregado,
+`opcode doctor --ollama-status` usa somente
+[GET /api/ps](https://docs.ollama.com/api/ps). Mostra a janela configurada, o
+contexto observado no modelo carregado, CPU/GPU e `size_vram`. Não mede a memória
+livre nem garante que outra janela caberá. Se o modelo estiver descarregado,
 o diagnóstico informa isso sem carregá-lo. Não há redirects com credenciais.
 
 O próximo pedido pode mudar a alocação; um limite aprendido após erro de memória
-pode reduzir a janela da requisição. Use `/context` para o orçamento efetivo e
-`/recalibrate` para remover esse limite, sem repetir ferramentas.
+pode reduzir a janela da requisição. Use `/context` para o orçamento efetivo.
 
 
 ## Servidor OpenAI compatible e TLS
 
-Em `/settings` → `N`, escolha **OpenAI compatible**, preencha a URL completa
-(normalmente terminada em `/v1`) e escolha a autenticação. **Chave direta** permite
+Em `/connections` → `N`, escolha **OpenAI compatible**, preencha a URL completa
+(normalmente terminada em `/v1`) e escolha a autenticação. **Chave da API** permite
 colar a chave no campo mascarado; **Variável de ambiente** recebe o nome da variável;
-**Sem autenticação** atende servidores que não exigem chave. Esse preset usa
+**Nenhuma** atende servidores que não exigem chave. Esse preset usa
 `backend: "local"` para o protocolo genérico, inclusive quando o servidor é remoto.
 `Ctrl+T` consulta o catálogo; salvar não executa uma inferência de teste.
 
@@ -338,14 +278,14 @@ a outro servidor. A opção exige URL HTTPS explícita, backend `local` ou `open
 e API compatível (`chat_completions`, `responses` ou padrão). O protocolo nativo
 `ollama` não aceita essa opção.
 
-A [revisão da janela de provedores](provider-ui-review.md) descreve as melhorias
-de UX incluídas e as próximas prioridades. Veja também a [validação desta mudança](evidence/2026-10-29-footer-provider-tls-validation.json).
-
+O [registro de revisão](provider-ui-review.md) e a
+[validação de TLS](evidence/2026-10-29-footer-provider-tls-validation.json)
+documentam a interface anterior.
 
 ## Informar a API key diretamente
 
-No formulário de conexão, selecione **Autenticação → Chave direta** com `←`/`→`
-ou espaço, avance com `Tab`, cole a chave em **Chave da API** e salve com `Ctrl+S`.
+No formulário, em **Autenticação**, selecione **Chave da API**, cole o
+valor em **Chave** e salve com `Ctrl+S`.
 A chave fica mascarada durante a edição. Ela é armazenada como `apiKey` no arquivo
 ativo, com permissão `0600`; não é criptografada. Isso também funciona ao editar
 uma conexão existente. A interface preserva a chave já salva e permite substituí-la.
@@ -367,17 +307,16 @@ Também pode configurar o JSON diretamente:
 ```
 
 Escolher **Variável de ambiente** mantém apenas `apiKeyEnv` no arquivo, sem copiar
-o segredo resolvido. Escolher **Chave direta** grava apenas a chave digitada e remove
-a referência anterior. **Sem autenticação** remove ambos os campos. Trocar a opção
+o segredo resolvido. Escolher **Chave da API** grava apenas a chave digitada e remove
+a referência anterior. **Nenhuma** remove ambos os campos. Trocar a opção
 não apaga o rascunho dos campos escondidos; só a opção escolhida é aplicada ao salvar.
 Não coloque uma configuração com chave literal no controle de versão.
 
 
 ## Excluir uma conexão
 
-Em `/settings` → lista de conexões, destaque o provedor e pressione `D` ou `Delete`
-(também pode clicar em **Excluir**). A confirmação começa em **Cancelar**; escolha
-**Excluir** com `←`/`→` ou `Tab` e pressione `Enter`. `Esc` cancela sem alterar o arquivo.
+Em `/connections`, destaque o provedor e pressione `D`. Confirme com `Enter`
+ou cancele com `Esc`. Pela CLI, consulte `opcode provider remove --help`.
 
 A exclusão remove credenciais locais e definições de modelos daquela conexão nas
 camadas global e do projeto atual em que estiverem presentes. Campos desconhecidos
@@ -440,12 +379,9 @@ de contexto/memória. O rodapé consulta a janela do agente ativo antes da prime
 mensagem; quando existe um orçamento de requisição, mostra o limite desse pedido.
 Essas informações ficam em memória, sem consultar o catálogo a cada renderização.
 
-`/context` identifica a origem. Uma redução reaplicada do cache aparece como
-`learned after provider context/memory failure`, inclusive quando o agente é
-recriado. Ela não deve ser atribuída a `provider` ou `fallback`. Esse limite
-aprendido pode durar até 24 horas. `/recalibrate` permite removê-lo explicitamente
-e preparar novamente o provedor; a geração seguinte ainda pode ser reduzida se o
-servidor voltar a rejeitar a janela. O comando não repete ferramentas.
+No app, `/context` mostra o orçamento. A ferramenta `get_context_status`
+fornece os detalhes da estimativa. Uma redução aprendida após falha de
+contexto ou memória pode valer por até 24 horas.
 
 Omitir o contexto no JSON para manter descoberta automática não elimina os
 metadados selecionados em memória. O teste de regressão acompanha a descoberta de

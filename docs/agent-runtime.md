@@ -17,28 +17,12 @@ executado na sessão escolhida, sujeito ao modo, às permissões e às verifica�
 atuais; ferramentas anteriores não são repetidas e aprovações não são
 restauradas.
 
-Os comandos com `/` abaixo valem no app (`opcode app`), onde a paleta `Ctrl+K`
-também os reúne.
-
-Digitar `/` no início de uma mensagem abre as sugestões acima do campo.
-Continue digitando para filtrar, use ↑/↓ para navegar, Tab para completar sem
-executar e Enter para selecionar. `/mode` oferece os três modos e `/task`
-também oferece `/task new`. Esc fecha as sugestões mantendo o texto; outro Esc
-pode cancelar a geração, como antes. O menu não abre em caminhos contendo outras
-barras nem em mensagens de várias linhas. Também funciona enquanto o agente
-trabalha; operações que exigem a sessão ociosa continuam sendo recusadas e
-preservam o comando no rascunho.
-
-- `/mode ask|plan|execute`: seleciona Perguntar, Planejar ou Executar.
-- `/plan` ou `/task`: mostra/recolhe objetivo, etapas, critérios, verificações e ID da sessão. `Alt+↑/↓` e a roda sobre o painel percorrem o plano.
-- `/resume`: pede continuação da tarefa salva, respeitando o modo atual.
-- `/task new`: limpa o plano e os registros de validação, preservando a conversa e os arquivos. Revoga as autorizações lembradas e encerra processos anteriores.
-
-Trocas de modo são recusadas enquanto o agente trabalha. Pressione Esc para
-interromper antes de trocar. Uma troca revoga permissões lembradas e
-autoaprovação da sessão e encerra seus processos, inclusive PTYs. Não concede
-autorização para novas operações. Modelos e provedores configurados continuam
-os mesmos.
+No [app](interfaces.md), abra a paleta com `Ctrl+K` ou `/` no campo vazio.
+`/ask`, `/plan` e `/execute` escolhem um modo. `/task` mostra ou recolhe o
+plano e `/resume` abre a última conversa. A troca efetiva de modo exige
+ociosidade, revoga aprovações lembradas e encerra processos da sessão.
+Reenviar o modo atual preserva esses recursos e permite enfileirar outro pedido.
+A política de aprovação também precisa permanecer a mesma durante o trabalho.
 
 ## Capacidades e contexto
 
@@ -91,17 +75,12 @@ autorizam ferramentas. O prompt e a orientação limitada são recompostos por r
 
 ## Perguntas ao usuário
 
-`ask_user_question` apresenta até cinco opções e aceita resposta livre. Nada é
-enviado por pré-seleção: use setas para escolher ou digite e pressione Enter.
-O painel usa borda, superfície distinta e o estado “Aguardando sua resposta”,
-com pergunta em destaque e campo “Outra resposta” quando há opções.
-F2 abre os detalhes completos, com rolagem; F2/Esc retorna à resposta. Esc na
-pergunta normal cancela a geração. O rascunho principal do chat é preservado.
-
-A resposta retorna como resultado nativo da ferramenta, sem conceder permissões.
-Na execução não interativa, a ferramenta informa que precisa da interface;
-nenhuma resposta é fabricada. Perguntas pendentes são canceladas ao encerrar
-a geração; não ficam aguardando depois de reiniciar.
+`ask_user_question` aceita opções e texto livre. No app, use o cartão da
+pergunta. Na CLI interativa, informe o número ou digite uma resposta.
+A resposta volta como resultado da ferramenta e não concede permissões.
+Sem interação ou após o prazo de espera, o agente recebe a indicação de que
+precisa seguir com uma suposição e registrá-la. As perguntas pendentes são
+canceladas ao encerrar a geração.
 
 ## Plano e validação
 
@@ -196,36 +175,47 @@ Salve uma vez na configuração do usuário ou do projeto:
 }
 ```
 
-Valores omitidos/zero usam os padrões acima. Flags positivas substituem a
-configuração nesta inicialização: `--mode`, `--max-steps`, `--max-seconds`,
-`--tool-budget`, `--first-token-timeout` e `--idle-timeout`. `--mode` também pode
-trocar o modo de uma sessão informada com `--resume`.
+Valores omitidos ou zero no JSON usam os padrões acima. A CLI aceita
+`--mode`, `--max-steps`, `--max-seconds`, `--tool-budget`, `--first-token-timeout`
+e `--idle-timeout`. Entre os limites numéricos, apenas os dois primeiros
+aceitam zero na CLI. `--mode` também vale com `--resume`.
 
-`maxSteps` conta requisições ao modelo, incluindo instruções enfileiradas e
-tentativas de correção, com intervalo 0–500; o padrão 0 não impõe teto. Sem teto,
-o turno para quando 12 lotes seguidos de ferramentas só repetem chamadas já
-feitas nele (sem progresso). Paradas impostas pelo próprio agente (teto de
-etapas, `toolBudget`, falta de progresso, chamadas repetidas) retomam sozinhas até
-3 vezes por turno, com orçamentos novos e uma nota ao modelo dizendo o motivo;
-só depois a tarefa fica bloqueada para o usuário. Cancelamento, credenciais e
-falhas do provedor não retomam (o cliente HTTP já repete falhas temporárias).
+`maxSteps` conta requisições ao modelo por tentativa, incluindo correções,
+de 0 a 500. Zero remove o teto. Mesmo sem teto, 12 lotes consecutivos sem
+novas chamadas de ferramenta caracterizam falta de progresso.
+
+Ao esgotar etapas ou bytes de ferramenta, repetir chamadas ou encontrar
+falhas reiteradas de ferramenta, o agente pode retomar até três vezes por
+turno. Cada retomada reinicia a contagem de etapas e bytes e informa o
+motivo ao modelo. O prazo e o custo do turno continuam valendo. Cancelamento,
+problemas de credenciais e erros do provedor não ativam esse mecanismo.
 
 ### Execução sem supervisão
 
-- **Contexto cheio:** quando nem a compactação mecânica da requisição cabe na
-  janela, o resumidor resume a conversa (como `/compact`) e o turno continua do
-  resumo, até 2 vezes por turno.
+- **Contexto cheio** pode exigir uma chamada ao modelo de resumo após a
+  redução local. O agente continua a partir do resumo, até 20 compactações
+  automáticas por turno. Duas ocorrências seguidas sem novas chamadas
+  distintas de ferramenta interrompem essa recuperação.
 - **`waitSeconds`** (0–86.400; padrão 0 espera): sem resposta nesse tempo, a
   aprovação é negada e a pergunta volta ao modelo, que escolhe, registra a
   suposição no relatório final e segue. Sem interface (headless) isso é
   imediato.
-- **`maxCost`** (dólares por turno; padrão 0 sem teto): ao atingir, o turno
-  para com o progresso salvo. Modelos locais não custam nada.
-- **`checkpoints`** (padrão `false`): ao concluir etapas do plano, faz commit só
-  dos arquivos da tarefa. Na branch padrão (`main`, `master` ou a do `origin`)
-  cria antes `opcode/<objetivo>-<sessão>` com `git switch -c`, que leva junto o
-  que não foi commitado; hooks do git continuam valendo e uma recusa só é
-  registrada no log.
+- **`runtime.maxCost`** limita o custo estimado em dólares do turno. O agente
+  confere esse total antes de pedir outra geração. Zero desativa o limite.
+- **`--max-cost`** compara o total estimado da sessão com um valor finito
+  em dólares. Zero desativa a opção. Quando o custo ultrapassa o limite,
+  inclusive na última resposta, a CLI retorna `cost_limit` e sai com código 3.
+  O custo inclui os turnos anteriores de conversas retomadas.
+- **`checkpoints`** vem desativado. Quando etapas terminam, o agente revalida
+  recibos e tenta um commit restrito aos caminhos alterados da tarefa. Sem
+  diferença não cria branch nem commit. Em `main`, `master` ou na branch padrão
+  conhecida de `origin`, cria antes `opcode/<objetivo>-<sessão>`. Alterações
+  preparadas em outros arquivos permanecem no índice. Se um arquivo da tarefa
+  já tiver mudanças preparadas, inclusive parciais, o checkpoint é pulado.
+  A unidade é o arquivo inteiro. Revise mudanças locais no mesmo arquivo antes
+  de ativar. Hooks continuam valendo e recusas são registradas no log.
+  Se o commit falhar, a branch criada e as marcações de intenção de adicionar
+  arquivos novos (`git add -N`) podem permanecer. Confira `git status`.
 - **`autoChecks`** (padrão `false`): sem checks configurados, adota na
   inicialização os detectados em `go.mod`, `package.json`, `Cargo.toml`,
   `pyproject.toml` ou `Makefile`. Não são gravados no arquivo de configuração;
@@ -234,10 +224,12 @@ falhas do provedor não retomam (o cliente HTTP já repete falhas temporárias).
   em texto, uma linha no stderr resume as retomadas.
 - **Avaliação:** `internal/evaluation/testdata/autonomy.json` tem tarefas longas
   para medir com um modelo real:
-  `opcode evaluate --cases internal/evaluation/testdata/autonomy.json`. `maxSeconds` limita o turno inteiro
-a 0–86.400 segundos, incluindo espera por respostas/aprovações; o padrão 0 não
+  `opcode evaluate --cases internal/evaluation/testdata/autonomy.json`. A inferência
+  requer também as opções de [avaliação real](evaluation.md).
+
+`maxSeconds` limita o turno inteiro a 0–86.400 segundos, incluindo espera por respostas/aprovações; o padrão 0 não
 impõe teto (os limites de primeiro token e de inatividade continuam valendo). `toolBudget`
-limita conteúdo/metadados de resultados a 4.096–1.048.576 bytes por turno;
+limita conteúdo/metadados de resultados a 4.096–1.048.576 bytes por tentativa;
 resultados individuais também são limitados. Não substitui a janela de contexto
 do modelo nem estabelece orçamento monetário.
 
@@ -259,17 +251,16 @@ válido. Isso não desfaz operações já aplicadas.
 ## Verificação
 
 ```sh
-go test -race ./...
-go vet ./...
+go test -race -p 1 ./...
+make test-desktop test-integration vet
 ```
 
 A suíte cobre restrições dos modos, carregamento progressivo, contexto real,
 limites/repetição, perguntas, persistência/migração, invalidação por edição,
 recusa de comandos e recuperação do protocolo.
 
-Os testes reais opt-in do Ollama permanecem em
-[ollama-live-tests.md](ollama-live-tests.md), executados separadamente por causa
-da configuração global do aplicativo.
+Os [testes reais](evaluation.md) exigem configuração explícita. Os testes
+da antiga interface com Ollama estão no [registro histórico](ollama-live-tests.md).
 
 ## Conclusão verificável e trabalho parcial
 
@@ -307,7 +298,7 @@ operações, não comprova conclusão e deve ser conferido antes de editar arqui
 
 ## Contrato explícito e planos locais
 
-O usuário pode salvar um contrato pelo painel `/contract` ou pelos flags
+O usuário pode salvar um contrato com as opções
 `--task-kind`, `--target`, `--accept` e `--check` de um prompt. O contrato fica no
 JSON da tarefa e não pode ser configurado por ferramentas do modelo. Sem contrato,
 as heurísticas de texto permanecem compatíveis. Ele não amplia o modo atual; um
@@ -363,9 +354,9 @@ até duas vezes e recusa concluir sem recibos; partial/blocked continuam possív
 Isso não interpreta automaticamente toda condição semântica em linguagem natural.
 Critérios de tarefa e verificações reais continuam necessários.
 
-`/runtime` e `get_runtime_info` mostram versão, cwd, modelo/protocolo, orçamento,
-ferramentas e índice sem endpoints, ambiente ou credenciais. `/index` controla
-somente dados derivados. Os detalhes ficam em painéis; não há outra barra fixa.
+`get_runtime_info` informa versão, diretório, modelo, protocolo, orçamento,
+ferramentas e índice sem expor credenciais. Use `opcode index` para gerenciar
+dados derivados e `opcode doctor` para diagnóstico pela CLI.
 `explore_code` devolve relatório limitado com fontes/recibos observados, passos e
 bytes; a prosa do modelo permanece não verificada. O orçamento auxiliar inclui
 os schemas efetivamente enviados.

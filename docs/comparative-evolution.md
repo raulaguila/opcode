@@ -1,5 +1,8 @@
 # Evolução comparativa — 28/10/2026
 
+> Registro histórico de outubro de 2026. Para o comportamento atual, consulte
+> [fluxo diário](daily-workflow.md) e [Terminal e app](interfaces.md).
+
 ## Referências e continuidade
 
 `view`, `read_lines` e `read_symbol` produzem recibos de caminho, SHA-256 e linhas

@@ -1,5 +1,18 @@
 # Dependências e migração da interface
 
+## Ferramentas atuais
+
+O [módulo](../go.mod) exige Go 1.27 e indica a toolchain 1.27.4. O binário
+comum incorpora o HTML, CSS e JavaScript de `internal/desktop/web` e usa
+Goldmark v1.8.7 para Markdown. A [janela nativa](local-release.md#app-com-janela-nativa)
+usa Wails v2.17.0. No Linux, o alvo padrão usa GTK 3 e WebKitGTK 4.1.
+
+O Node.js com `node --test` é usado por `make test-desktop` e `make quality`.
+O app distribuído não exige Node.js. O CI usa Gocognit v1.3.0 com limite de
+30 por função e Staticcheck v0.8.2. Consulte [validação](validation.md).
+
+## Histórico da migração
+
 > **Desde 10/12/2026 o opcode não tem interface de terminal:** ele virou um
 > comando, e a interface visual é o app (`opcode app`). Bubble Tea, Bubbles,
 > Glamour e Lip Gloss saíram do `go.mod`, e a pendência do Lip Gloss abaixo não

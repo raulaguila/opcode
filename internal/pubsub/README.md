@@ -24,5 +24,10 @@ Adapters forwarding notifications must call `PublishEvent` to preserve the flag.
 Authoritative state must be published before its notification. Disposable log
 consumers can display an explicit gap rather than inventing missing history.
 
+A consumer may finish before the last event arrives even without overflow.
+The CLI therefore reads the final session cost from storage before choosing
+an exit code. The desktop resolves a permission ID against one snapshot of
+pending requests so a different iteration order cannot change the decision.
+
 No publisher blocks, no extra application actions are replayed for recovery, and
 capacity never grows with the number of tokens or events.

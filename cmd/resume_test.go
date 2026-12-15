@@ -110,6 +110,15 @@ func TestResumeLastNeverOpensAnotherProjectCatalog(t *testing.T) {
 
 func noSessions(context.Context) ([]session.Session, error) { return nil, nil }
 
+func TestResumeLastWithoutCatalogUsesExistingHistory(t *testing.T) {
+	cfg := resumeLastFixture(t, "absent")
+	saved, err := resolveResumeSession(t.Context(), cfg, "last", nil, func(context.Context) ([]session.Session, error) {
+		return []session.Session{{ID: "new", MessageCount: 2, UpdatedAt: 3}, {ID: "old", MessageCount: 1, UpdatedAt: 1}}, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, "new", saved.ID)
+}
+
 func TestResumeLastFallsBackToNewestRemainingConversation(t *testing.T) {
 	cfg := resumeLastFixture(t, "present")
 	require.NoError(t, session.NewCatalog(cfg.WorkingDir, "").SaveDraft("hidden", "draft"))

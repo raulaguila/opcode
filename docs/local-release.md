@@ -64,11 +64,17 @@ testes manuais em cada equipamento.
 
 ## Smoke nativo e limites por plataforma
 
-O workflow `test` mantém `go test -race ./...` e `go vet ./...` no Linux, além de
-verificar drift da matriz de linguagens. Um job separado executa uma seleção
-explícita no sistema nativo dos runners Linux, macOS e Windows: referências de
-cofre com backend falso, permissões/recusa, composer, seleção Unicode, busca,
-geometria de modais, negação de sandbox indisponível e arquivos reproduzíveis.
+O [workflow de testes](../.github/workflows/test.yml) executa no Linux
+`go test -race -p 1 ./...`, a suíte com a tag `integration`, `go vet` nas duas
+configurações, análise estática e conferência do inventário de linguagens.
+O job `desktop` executa `make test-desktop` com Node.js e verifica e compila
+a janela Wails no Ubuntu.
+
+A matriz `native-smoke` usa `CGO_ENABLED=0` no Linux, macOS e Windows. Cobre
+cofre com backend falso, estado local, sessões, permissões, shell e distribuição.
+No pacote `internal/desktop`, verifica a decisão por ID, a renderização de
+tabelas sem HTML cru e a atualização incremental da conversa. Essa seleção
+não abre uma janela gráfica.
 No Unix, uma fixture inerte verifica a primitiva PTY; isso não altera a política
 de execução da aplicação. No Windows o smoke exige recusa clara do PTY.
 
@@ -89,7 +95,7 @@ go test ./internal/llm/tools/shell -run '^TestNativeSmoke'
 ```
 
 O smoke não usa Ollama, acessa cofre real, instala ferramentas ou publica nada.
-A avaliação Ollama/PTY completa permanece opt-in e separada. Execuções macOS e
+As [avaliações reais com Ollama](evaluation.md) são optativas e separadas. Execuções macOS e
 Windows precisam ocorrer nos respectivos runners; compilar esses alvos em Linux
 não equivale a executá-los. O CI testa a arquitetura do runner, não todos os
 pares amd64/arm64 dos arquivos de distribuição.

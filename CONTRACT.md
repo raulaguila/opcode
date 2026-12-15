@@ -5,6 +5,28 @@
 
 accepted
 
+## Comportamento vigente em 14/12/2026
+
+- A CLI executa pedidos e `opcode app` oferece a janela. Ambos usam os mesmos
+  serviços Go, configuração e histórico. [Interfaces](docs/interfaces.md)
+  documenta os controles e a autenticação HTTP local.
+- Aprovações identificam uma única solicitação pendente. Repetir o modo atual
+  permite enfileirar uma instrução durante o trabalho sem revogar permissões.
+  Mudanças de modo e política exigem ociosidade.
+- A confirmação de um envio preserva edições posteriores e a conversa ativa.
+  A retomada implícita desconsidera conversas vazias, auxiliares e arquivadas.
+- Checkpoints opcionais revalidam os arquivos e respeitam o índice Git.
+  Um conflito com uma edição preparada no mesmo caminho impede o checkpoint.
+- O [relatório v1](README.md#automação) cobre falhas de inicialização após
+  reconhecer o formato. O custo acumulado da sessão é conferido até o fim.
+- A verificação local inclui testes Go, integração com detector de corridas,
+  JavaScript e compilação da janela. Veja [validação](docs/validation.md).
+
+## Histórico do contrato
+
+As seções seguintes registram os escopos aceitos em suas datas. Referências a
+Bubble Tea, painéis de terminal e atalhos antigos são históricas.
+
 Origem: pedido do usuário de implementar todos os itens da comparação de
 28/10/2026. O usuário autorizou prosseguir com a implementação.
 

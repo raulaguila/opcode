@@ -1,6 +1,23 @@
 # Histórico de versões
 
-## Em desenvolvimento — 2026-11-03
+## Em desenvolvimento — 2026-12-14
+
+- O app aplica aprovações pelo ID correto, aceita instruções na fila no mesmo
+  modo e preserva o rascunho durante o envio e a troca de conversa.
+- A atualização do histórico deixou de bloquear novos envios e de repetir
+  respostas provisórias substituídas em conversas longas.
+- Checkpoints Git verificam os arquivos e isolam mudanças preparadas pelo usuário.
+- `continue` e `--resume` voltam à última conversa elegível, inclusive em
+  projetos antigos sem marcador de sessão.
+- A CLI informa erros de inicialização em JSON e verifica o custo final da
+  sessão antes de decidir o código de saída.
+- O schema de configuração documenta `checkpoints`, `autoChecks`, `maxCost`,
+  `embeddingModel`, `modelTitles` e `ownModel`. Um teste confere a geração.
+- O CI cobre a interface atual, testes JavaScript e fluxos de CLI e app com
+  provedor local simulado. Os [guias](docs/README.md) distinguem uso atual
+  dos registros históricos.
+
+## Desenvolvimento — 2026-11-03
 
 - Sem provedor utilizável, a interface abre em **Nova conexão** em vez de sair com
   erro na partida, inclusive quando o agente aponta para um modelo `local.*` sem

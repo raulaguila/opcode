@@ -2,10 +2,9 @@
 
 ## Esforço de raciocínio
 
-No seletor de modelos, `Ctrl+E` abre os níveis declarados para o **modelo ativo**.
-Setas escolhem; `Enter` salva explicitamente e `Esc` volta. A troca exige agente
-ocioso e revalida o modelo, o protocolo e as capacidades antes de reconstruir o
-provedor. A escolha não é aplicada ao navegar pela lista.
+Abra `Ctrl+O` no app e exiba os detalhes com `Ctrl+D`. Para o modelo
+principal ativo, use o controle **Raciocínio** quando houver opções.
+Aguarde a tarefa terminar antes de alterar o esforço.
 
 Os níveis não são inferidos pelo nome do modelo. O cadastro JSON pode declarar
 `"can_reason": true` e `"reasoning_levels": ["low", "medium", "high"]` no objeto
@@ -21,23 +20,16 @@ declaração manual incorreta. Mais esforço pode aumentar tempo e consumo.
 
 ## Copiar respostas e código
 
-`Ctrl+Y` abre as ações da resposta. A cópia nativa usa um executável da plataforma
-com o texto enviado literalmente pela entrada padrão, sem shell, com prazo de
-três segundos. No macOS usa `pbcopy`; Windows/WSL, `clip.exe`; Linux prefere
-`wl-copy` em Wayland e depois `xclip`/`xsel`. Ferramenta ausente ou falha deixa a
-seleção manual como alternativa.
+No app, selecione o texto e use a cópia do navegador ou do sistema. Para
+guardar a conversa inteira, escolha `/export` ou abra `Ctrl+S`, selecione uma
+conversa e use `Ctrl+E`. Revise o conteúdo antes de compartilhá-lo.
 
-Em SSH, a aplicação não chama o clipboard do servidor. A ação explícita de
-copiar envia OSC 52 pela mesma saída serializada da TUI. O terminal local precisa
-permitir esse protocolo; a interface informa **recebimento não confirmado**,
-pois não há confirmação da área de transferência. Multiplexadores ou políticas
-do terminal podem bloquear a entrega. O limite é 64 KiB por cópia.
+No terminal, inclusive por SSH, use a seleção e a colagem do cliente local.
+Em scripts, capture stdout. Por exemplo, para salvar a resposta em Markdown
 
-`Ctrl+V` em SSH não consulta o clipboard do servidor. Cole pelo recurso do seu
-terminal; o texto recebido segue o fluxo normal de colagem. Quando o foco está
-no PTY de um processo, os controles continuam destinados àquele processo.
+```sh
+opcode --mode ask "Explique o fluxo de mensagens" > resposta.md
+```
 
-Os testes nativos usam executáveis descartáveis, nunca o clipboard real do
-usuário. Os testes SSH verificam o conteúdo codificado e o limite; o aceite com
-PTY confere a sequência OSC 52 na saída real da aplicação, sem afirmar que o
-terminal de outra máquina a tenha aceitado.
+O progresso interativo vai para stderr. Para guardar também o resultado,
+a sessão e o custo, use [`-f json`](../README.md#automação).

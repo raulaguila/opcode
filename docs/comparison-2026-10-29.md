@@ -1,5 +1,8 @@
 # Comparação após as nove melhorias — 29/10/2026
 
+> Registro histórico de outubro de 2026. Para o comportamento atual, consulte
+> [avaliações](evaluation.md) e [Terminal e app](interfaces.md).
+
 Referências: Opcode desta entrega, Codaro local `b54a686` (27/10), aplicação
 Python principal em `src/codaro`, e [Crush v0.98.2](https://github.com/charmbracelet/crush/releases/tag/v0.98.2)
 (`d6329fbd`, 23/10). O experimento Go separado do Codaro não é tratado como a

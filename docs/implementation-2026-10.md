@@ -1,5 +1,8 @@
 # Registro da implementação — recuperação e contexto
 
+> Registro histórico de outubro de 2026. Para o comportamento atual, consulte
+> [índice e recuperação](retrieval-runtime.md) e [Terminal e app](interfaces.md).
+
 Escopo: as 44 recomendações da comparação Codaro/Opcode/Crush. Permissões,
 modos, sandbox, configuração e histórico originais permanecem como invariantes.
 Os comportamentos de referência foram implementados independentemente; nenhum

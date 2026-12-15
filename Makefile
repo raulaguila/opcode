@@ -1,7 +1,10 @@
-.PHONY: test test-integration vet vet-desktop build build-desktop app release-local complexity staticcheck quality bench-performance bench-compile bench-compare
+.PHONY: test test-desktop test-integration vet vet-desktop build build-desktop app release-local complexity staticcheck quality bench-performance bench-compile bench-compare
 
 test:
 	go test ./...
+
+test-desktop:
+	node --test internal/desktop/app.test.mjs
 
 test-integration:
 	OPCODE_LIVE_TESTS= OPCODE_LIVE_OLLAMA= go test -race -p 1 -tags integration ./...
@@ -17,7 +20,7 @@ staticcheck:
 	staticcheck ./...
 	staticcheck -tags integration ./...
 
-quality: complexity staticcheck vet test test-integration
+quality: complexity staticcheck vet test test-desktop test-integration
 
 # Identical offline fixtures/toolchain are required for paired comparisons.
 BENCH_PACKAGES := ./internal/llm/tools ./internal/llm/agent ./internal/llm/provider ./internal/message ./internal/desktop

@@ -13,6 +13,11 @@
           "description": "Model ID for the agent",
           "type": "string"
         },
+        "ownModel": {
+          "default": false,
+          "description": "Keep the auxiliary role on its selected model when the chat model changes.",
+          "type": "boolean"
+        },
         "reasoningEffort": {
           "description": "Reasoning effort for models that support it (OpenAI, Anthropic)",
           "enum": [
@@ -46,6 +51,11 @@
           "model": {
             "description": "Model ID for the agent",
             "type": "string"
+          },
+          "ownModel": {
+            "default": false,
+            "description": "Keep the auxiliary role on its selected model when the chat model changes.",
+            "type": "boolean"
           },
           "reasoningEffort": {
             "description": "Reasoning effort for models that support it (OpenAI, Anthropic)",
@@ -606,6 +616,11 @@
           "type": "array",
           "uniqueItems": true
         },
+        "modelTitles": {
+          "default": false,
+          "description": "Ask the title model to name new conversations.",
+          "type": "boolean"
+        },
         "recentModels": {
           "items": {
             "type": "string"
@@ -785,6 +800,23 @@
     "runtime": {
       "additionalProperties": false,
       "properties": {
+        "autoChecks": {
+          "default": false,
+          "description": "Use detected checks for this run when no checks are configured.",
+          "type": "boolean"
+        },
+        "checkpoints": {
+          "default": false,
+          "description": "Commit task files when plan steps finish. Staged changes to a task file prevent the checkpoint.",
+          "type": "boolean"
+        },
+        "embeddingModel": {
+          "default": "",
+          "description": "Local Ollama embedding model from global settings. Leave empty to disable this shortcut.",
+          "maxLength": 160,
+          "pattern": "^[^\\r\\n\\u0000]*$",
+          "type": "string"
+        },
         "firstTokenTimeout": {
           "anyOf": [
             {
@@ -812,6 +844,12 @@
           "default": 90,
           "description": "Zero uses the default; for maxSteps and maxSeconds zero means no cap. Durations are seconds; toolBudget counts bytes of tool content and metadata.",
           "type": "integer"
+        },
+        "maxCost": {
+          "default": 0,
+          "description": "Estimated USD per turn, checked before each model request. Zero disables the limit.",
+          "minimum": 0,
+          "type": "number"
         },
         "maxSeconds": {
           "anyOf": [

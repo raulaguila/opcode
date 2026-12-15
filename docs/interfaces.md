@@ -1,149 +1,67 @@
 # Terminal e app
 
-O opcode é um comando que recebe um pedido e devolve o resultado; a interface
-visual é o app. Os dois usam o mesmo agente, as mesmas conversas, as mesmas
-permissões e a mesma configuração: uma conversa começada no app continua com
-`opcode continue ID "pedido"`, e vice-versa.
-
-```sh
-opcode "pedido"   # no terminal, em scripts, CI ou chamado por outro agente
-opcode app        # numa janela própria: conexões, modelos e conversas
-```
-
-No terminal, cada passo aparece numa linha em stderr, e aprovações e perguntas
-são respondidas ali mesmo quando há uma pessoa nele (`[s/N]`, escolhas
-numeradas ou texto livre). O resultado sai em stdout, como texto ou, com
-`-f json`, como relatório versionado; veja [Automação](../README.md#automação).
-
-O app segue a proposta visual dos protótipos: um cabeçalho com `◆ opcode`,
-pasta, branch, conversa, modelo, contexto e o modo num selo colorido
-(Perguntar azul, Planejar âmbar, Executar laranja); a sua mensagem com `›`
-violeta, os passos das ferramentas recuados e agrupados por resultado
-(`✓ editou store.go +14 −1`, `● go test ./... executando · 12s`); o campo de
-mensagem com a borda na cor do modo e as teclas logo abaixo; e um rodapé com a
-política de aprovação, a atividade e a fila. Com 1000 px ou mais, um painel à
-direita (440 px a partir de 1200 px) reúne o plano com o objetivo, alterações,
-verificações (com a duração de cada uma), fila e processos. Os diálogos têm
-título no topo e teclas no rodapé; o seletor de modelos lista os provedores à
-esquerda.
-Perguntas e aprovações ficam acima do campo de mensagem.
-
-Os protótipos estão em [docs/prototipos](prototipos/README.md).
-
 ## Primeiro uso
 
-Sem modelo configurado, `opcode app` abre em **Nova conexão**: escolha um ponto
-de partida (Ollama, LM Studio, OpenAI, Anthropic, Gemini, OpenRouter ou
-compatível com OpenAI), revise, teste o catálogo com `Ctrl+T` e salve com
-`Ctrl+S`. Depois escolha o modelo com `Ctrl+O`. O comando `opcode` usa o que
-for salvo ali.
+Use `opcode app` para configurar uma conexão e escolher um modelo ou siga o
+[guia de configuração pela CLI](model-selection.md). A CLI executa um pedido
+por chamada. Na janela, você acompanha respostas, ações e pedidos de aprovação
+na mesma conversa. Ambos usam o histórico do projeto.
+
+```sh
+opcode --mode ask "Onde o cache é invalidado?"
+opcode continue "Liste os testes que cobrem esse comportamento"
+opcode -q -f json --mode plan "Planeje a mudança"
+opcode help run
+```
+
+No terminal interativo, responda às perguntas e aprovações no próprio terminal.
+Em automação, capture stdout e o código de saída. Consulte o
+[contrato JSON](../README.md#automação). Para um PTY persistente, consulte
+[serve e attach](server-and-auth.md). [watch](shared-observer.md) só lê.
 
 ## Telas
 
-- **Conversa**: passos agrupados (`✓ view store.go · main.go`,
-  `✗ edit store.go ×3 · 3 falhas`, `edit main.go · +12 −0`), o card
-  **Parado** com Retomar, Detalhes e Trocar modelo quando uma execução falha, e
-  a faixa do plano acima do campo de mensagem.
-- **Aprovação**: arquivo e `+N −M` no topo, prévia do diff com números de linha
-  e três escolhas: permitir uma vez, permitir este escopo na sessão ou recusar.
-  As teclas `1`, `2` e `3` (ou `a`, `s`, `d`) só respondem com o campo de
-  mensagem vazio, e `Enter` nunca aprova: um card que chega enquanto você
-  digita não leva a próxima tecla como consentimento.
-- **Pergunta do agente**: opções numeradas, com uma nota curta ao lado quando o
-  agente a envia; a última opção é a sua própria resposta, escrita na linha.
-- **Plano**: barra de progresso, etapas com `✓ ● ○` e o resultado esperado.
-- **Painel de trabalho** (terminal com 120 colunas ou mais): coluna à direita
-  da conversa com Plano, Alterações (arquivos editados nesta conversa com
-  `+N −M`), Verificações, Fila e Processos em execução. Aparece quando há algo
-  a mostrar; em telas mais estreitas o plano continua acima do campo de
-  mensagem.
-- **Comandos** (`Ctrl+K`): busca, grupos e o atalho de cada comando.
-- **Escolher modelo** (`Ctrl+O`): abas por conexão, grupos Locais e Nuvem;
-  `Ctrl+D` abre os detalhes (contexto, saída, onde o modelo está carregado,
-  velocidade da última resposta).
-- **Conversas** (`Ctrl+S`): por dia, com estado (`● ✓ ◐ ■ ○`) e prévia;
-  renomear, exportar em Markdown e arquivar.
-- **Alterações** (`/changes`): as interações que editaram arquivos, a mais
-  recente primeiro, com o diff que `Enter` aplicaria. `Enter` desfaz uma
-  interação aplicada ou refaz uma desfeita; `/undo` e `/redo` agem direto na
-  última. Cada arquivo pede aprovação no card de sempre; se o arquivo mudou
-  depois da interação, nada é escrito. Comandos (`bash`), serviços externos e
-  edições suas fora do opcode não são desfeitos: o git continua sendo a rede de
-  segurança.
-- **Contexto** (`/context`) e **Compactar conversa** (`/compact`): quanto da
-  janela do modelo o próximo pedido ocupa; compactar resume saídas antigas de
-  ferramentas sem chamar o modelo. O card **Parado** aponta para `/compact`
-  quando a conversa não cabe mais.
-- **Verificações** (`/checks`), **Fila** (`/queue`) e **Skills** (`/skills`) no
-  terminal: recibos de checks da tarefa; mensagens enviadas durante a execução,
-  com `Enter` para editar e `Delete` para remover; e as skills configuradas,
-  com `Enter` iniciando `/skill NOME` no campo.
-- **Configurações**: menu lateral com Conexões, Interface, Trabalho, Aprovação,
-  Atalhos, Integrações e Avançado. Conexões aparecem como cards com estado
-  (em uso, chave ausente, desativada), endereço, autenticação e o resultado do
-  último teste.
+Na paleta do app, escolha `/ask`, `/plan` ou `/execute` para mudar de modo.
+`/task` mostra ou recolhe o plano. `/resume` procura outra conversa recente não arquivada e mostra o plano
+salvo quando houver. Envie uma nova instrução para continuar. `/changes`, `/undo` e `/redo`
+tratam das edições de arquivos registradas pelas ferramentas.
+
+`/context` mostra o uso da janela do modelo e `/compact` solicita compactação.
+`/export` salva a conversa em Markdown. Em `/settings`, abra `/connections`,
+`/preferences`, `/approval` ou `/keys`. A aparência pode seguir o sistema ou
+usar o tema claro ou escuro.
+
+Para enviar outra instrução enquanto o agente trabalha, mantenha o modo e a
+política de aprovação atuais. O app aceita de 1 a 32.000 bytes por mensagem.
+A fila da sessão comporta até oito itens e 1 MiB no total. O editor preserva
+texto digitado durante o envio. Ao trocar de conversa, a confirmação atrasada
+da anterior não apaga o novo rascunho. A fila fica em memória até o processamento.
+
+Na política padrão do app, **Sandbox**, edições do projeto e comandos isolados
+podem ser aprovados automaticamente. **Aprovar por mim** também permite
+restaurar dependências declaradas nas condições do [guia de permissões](../README.md#automação).
 
 ## Teclas
 
-| Tecla | App |
-|---|---|
-| `Enter` | envia |
-| `Alt+Enter`, `Shift+Enter` | nova linha |
-| `Shift+Tab` | alterna o modo |
-| `↑` `↓` no campo | mensagens que você enviou nesta conversa; depois da mais recente, volta o rascunho |
-| `Ctrl+A` no seletor de modelos | modelo de tarefas, títulos ou resumos |
-| `Ctrl+K`, `/` com o campo vazio | comandos |
-| `Ctrl+O` | escolher modelo |
-| `Ctrl+S` | conversas |
-| `Ctrl+N` | nova conversa |
-| `Esc` | cancela a execução |
-| `1` `2` `3` | responde a aprovação |
-| `T` | mostra o diff inteiro na aprovação |
-| `@` | lista os arquivos do projeto para citar |
-| `C` `R` nos detalhes do modelo em uso | seletores |
-| `PgUp` `PgDn` / `Alt+↑↓` | rolam a conversa |
-| `Ctrl+R` `Ctrl+E` no card Parado | botões do card |
+| Onde | Teclas | Ação |
+| --- | --- | --- |
+| Conversa | `Ctrl+K` ou `/` no campo vazio | Abrir a paleta |
+| Conversa | `Ctrl+O`, `Ctrl+S`, `Ctrl+N`, `Ctrl+,` | Modelos, conversas, nova conversa, preferências |
+| Conversa | `Shift+Tab` | Alternar modo quando o agente estiver livre |
+| Editor | `Enter`, `Shift+Enter` ou `Alt+Enter` | Enviar com Enter simples ou inserir quebra de linha com modificador |
+| Editor | `@` | Citar arquivo do projeto |
+| Campo vazio com fila | `↑` ou `Delete` | Trazer o último item pendente para edição ou removê-lo |
+| Editor | `↑` e `↓` | Percorrer pedidos anteriores nos limites do texto |
+| Conversa | `Alt+↑` e `Alt+↓` | Rolar mensagens |
+| Aprovação com campo vazio | `1`, `2`, `3` e `T` | Aprovar uma vez, aprovar na sessão, recusar ou alternar o diff |
+| Modelos | `Tab` ou `Shift+Tab`, `Ctrl+A`, `Ctrl+D`, `Ctrl+P` | Trocar provedor, função, detalhes ou abrir conexões |
+| Conversas | `Ctrl+R`, `Ctrl+E`, `Ctrl+A`, `Ctrl+H` | Renomear, exportar, arquivar ou alternar arquivadas |
+| Formulário de conexão | `Ctrl+T`, `Ctrl+S` | Consultar catálogo ou salvar |
 
-Nas janelas, `↑↓` andam pelos itens e `Enter` escolhe. Em Configurações, `↑↓`
-escolhem a seção, `→` entra nela e `←` volta ao menu; dentro, `→` ou `Espaço`
-mudam o valor. Em Conversas, `→` vai da lista para as ações e `←` volta. No
-app, botões lado a lado aceitam `←→` e `Enter`.
-
-Na pergunta do agente, os números marcam, `Espaço` alterna numa pergunta de
-várias respostas e `Enter` responde. `Esc` guarda a pergunta para depois: o
-agente continua esperando e o rodapé mostra *aguardando sua resposta*, que `Enter`
-com o campo vazio reabre.
-
-No terminal, a pergunta e a resposta enviada continuam na transcrição, também
-ao reabrir a conversa. Para copiar texto, arraste o mouse no chat e pressione
-`Ctrl+C`; `Esc` limpa a seleção. Enquanto houver seleção, a transcrição fica
-estável para copiar; o agente continua trabalhando. A cópia usa o clipboard
-local ou OSC 52 via SSH, conforme o suporte do terminal, com limite de 64 KiB.
-
-Os comandos `bash` e `process_start` mostram o texto completo, com quebra de
-linha, estado e código de saída quando disponível. Durante a execução, as
-últimas seis linhas da saída aparecem no chat, atualizadas a cada segundo.
-`Ctrl+P` abre a saída capturada: `←→` troca de comando, `↑↓` e `PgUp/PgDn`
-rolam, `C` copia o comando preservando espaços e quebras de linha, `O` copia
-a saída e `Ctrl+X` interrompe o processo selecionado, se ainda estiver ativo.
-`Esc` fecha o painel. O limite de captura existente continua valendo; o painel
-avisa quando a saída está parcial. Execuções de checks também aparecem enquanto
-estiverem disponíveis no gerenciador de processos. Comandos `bash` e suas saídas
-persistidas podem ser consultados ao reabrir a conversa.
-
-Nas duas:
-
-- **@ arquivos**: digite `@` e parte do nome; a lista respeita o `.gitignore`.
-- **Contexto e Raciocínio** nos detalhes do modelo em uso. Contexto é salvo com
-  o modelo (ou *automático*); Raciocínio aparece quando o provedor aceita o
-  ajuste. Com Ollama, os detalhes mostram se o modelo está carregado e onde.
-- **Largura de leitura** limita a largura das mensagens e **Mostrar processo**
-  lista cada ferramenta numa linha.
-
-## Só no app
-
-- **Tema** claro, escuro (o da proposta) ou o do sistema, em Configurações ›
-  Interface. A escolha fica só no navegador desta janela.
+`Esc` fecha primeiro o diálogo ativo. Diante de uma aprovação com campo vazio,
+recusa a solicitação. Durante uma geração sem diálogo ou decisão pendente,
+cancela o trabalho. Perguntas do agente têm controles próprios e as respostas
+não autorizam ferramentas.
 
 ## Janela nativa ou do navegador
 
@@ -166,19 +84,17 @@ os dois tipos de arquivo: `opcode-<versão>-…` (comum) e `opcode-desktop-<vers
 
 ## Segurança do app
 
-A janela e o processo do opcode conversam por HTTP local, e só eles:
+`opcode app` escuta em `127.0.0.1` em uma porta escolhida na abertura.
+`--no-open` imprime o endereço de acesso. Mantenha o endereço privado.
+O fragmento contém um bilhete de uso único. A página troca o bilhete por uma
+chave em `POST /api/key`, guarda a chave em `sessionStorage` quando disponível
+e usa `X-Opcode-Key` nas requisições. Essa chave é independente do token de
+`opcode serve` e das credenciais dos provedores.
 
-- o processo escuta em `127.0.0.1`, numa porta escolhida ao abrir;
-- cada abertura gera uma chave nova; a janela a recebe no fragmento do endereço
-  (que o navegador nunca envia) e a manda num cabeçalho em cada pedido;
-- pedidos com outro `Host` (proteção contra DNS rebinding) ou de outra origem
-  são recusados;
-- a página não carrega nada da rede: as fontes vêm embutidas e a política de
-  conteúdo só admite os próprios arquivos;
-- respostas do modelo são renderizadas em Markdown sem HTML cru;
-- chaves de API nunca saem do processo: as telas só sabem como cada chave está
-  guardada; uma chave deixada em branco no formulário mantém a já guardada;
-- mudanças de configuração esperam a tarefa em andamento terminar.
+O servidor confere o host e a origem. Os recursos da página vêm no executável
+e o Markdown das respostas é renderizado sem HTML cru. O formulário não recebe
+de volta as chaves salvas. Aguarde o agente terminar antes de alterar o modo,
+a política de aprovação ou a configuração.
 
 ## Onde está no código
 

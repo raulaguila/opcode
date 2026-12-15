@@ -154,7 +154,9 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	if err := a.configureRunApproval(sess.ID, autoApprove); err != nil {
 		return failed(sess.ID, err)
 	}
-	overBudget := a.watchCost(ctx, sess.ID)
+	watchCtx, stopWatching := context.WithCancel(ctx)
+	defer stopWatching()
+	overBudget := a.watchCost(watchCtx, sess.ID)
 	// A person at a terminal sees each step and answers what the run asks;
 	// a pipe or another program gets the report alone.
 	if !quiet && term.IsTerminal(os.Stderr.Fd()) {
@@ -184,10 +186,16 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 		return failed(sess.ID, fmt.Errorf("failed to start the agent: %w", err))
 	}
 
-	result := <-done
+	result, ok := <-done
+	if !ok {
+		return failed(sess.ID, errors.New("agent stopped without a result"))
+	}
 	report, exit := finalReport(result, sess.ID), error(nil)
+	// The last usage event can still be buffered when the agent finishes.
+	// Decide the exit code from the same persisted cost printed in the report.
+	a.recordAutonomy(ctx, sess.ID, &report)
 	switch {
-	case overBudget.Load():
+	case overBudget.Load() || a.MaxCost > 0 && report.Cost > a.MaxCost:
 		report.Outcome, report.Error = "cost_limit", fmt.Sprintf("cost limit of $%.2f reached; session %s kept", a.MaxCost, sess.ID)
 		exit = &ExitError{Code: 3, Err: errors.New(report.Error)}
 	case errors.Is(result.Error, context.Canceled) || errors.Is(result.Error, agent.ErrRequestCancelled):
@@ -201,7 +209,6 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 		exit = &ExitError{Code: 2} // the reply printed; the task did not finish
 	}
 	a.addWorkflowReport(ctx, sess.ID, &report)
-	a.recordAutonomy(ctx, sess.ID, &report)
 	report.DurationMS = time.Since(started).Milliseconds()
 	// A failed run says why on stderr; automation reading JSON gets the report too.
 	if json, _ := format.Parse(outputFormat); json == format.JSON || report.Error == "" {
@@ -241,6 +248,9 @@ func latestChecks(receipts []workflow.Receipt) []format.Check {
 // recordAutonomy adds what kept the run going on its own: the notes the agent
 // left when it resumed or compacted, and what the session spent.
 func (a *App) recordAutonomy(ctx context.Context, session string, report *format.Result) {
+	if saved, err := a.Sessions.Get(ctx, session); err == nil {
+		report.Cost = saved.Cost
+	}
 	if a.Messages == nil {
 		return
 	}
@@ -255,9 +265,6 @@ func (a *App) recordAutonomy(ctx context.Context, session string, report *format
 				report.Compactions++
 			}
 		}
-	}
-	if saved, err := a.Sessions.Get(ctx, session); err == nil {
-		report.Cost = saved.Cost
 	}
 }
 

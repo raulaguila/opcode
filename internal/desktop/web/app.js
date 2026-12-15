@@ -230,6 +230,14 @@ function renderTranscript(follow = atBottom()) {
       if (m.role === "user") turn++;
       if (m.role === "assistant" && m.html) latest.set(turn, m.id);
     }
+    // Only the last visible turn can continue past the window.
+    for (let i = start + messages.length; i < all.length && latest.has(turn); i++) {
+      if (all[i].role === "user") break;
+      if (all[i].role === "assistant" && all[i].html) {
+        latest.delete(turn);
+        break;
+      }
+    }
     turn = 0;
     // A long turn may cross pages. Accumulate successful reads in order,
     // including those revealed by "Load earlier messages".
@@ -705,23 +713,35 @@ let sending = false; // a second Enter while the first send is in flight would s
 
 async function send() {
   const input = $("input");
-  const text = input.value.trim();
+  const draft = input.value;
+  const text = draft.trim();
   if (!text || sending) return;
+  let state = view.history;
+  const options = { mode: view.mode, policy: view.policy };
   sending = true;
   view.error = "";
   try {
     if (!view.session) {
-      const created = await api("/api/sessions", { mode: view.mode, policy: view.policy });
+      const created = await api("/api/sessions", options);
+      if (state !== view.history) return;
       selectSession(created.id);
+      state = view.history;
     }
-    await api(`/api/sessions/${view.session}/prompt`, { text, mode: view.mode, policy: view.policy });
+    await api(`/api/sessions/${view.session}/prompt`, { text, ...options });
+    if (state !== view.history) return;
     view.lastText = text;
-    input.value = "";
-    recall.at = 0;
-    grow();
+    if (input.value === draft) {
+      input.value = "";
+      recall.at = 0;
+      grow();
+    }
     view.started = Date.now();
-    await loadConversation();
+    // Streaming can keep the refresh queue busy long after the POST succeeds.
+    loadConversation().catch((error) => {
+      if (state === view.history) { view.error = error.message; renderFrame(); }
+    });
   } catch (error) {
+    if (state !== view.history) return;
     view.error = error.message;
     renderFrame();
   } finally {

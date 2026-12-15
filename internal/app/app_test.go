@@ -51,6 +51,11 @@ func TestNonInteractiveRequiresExplicitAutomaticApproval(t *testing.T) {
 type costSessions struct {
 	promptSessions
 	events chan pubsub.Event[session.Session]
+	cost   float64
+}
+
+func (s costSessions) Get(_ context.Context, id string) (session.Session, error) {
+	return session.Session{ID: id, Cost: s.cost}, nil
 }
 
 func (s costSessions) Subscribe(context.Context) <-chan pubsub.Event[session.Session] {
@@ -75,6 +80,31 @@ func (a *costlyAgent) Run(_ context.Context, id, _ string, _ ...message.Attachme
 }
 
 func (a *costlyAgent) Cancel(string) { close(a.cancelled) }
+
+type finishedAgent struct{ agent.Service }
+
+func (finishedAgent) Run(context.Context, string, string, ...message.Attachment) (<-chan agent.AgentEvent, error) {
+	done := make(chan agent.AgentEvent, 1)
+	done <- agent.AgentEvent{Done: true, Outcome: "completed"}
+	return done, nil
+}
+
+func TestFinalCostCheckedBeforeReportingSuccess(t *testing.T) {
+	// No notification is delivered before completion.
+	events := make(chan pubsub.Event[session.Session])
+	defer close(events)
+	for _, cost := range []float64{0.50, 0.75} {
+		a := &App{Sessions: costSessions{events: events, cost: cost}, CoderAgent: finishedAgent{}, MaxCost: 0.50}
+		err := a.RunNonInteractive(t.Context(), "test", "json", true, false)
+		if cost == a.MaxCost {
+			require.NoError(t, err)
+			continue
+		}
+		var exit *ExitError
+		require.ErrorAs(t, err, &exit)
+		require.Equal(t, 3, exit.Code)
+	}
+}
 
 func TestNonInteractiveStopsAtTheCostLimit(t *testing.T) {
 	events := make(chan pubsub.Event[session.Session])

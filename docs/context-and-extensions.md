@@ -16,7 +16,8 @@ um tokenizer de família diferente. Após três observações, o runtime calibra
 estimativa pelo maior quociente observado, com margem de 20%; não a apresenta
 como contagem exata. Tokens de cache continuam ocupando a janela de entrada.
 
-`/context` e `get_context_status` mostram origem da janela, última entrada
+`/context` mostra o uso da janela no app. A ferramenta `get_context_status`
+informa origem da janela, última entrada
 medida, amostras, componentes e reservas. As parcelas por componente orientam a
 preparação; o limite total é efetivamente imposto. O contexto descoberto e a
 calibração não são gravados no JSON do usuário. O estado completo da tarefa é
@@ -30,7 +31,9 @@ Mantém todas as instruções humanas/sistema e o lote mais recente integral.
 Chamadas pendentes não são separadas dos resultados, e dados assinados de lotes
 mantidos não são alterados. Operações concluídas não devem ser repetidas.
 O histórico persistido permanece intacto: `read_conversation` recupera originais.
-Se ainda não couber, retorna `context budget exceeded` antes da rede. Instruções
+Se o pedido continuar grande demais, a geração pode recorrer ao modelo de
+resumo e continuar com o contexto reduzido. Essa etapa pode consumir tokens.
+Veja os [limites de recuperação](agent-runtime.md#execução-sem-supervisão). Instruções
 humanas irreduzíveis ainda podem exigir outro contexto ou uma nova tarefa.
 
 ## Conversas e descobertas
@@ -55,6 +58,11 @@ conhecidos de credenciais são removidos dos textos. Descobertas não substituem
 os registros de validação de `run_checks`.
 
 ## Editar a fila
+
+No app, com o campo vazio, use `↑` para editar ou `Delete` para retirar o
+último pedido ainda na fila. Enviar uma mensagem no mesmo modo não redefine
+a política de aprovação nem interrompe processos. Cada mensagem do app tem
+até 32.000 bytes.
 
 `agent.QueueControl` expõe cópias das instruções pendentes com identificador e
 anexos. `TakeInstruction` remove atomicamente um item sob o mesmo lock usado pelo
@@ -169,7 +177,7 @@ esse arquivo privado com o aplicativo fechado para descartar todo o aprendizado.
 ## Prompts e capacidades
 
 A identidade é Opcode em todos os provedores. A versão do prompt aparece em
-`/runtime`. Perfis full/reduced/minimal seguem a janela efetiva; modo e protocolo
+`get_runtime_info`. Perfis full/reduced/minimal seguem a janela efetiva; modo e protocolo
 são os reais. Argumentos vêm dos schemas; o formato plano de plano só é orientado
 para Ollama nativo. `contextPaths` é relido, com os limites/redação existentes,
 a cada requisição do agente principal, evitando cache global entre projetos.

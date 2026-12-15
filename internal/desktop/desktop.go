@@ -288,6 +288,9 @@ func (s *Server) configure(ctx context.Context, id, mode, policy string) error {
 	if policies.ApprovalPolicy(id) == permission.ApprovalPolicy(policy) {
 		return nil
 	}
+	if s.app.CoderAgent != nil && s.app.CoderAgent.IsSessionBusy(id) {
+		return agent.ErrSessionBusy
+	}
 	return policies.SetApprovalPolicy(id, permission.ApprovalPolicy(policy), config.WorkingDirectory())
 }
 
@@ -448,6 +451,8 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	for _, request := range s.pending(id) {
 		view.Permissions = append(view.Permissions, approval(request))
 	}
+	// The service enumerates a map. Keep the displayed choice stable on refresh.
+	slices.SortFunc(view.Permissions, func(a, b Approval) int { return cmp.Compare(a.ID, b.ID) })
 	// As in the terminal: measured live while the reply streams, the last
 	// reply's rate when idle.
 	if usage, ok := s.app.CoderAgent.(agent.UsageControl); ok {
@@ -659,11 +664,12 @@ func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
 	delete(s.failures, id)
 	s.mu.Unlock()
 	// The run outlives this request; its progress reaches the window as events.
-	if _, _, err := s.app.CoderAgent.Submit(context.WithoutCancel(r.Context()), id, text); err != nil {
+	_, queued, err := s.app.CoderAgent.Submit(context.WithoutCancel(r.Context()), id, text)
+	if err != nil {
 		fail(w, http.StatusConflict, err)
 		return
 	}
-	reply(w, http.StatusAccepted, map[string]bool{"queued": true})
+	reply(w, http.StatusAccepted, map[string]bool{"queued": queued})
 }
 
 func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
@@ -682,12 +688,13 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, requestID := r.PathValue("id"), r.PathValue("request")
-	index := slices.IndexFunc(s.pending(id), func(p permission.PermissionRequest) bool { return p.ID == requestID })
+	requests := s.pending(id)
+	index := slices.IndexFunc(requests, func(p permission.PermissionRequest) bool { return p.ID == requestID })
 	if index < 0 {
 		fail(w, http.StatusNotFound, errors.New("no such pending approval"))
 		return
 	}
-	pending := s.pending(id)[index]
+	pending := requests[index]
 	switch request.Decision {
 	case "once":
 		s.app.Permissions.Grant(pending)

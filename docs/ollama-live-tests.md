@@ -1,7 +1,9 @@
 # Validação real do terminal e das instruções com Ollama
 
 > Os testes de PTY citados aqui ficavam em `internal/tui` e saíram com a interface
-> clássica. O registro abaixo é histórico; os comandos não rodam mais.
+> clássica. O registro abaixo é histórico. Para a versão atual, consulte
+> [avaliações com modelos reais](evaluation.md) ou execute `make test-integration`
+> para verificar a integração local com um provedor simulado.
 
 ## Aceitação do binário em PTY: prontidão do Ollama
 

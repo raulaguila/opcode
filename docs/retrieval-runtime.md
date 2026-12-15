@@ -16,8 +16,7 @@ opcode index explain src/service.py
 opcode index clear
 ```
 
-Na TUI: `/index`, `/index update`, `/index pause` etc. A operação tem prazo e Esc
-cancela o painel. `clear` descarta dados derivados, preservando fontes, histórico,
+Execute esses comandos no diretório do projeto. `clear` descarta dados derivados, preservando fontes, histórico,
 configuração e achados. `pause` persiste só no estado privado do índice. Busca
 pausada verifica hashes, mas pode omitir arquivos ainda não indexados.
 
@@ -154,7 +153,7 @@ A API segue [Ollama /api/embed](https://github.com/ollama/ollama/blob/main/docs/
 
 ## Diagnósticos de preparação e latência
 
-`/runtime` inclui `usage.performance`: chamadas de preparação, chamadas de `view`
+O resultado de `get_runtime_info` inclui `usage.performance`: chamadas de preparação, chamadas de `view`
 sem reutilização (inclusive falhas), fontes reutilizadas após revalidação, bytes projetados e títulos locais
 sem inferência. A reutilização mantém os controles de permissão e a verificação
 de integridade; não autoriza aproveitar uma citação obsoleta. A revalidação ainda
@@ -168,7 +167,8 @@ armazenado nos diagnósticos.
 
 Quando conversa e título usam o mesmo modelo local, o título é obtido da primeira
 mensagem (até 72 caracteres), sem disputar outra inferência com a resposta. Um
-modelo de título selecionado separadamente mantém a geração pelo provedor.
+modelo de título separado pode gerar títulos quando `preferences.modelTitles`
+estiver ativo. Por padrão, o título vem da primeira mensagem.
 
 ## Velocidade de geração
 

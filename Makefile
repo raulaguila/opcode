@@ -8,6 +8,7 @@ test-desktop:
 
 test-installer:
 	python3 scripts/install_opcode_test.py
+	python3 scripts/server_admin_test.py
 	sh -n deploy/mcp/renew.sh
 
 test-identity:
@@ -20,9 +21,9 @@ package-installer:
 	tar -czf bin/$(INSTALL_NAME).tar.gz --transform='s,^,opcode-server/,' \
 		bin/$(INSTALL_NAME) scripts/install_opcode.py scripts/opcode_identity.py \
 		deploy/mcp/https.conf.in deploy/mcp/identity.yaml deploy/mcp/ollama.service \
-		deploy/mcp/opcode-mcp.service deploy/mcp/renew.sh examples/mcp-agent.json \
+		deploy/mcp/opcode-*.service deploy/mcp/opcode-*.timer deploy/mcp/renew.sh examples/mcp-agent.json \
 		examples/mcp-remote.json examples/mcp-planner.md docs/installation-server.md \
-		docs/mcp-clients.md docs/mcp-server.md
+		docs/mcp-clients.md docs/mcp-server.md docs/local-plugin.md docs/operations.md cmd/plugin/SKILL.md
 	cd bin && sha256sum $(INSTALL_NAME).tar.gz > $(INSTALL_NAME).tar.gz.sha256
 
 test-mcp: build

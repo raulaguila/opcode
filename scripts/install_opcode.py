@@ -34,6 +34,8 @@ HOOK = Path("/etc/letsencrypt/renewal-hooks/deploy/opcode-mcp")
 CERT = Path("/etc/letsencrypt/live/opcode-mcp")
 BINARY = Path("/usr/local/bin/opcode")
 OLLAMA = Path("/opt/opcode-ollama")
+ADMIN_UNITS = ("opcode-maintenance.service", "opcode-maintenance.timer", "opcode-doctor.service",
+               "opcode-doctor.timer", "opcode-alert.service")
 OLLAMA_VERSION = "v0.40.22"
 OLLAMA_HASHES = {
     "amd64": "6145ff43ff5238ad5ff4ddec271f45ab87e6f068dd6be8c288b95417e78c4bc2",
@@ -156,7 +158,7 @@ def preflight(cfg):
                 if run("docker", *query, capture_output=True).stdout.strip():
                     raise RuntimeError("Já existe uma instalação Docker opcode-identity.")
         for path in (CONFIG, NGINX, OLLAMA, HOOK, CERT, BINARY, Path("/srv/opcode"),
-                     UNIT / "opcode-mcp.service", UNIT / "opcode-ollama.service"):
+                     UNIT / "opcode-mcp.service", UNIT / "opcode-ollama.service", *(UNIT / name for name in ADMIN_UNITS)):
             if os.path.lexists(path):
                 raise RuntimeError(f"{path} já existe. Use um servidor dedicado sem instalação anterior.")
         for name in ("opcode", "opcode-ollama"):
@@ -344,7 +346,10 @@ def configure(cfg, keys, subject):
             existing = json.loads(path.read_text())
             if existing["oauth"] != server["oauth"] or existing["listen"] != server["listen"]:
                 raise RuntimeError("OAuth ou endereço local mudou. Revise server.json.")
-    write(CONFIG / "mcp.env", f"OPCODE_MCP_CLIENT_SECRET={keys['opcode-resource']}\n")
+    if not (CONFIG / "mcp.env").exists():
+        write(CONFIG / "mcp.env", f"OPCODE_MCP_CLIENT_SECRET={keys['opcode-resource']}\n")
+    for unit in ADMIN_UNITS:
+        write(UNIT / unit, (DEPLOY / unit).read_text(), 0o644)
     write(UNIT / "opcode-mcp.service", (DEPLOY / "opcode-mcp.service").read_text(), 0o644)
 
 
@@ -441,6 +446,7 @@ def install(cfg):
     run("systemctl", "enable", "--now", "opcode-mcp")
     print("6/6  Verificação dos serviços", flush=True)
     verify(cfg)
+    run("systemctl", "enable", "--now", "opcode-doctor.timer")
     print("Credenciais privadas em", KEYS)
     print("Conecte os clientes com o usuário operator. Troque a senha no primeiro login.")
 

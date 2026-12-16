@@ -1,5 +1,10 @@
 # Arquivos de distribuição locais
 
+O binário inclui o [plugin local](local-plugin.md) e a [administração](operations.md).
+O [fluxo de release](../.github/workflows/release.yml) para tags `v*` também
+anexa pacotes `opcode-server-linux-{amd64,arm64}.tar.gz` com SHA256 individual.
+Use `make package-installer INSTALL_ARCH=arm64` para gerar o pacote ARM64.
+
 O binário comum inclui `opcode mcp serve`. Para um servidor Linux, veja
 o [instalador com HTTPS](installation-server.md), a [instalação nativa](mcp-server.md#serviço-systemd) e a
 [imagem Docker](mcp-server.md#docker). `make mcp-image` gera a imagem local.

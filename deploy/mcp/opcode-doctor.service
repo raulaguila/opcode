@@ -1,0 +1,8 @@
+[Unit]
+Description=Verify Opcode stack health
+After=network-online.target
+OnFailure=opcode-alert.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/opcode server doctor

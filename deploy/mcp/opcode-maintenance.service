@@ -1,0 +1,9 @@
+[Unit]
+Description=Opcode idle backup, retention and staged update
+After=network-online.target docker.service
+OnFailure=opcode-alert.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/bin/opcode server maintenance --days 30

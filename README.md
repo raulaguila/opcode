@@ -5,11 +5,12 @@ terminal ou use `opcode app` para conversar, acompanhar o plano e enfileirar
 instruções. A CLI e o app compartilham configuração e histórico do projeto.
 Veja o [índice da documentação](docs/README.md).
 
-Para planejar e revisar pelo **ChatGPT, Claude ou Codex**, use
-[`opcode mcp serve`](docs/mcp-server.md). O agente no servidor implementa o
-plano em uma worktree separada. O cliente recebe o diff e os resultados dos
-testes e pode pedir correções na mesma sessão. Veja como
-[conectar o cliente](docs/mcp-clients.md).
+Para usar o Opcode como **plugin local do Codex e do Claude Code**, instale
+o [plugin de delegação](docs/local-plugin.md). O cliente planeja e define
+os critérios. O Opcode implementa em uma worktree isolada e executa os testes.
+O cliente confere o diff e os resultados, pede correções ou entrega um parecer.
+Você decide quando aplicar. Os [clientes web](docs/mcp-clients.md) também
+podem usar o servidor remoto opcional.
 
 O suporte a Ollama inclui o protocolo nativo e APIs compatíveis com OpenAI.
 Servidores compatíveis personalizados usam uma conexão própria, com TLS inseguro
@@ -19,6 +20,23 @@ O código deste fork é desenvolvido em
 [github.com/raulaguila/opcode](https://github.com/raulaguila/opcode), na branch
 `develop`. A qualidade das respostas depende do modelo, do contexto e das
 verificações executadas; os recursos disponíveis não garantem correção geral.
+
+## Instalar o plugin local
+
+Em Linux, use o binário da [instalação comum](#instalar-e-executar), Git,
+Bubblewrap, Ollama ativo com um modelo que aceite ferramentas e as CLIs
+escolhidas. Na raiz do projeto Git, adapte o modelo e o teste offline.
+
+```sh
+opcode plugin install --client both --model qwen2.5-coder:14b \
+  --check 'bash scripts/test.sh' --include-local
+```
+
+Use `--client codex` ou `--client claude` para instalar em apenas um.
+Retire `--include-local` para delegar somente o último commit. Reabra o
+cliente e peça “Use o Opcode para planejar, delegar e revisar esta feature.
+Compare cada requisito com o diff e os testes”. Consulte o [passo a passo](docs/local-plugin.md)
+para cadastrar mais projetos e aplicar a revisão sem alterar o índice Git.
 
 ## Instalar o servidor para ChatGPT e Claude
 
@@ -301,6 +319,8 @@ mais recentemente. Se nenhuma servir, inicia uma nova. `--resume` e
 | Revisar edições | `/changes`, `/undo` e `/redo` no app. |
 | Retomar e exportar | `opcode continue` ou `Ctrl+S` no app para abrir, renomear, arquivar e exportar. |
 | Gerenciar contexto e busca | `/context` e `/compact` no app, `opcode index` e `opcode doctor --languages --json` na CLI. |
+| Delegar no computador do usuário | [`opcode plugin install`](docs/local-plugin.md) e `opcode plugin add` |
+| Gerir a instalação dedicada | [`opcode server` e `opcode project`](docs/operations.md) |
 | Delegar programação ao servidor | [`opcode mcp serve --config ARQUIVO`](docs/mcp-server.md) |
 | Integrar ferramentas | `opcode mcp`, `opcode skill`, LSP e hooks opcionais. |
 | Acompanhar outra instância | `opcode watch` para leitura ou `opcode serve` e `opcode attach` para interação. |

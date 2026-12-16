@@ -32,6 +32,8 @@ type Request struct {
 }
 
 type Status struct {
+	Client   string    `json:"client,omitempty"`
+	Model    string    `json:"model,omitempty"`
 	ID       string    `json:"task_id"`
 	Project  string    `json:"project"`
 	State    string    `json:"state"`
@@ -50,11 +52,13 @@ type Check struct {
 }
 type Task struct {
 	Status
-	Request  Request        `json:"request"`
-	Report   *format.Result `json:"agent,omitempty"`
-	Checks   []Check        `json:"checks,omitempty"`
-	Files    []string       `json:"files,omitempty"`
-	Feedback string         `json:"feedback,omitempty"`
+	Request    Request        `json:"request"`
+	Report     *format.Result `json:"agent,omitempty"`
+	Checks     []Check        `json:"checks,omitempty"`
+	Files      []string       `json:"files,omitempty"`
+	Peer       *peerReview    `json:"peer_review,omitempty"`
+	ChecksOnly bool           `json:"checks_only,omitempty"`
+	Feedback   string         `json:"feedback,omitempty"`
 }
 type record struct {
 	Task
@@ -62,24 +66,30 @@ type record struct {
 }
 
 type Service struct {
-	cfg      Config
-	agent    map[string]json.RawMessage
-	ctx      context.Context
-	stop     context.CancelFunc
-	release  func()
-	mu       sync.Mutex
-	wg       sync.WaitGroup
-	tasks    map[string]Task
-	jobs     map[string]context.CancelFunc
-	slots    chan struct{}
-	runAgent func(context.Context, Task) (*format.Result, error)
+	cfg       Config
+	agent     map[string]json.RawMessage
+	ctx       context.Context
+	stop      context.CancelFunc
+	release   func()
+	mu        sync.Mutex
+	wg        sync.WaitGroup
+	events    []Status
+	preferred string
+	tasks     map[string]Task
+	jobs      map[string]context.CancelFunc
+	slots     chan struct{}
+	runAgent  func(context.Context, Task) (*format.Result, error)
 }
 
 func New(ctx context.Context, c Config) (*Service, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	agent, err := loadAgent(c.Agent)
+	admin, hook := os.Getenv("OPCODE_ADMIN_TOKEN"), os.Getenv("OPCODE_WEBHOOK_SECRET")
+	if c.AdminListen != "" && (len(admin) < 32 || admin == os.Getenv("OPCODE_MCP_TOKEN") || admin == os.Getenv("OPCODE_MCP_CLIENT_SECRET") || admin == hook) || c.Webhook != "" && len(hook) < 32 {
+		return nil, fmt.Errorf("enabled panel or webhook requires its own secret of at least 32 bytes")
+	}
+	agent, err := c.agentSettings()
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +101,10 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	d := &Service{cfg: c, agent: agent, ctx: ctx, stop: stop, release: release, tasks: map[string]Task{}, jobs: map[string]context.CancelFunc{}, slots: make(chan struct{}, c.Parallel)}
 	d.runAgent = d.execute
 	if err := d.restore(); err != nil {
+		d.Close()
+		return nil, err
+	}
+	if err := d.startPanel(); err != nil {
 		d.Close()
 		return nil, err
 	}
@@ -156,6 +170,10 @@ func (d *Service) save(t Task) error {
 		return fmt.Errorf("cannot persist task")
 	}
 	d.tasks[t.ID] = t
+	d.events = append(d.events, t.Status)
+	if len(d.events) > 80 {
+		d.events = d.events[1:]
+	}
 	log.Printf("task=%s project=%s round=%d state=%s", t.ID, t.Project, t.Round, t.State)
 	return nil
 }
@@ -164,7 +182,7 @@ func (d *Service) projects(context.Context, struct{}) (any, error) {
 	var projects []map[string]any
 	for _, id := range slices.Sorted(maps.Keys(d.cfg.Projects)) {
 		p := d.cfg.Projects[id]
-		projects = append(projects, map[string]any{"project": id, "checks": slices.Sorted(maps.Keys(p.Checks)), "publish": p.Publish})
+		projects = append(projects, map[string]any{"project": id, "checks": slices.Sorted(maps.Keys(p.Checks)), "publish": p.Publish, "include_local": p.IncludeLocal})
 	}
 	return map[string]any{"projects": projects}, nil
 }
@@ -239,12 +257,12 @@ func (d *Service) create(ctx context.Context, r Request) (any, error) {
 			return t.Status, nil
 		}
 	}
-	base, err := head(ctx, p.Root)
+	base, err := projectBase(ctx, p)
 	if err != nil || base != r.Base {
 		return nil, fmt.Errorf("project HEAD unavailable or changed; inspect again")
 	}
 	id := uuid.NewString()
-	return d.enqueue(Task{Status: Status{ID: id, Project: r.Project, Branch: "opcode/" + id, Round: 1}, Request: r}, false)
+	return d.enqueue(Task{Status: Status{ID: id, Client: clientName(ctx), Model: d.route(r), Project: r.Project, Branch: "opcode/" + id, Round: 1}, Request: r}, false)
 }
 func sameRequest(a, b Request) bool {
 	x, _ := json.Marshal(a)
@@ -259,6 +277,11 @@ func (d *Service) enqueue(t Task, checksOnly bool) (any, error) {
 	if d.jobs[t.ID] != nil {
 		return nil, fmt.Errorf("task is busy")
 	}
+	if err := d.checkLimits(t); err != nil {
+		return nil, err
+	}
+	t.ChecksOnly = checksOnly
+	t.Peer = nil
 	t.State = "queued"
 	t.Error = ""
 	t.Checks = nil
@@ -292,9 +315,11 @@ func (d *Service) worker(ctx context.Context, t Task, checksOnly bool) {
 }
 func (d *Service) finish(ctx context.Context, t Task, err error) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	delete(d.jobs, t.ID)
 	switch {
+	case d.ctx.Err() != nil && ctx.Err() != nil:
+		t.State = "interrupted"
+		t.Error = "service stopped during execution"
 	case ctx.Err() != nil:
 		t.State = "cancelled"
 		t.Error = ctx.Err().Error()
@@ -308,6 +333,9 @@ func (d *Service) finish(ctx context.Context, t Task, err error) {
 		d.tasks[t.ID] = t
 		log.Printf("task=%s persistence failure", t.ID)
 	}
+	status := d.tasks[t.ID].Status
+	d.mu.Unlock()
+	d.notify(status)
 }
 func (d *Service) cancelTask(_ context.Context, a taskArg) (any, error) {
 	d.mu.Lock()

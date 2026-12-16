@@ -58,3 +58,16 @@ func newMCPApproveCommand() *cobra.Command {
 	_ = c.MarkFlagRequired("config")
 	return c
 }
+func newMCPValidateCommand() *cobra.Command {
+	var path string
+	c := &cobra.Command{Use: "validate", Short: "Validate project roots, agent and server settings without starting a listener", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
+		cfg, err := delegation.Load(path)
+		if err != nil {
+			return err
+		}
+		return cfg.ValidateInstallation(c.Context())
+	}}
+	c.Flags().StringVar(&path, "config", "", "Server configuration file (required)")
+	_ = c.MarkFlagRequired("config")
+	return c
+}

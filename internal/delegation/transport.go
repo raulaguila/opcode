@@ -44,7 +44,7 @@ func (o OAuth) validate() error {
 	}
 	return nil
 }
-func (o OAuth) authorized(ctx context.Context, client *http.Client, secret, token string) bool {
+func (o OAuth) authorized(ctx context.Context, client *http.Client, secret, token string, name *string) bool {
 	form := url.Values{"token": {token}, "token_type_hint": {"access_token"}}
 	req, err := http.NewRequestWithContext(ctx, "POST", o.Introspection, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -62,6 +62,7 @@ func (o OAuth) authorized(ctx context.Context, client *http.Client, secret, toke
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 65537))
 	var claims struct {
+		ClientID        string `json:"client_id"`
 		Active          bool
 		Iss, Sub, Scope string
 		Aud             json.RawMessage
@@ -74,6 +75,7 @@ func (o OAuth) authorized(ctx context.Context, client *http.Client, secret, toke
 	if !claims.Active || claims.Iss != o.Issuer || claims.Sub != o.Subject || claims.Exp <= now || claims.Nbf > now || !slices.Contains(strings.Fields(claims.Scope), "opcode") {
 		return false
 	}
+	*name = claims.ClientID
 	var one string
 	var many []string
 	return json.Unmarshal(claims.Aud, &one) == nil && one == o.Resource || json.Unmarshal(claims.Aud, &many) == nil && slices.Contains(many, o.Resource)
@@ -138,7 +140,9 @@ func (c Config) protected(client *http.Client, secret string, next http.Handler)
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		ok = ok && len(token) > 0 && len(token) <= 8192
 		if ok && c.OAuth != nil {
-			ok = c.OAuth.authorized(r.Context(), client, secret, token)
+			var name string
+			ok = c.OAuth.authorized(r.Context(), client, secret, token, &name)
+			r = r.WithContext(context.WithValue(r.Context(), clientKey{}, name))
 		} else if ok {
 			ok = subtle.ConstantTimeCompare([]byte(secret), []byte(token)) == 1
 		}

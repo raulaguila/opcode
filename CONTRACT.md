@@ -7,6 +7,10 @@ accepted
 
 ## Comportamento vigente em 15/12/2026
 
+- O [plugin local](docs/local-plugin.md) registra apenas projetos explícitos.
+  O padrão usa HEAD. Incluir alterações locais exige opção explícita e
+  desativa a publicação. A aplicação compara a base e a revisão e preserva
+  o índice. O planejador deve revisar o contrato mesmo com checks aprovados.
 - A [instalação automatizada](docs/installation-server.md) separa os
   domínios de identidade e MCP, expõe HTTPS em 443 e mantém o executor, o
   modelo e a administração da identidade em endereços internos. A retomada

@@ -1,0 +1,153 @@
+package delegation
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sync/atomic"
+	"time"
+
+	"github.com/mark3labs/mcp-go/server"
+	"github.com/raulaguila/opcode/internal/llm/tools/shell"
+	"github.com/raulaguila/opcode/internal/localstate"
+)
+
+// Each chat has a separate stdio session. A private Unix socket lets both
+// clients talk to the same task owner without taking a second state lock.
+func LocalPlugin(ctx context.Context, path string, host bool) error {
+	if runtime.GOOS != "linux" {
+		return fmt.Errorf("local plugin requires Linux")
+	}
+	c, err := Load(path)
+	if err != nil {
+		return err
+	}
+	root, err := localstate.OpenPrivateRoot(c.State, true)
+	if err != nil {
+		return err
+	}
+	info, err := root.Stat(".")
+	root.Close()
+	if err != nil || info.Mode().Perm()&0077 != 0 {
+		return fmt.Errorf("plugin state must be private")
+	}
+	addr := filepath.Join(c.State, "plugin.sock")
+	if len(addr) >= 108 {
+		return fmt.Errorf("plugin state path too long for a Unix socket")
+	}
+	if host {
+		return servePlugin(ctx, c, addr)
+	}
+	conn, err := dialPlugin(ctx, path, addr)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	go func() { _, _ = io.Copy(conn, os.Stdin); _ = conn.(*net.UnixConn).CloseWrite() }()
+	_, err = io.Copy(os.Stdout, conn)
+	return err
+}
+
+func dialPlugin(ctx context.Context, path, addr string) (net.Conn, error) {
+	unlock, err := localstate.LockFile(addr)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if conn, err := net.DialTimeout("unix", addr, time.Second); err == nil {
+		return conn, nil
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command("/usr/bin/setsid", bin, "plugin", "host", "--config", abs)
+	cmd.Dir = "/"
+	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8"}
+	for _, key := range []string{"OPCODE_ADMIN_TOKEN", "OPCODE_WEBHOOK_SECRET", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"} {
+		if v := os.Getenv(key); v != "" {
+			cmd.Env = append(cmd.Env, key+"="+v)
+		}
+	}
+	if err := localstate.WriteBytes(addr+".log", nil); err != nil {
+		return nil, err
+	}
+	logFile, err := os.OpenFile(addr+".log", os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return nil, err
+	}
+	defer logFile.Close()
+	cmd.Stderr = logFile
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for range 150 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-done:
+			return nil, fmt.Errorf("plugin host stopped; check %s.log", addr)
+		case <-time.After(50 * time.Millisecond):
+			if conn, err := net.DialTimeout("unix", addr, time.Second); err == nil {
+				return conn, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("plugin startup timed out; check %s.log", addr)
+}
+
+func servePlugin(ctx context.Context, c Config, addr string) error {
+	if !shell.SandboxActive() || shell.AlreadySandboxed() || shell.SandboxProblem() != nil {
+		return fmt.Errorf("working Bubblewrap isolation required")
+	}
+	d, err := New(ctx, c)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if info, err := os.Lstat(addr); err == nil && info.Mode()&os.ModeSocket != 0 {
+		if err := os.Remove(addr); err != nil {
+			return err
+		}
+	}
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: addr, Net: "unix"})
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	var clients atomic.Int32
+	for ctx.Err() == nil {
+		_ = ln.SetDeadline(time.Now().Add(time.Minute))
+		conn, err := ln.AcceptUnix()
+		if err != nil {
+			if os.IsTimeout(err) {
+				d.mu.Lock()
+				idle := len(d.jobs) == 0 && clients.Load() == 0
+				d.mu.Unlock()
+				if idle {
+					return nil
+				}
+				continue
+			}
+			return err
+		}
+		clients.Add(1)
+		go func() {
+			defer clients.Add(-1)
+			defer conn.Close()
+			_ = server.NewStdioServer(d.MCP()).Listen(ctx, conn, conn)
+		}()
+	}
+	return ctx.Err()
+}

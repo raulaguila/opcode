@@ -1,5 +1,9 @@
 # Servidor local, reconexão e OAuth MCP
 
+O [plugin de delegação](local-plugin.md) inicia um host privado por socket
+Unix sem login OAuth. Já o [painel opcional](operations.md) exige token
+próprio e escuta apenas em `127.0.0.1`.
+
 Para receber tarefas do ChatGPT, Claude ou Codex, use
 [`opcode mcp serve`](mcp-server.md). O HTTP local usa `OPCODE_MCP_TOKEN`.
 O modo remoto exige HTTPS e um provedor OAuth com introspecção. Esses

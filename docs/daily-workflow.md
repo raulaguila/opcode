@@ -1,5 +1,9 @@
 # Configurar e trabalhar com o Opcode
 
+Para planejar com Codex ou Claude Code e deixar o Opcode executar as edições,
+use o [plugin local](local-plugin.md). Para continuar uma entrega em outra
+conversa, informe o `task_id` e peça uma revisão contra os critérios originais.
+
 Para [delegar a partir do chat](mcp-clients.md), guarde o `task_id`. Use
 `task_status` para acompanhar e `task_result` com `get_diff` para revisar.
 Se a conversa mudar, `list_tasks` recupera IDs recentes do projeto.

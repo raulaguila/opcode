@@ -1,0 +1,42 @@
+name: Disposable server installation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+      - run: bash scripts/ci-sandbox.sh
+      - run: make test-installer test-identity package-installer
+      - name: Verify archive and install on ephemeral VM using local test TLS
+        run: |
+          (cd bin && sha256sum -c opcode-server-linux-amd64.tar.gz.sha256)
+          tar -xzf bin/opcode-server-linux-amd64.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/opcode-server"
+          echo '127.0.0.1 opcode.example.test id.example.test' | sudo tee -a /etc/hosts
+          sudo tee /usr/local/bin/certbot >/dev/null <<'TEST'
+          #!/bin/bash
+          set -eu
+          dir=/etc/letsencrypt/live/opcode-mcp
+          mkdir -p "$dir"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 14 -subj /CN=opcode.example.test \
+            -addext subjectAltName=DNS:opcode.example.test,DNS:id.example.test \
+            -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem" 2>/dev/null
+          cp "$dir/fullchain.pem" /usr/local/share/ca-certificates/opcode-test.crt
+          update-ca-certificates
+          TEST
+          sudo chmod 755 /usr/local/bin/certbot
+          sudo python3 scripts/install_opcode.py --domain opcode.example.test --auth-domain id.example.test \
+            --email operator@example.test --model qwen2.5-coder:0.5b
+          sudo python3 scripts/install_opcode.py --verify
+          sudo opcode server doctor
+          sudo opcode server backup
+          sudo opcode project list
+          sudo opcode server restart
+          sudo opcode server doctor

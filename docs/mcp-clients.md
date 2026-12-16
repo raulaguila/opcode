@@ -1,6 +1,10 @@
 # Usar o Opcode com ChatGPT, Claude e Codex
 
-Prepare o [servidor](mcp-server.md) e escolha o endereço conforme o cliente.
+Para usar o diretório do seu computador, comece pelo [plugin local](local-plugin.md).
+O Codex e o Claude Code podem compartilhar a tarefa pelo ID. A instalação
+do plugin nas CLIs não habilita automaticamente o acesso dos sites ao disco.
+
+Para conectar remotamente, prepare o [servidor](mcp-server.md) e escolha o endereço conforme o cliente.
 Para o ChatGPT e o Claude na web, neste guia usaremos
 `https://opcode.example.com/mcp`. Substitua pelo domínio real, inclusive
 no recurso OAuth. Uma conta de chat não configura o modelo executor. O servidor
@@ -44,6 +48,8 @@ alcançar o servidor a partir da infraestrutura do Claude.
 
 ## Claude Code
 
+Se já instalou o [plugin local](local-plugin.md), pule o cadastro manual para evitar conexões duplicadas.
+
 Os comandos de terminal a seguir pressupõem um cliente OAuth compatível
 com o provedor configurado. O instalador provisiona retornos para os dois
 chats web. Para Claude Code e Codex, registre clientes apropriados no provedor
@@ -69,6 +75,8 @@ Para um cliente que leia `mcpServers` e inicie processos locais, adapte
 entre processos stdio e um serviço HTTP simultaneamente.
 
 ## Codex
+
+Se já instalou o [plugin local](local-plugin.md), pule o cadastro manual para evitar conexões duplicadas.
 
 Para OAuth, adicione a seção do [exemplo TOML](../examples/codex-mcp.toml)
 a `~/.codex/config.toml` e atualize a URL. Execute `codex mcp login opcode`

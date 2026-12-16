@@ -38,11 +38,19 @@ func checkGitConfig(ctx context.Context, dir string) error {
 // Only repository administrators choose remotes. Local inspection never runs
 // hooks, external diff programs or user-wide Git configuration.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitInput(ctx, dir, "", "", args...)
+}
+
+func gitInput(ctx context.Context, dir, index, input string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "LC_ALL=C", "GIT_AUTHOR_NAME=Opcode", "GIT_AUTHOR_EMAIL=opcode@localhost", "GIT_COMMITTER_NAME=Opcode", "GIT_COMMITTER_EMAIL=opcode@localhost"}
+	cmd.Stdin = strings.NewReader(input)
+	if index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index, "GIT_AUTHOR_DATE=2000-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2000-01-01T00:00:00Z")
+	}
 	if args[0] == "push" {
 		cmd.Env = append(cmd.Env, "HOME="+os.Getenv("HOME"), "SSH_AUTH_SOCK="+os.Getenv("SSH_AUTH_SOCK"))
 	}
@@ -85,7 +93,7 @@ func (d *Service) source(ctx context.Context, project, id string) (string, strin
 		return "", "", fmt.Errorf("unknown project")
 	}
 	if id == "" {
-		sha, err := head(ctx, p.Root)
+		sha, err := projectBase(ctx, p)
 		return p.Root, sha, err
 	}
 	t, err := d.get(id)
@@ -115,7 +123,7 @@ func (d *Service) inspect(ctx context.Context, a pageArg) (any, error) {
 		return nil, fmt.Errorf("invalid offset")
 	}
 	end := min(a.Offset+200, len(paths))
-	out := map[string]any{"base": base, "files": paths[a.Offset:end], "total": len(paths)}
+	out := map[string]any{"include_local": d.cfg.Projects[a.Project].IncludeLocal, "base": base, "files": paths[a.Offset:end], "total": len(paths)}
 	if end < len(paths) {
 		out["next_offset"] = end
 	}
@@ -150,11 +158,17 @@ func (d *Service) diff(ctx context.Context, a diffArg) (any, error) {
 	if err != nil || t.Revision == "" {
 		return nil, fmt.Errorf("no revision to review")
 	}
+	return d.diffPage(ctx, t, a.Offset)
+}
+
+// The worker must review its in-memory revision before it becomes visible
+// to other clients. Looking it up by ID here would read the previous round.
+func (d *Service) diffPage(ctx context.Context, t Task, offset int) (map[string]any, error) {
 	data, err := git(ctx, d.cfg.Projects[t.Project].Root, "diff", "--no-ext-diff", "--no-textconv", t.Request.Base, t.Revision, "--")
 	if err != nil {
 		return nil, err
 	}
-	page, err := textPage(tools.RedactCredentials(data), a.Offset)
+	page, err := textPage(tools.RedactCredentials(data), offset)
 	if err == nil {
 		page["revision"] = t.Revision
 		page["base"] = t.Request.Base
@@ -221,7 +235,10 @@ func (d *Service) snapshot(ctx context.Context, t Task) (string, []string, error
 	if err != nil {
 		return "", nil, err
 	}
-	tree = strings.TrimSpace(tree)
+	return validateTree(ctx, dir, sha, strings.TrimSpace(tree))
+}
+
+func validateTree(ctx context.Context, dir, sha, tree string) (string, []string, error) {
 	raw, err := git(ctx, dir, "diff", "--name-only", "--no-renames", "-z", sha, tree, "--")
 	if err != nil {
 		return "", nil, err

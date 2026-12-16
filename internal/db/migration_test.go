@@ -93,3 +93,9 @@ func TestConnectWaitsForAnotherWriter(t *testing.T) {
 	require.NoError(t, conn.QueryRow("PRAGMA busy_timeout").Scan(&timeout))
 	require.Positive(t, timeout, "_pragma turns the driver's default wait off")
 }
+
+func TestSQLiteURI(t *testing.T) {
+	require.Equal(t, "file:D:/User%20Profile/one%23two%25.db", sqliteURI("D:/User Profile/one#two%.db"))
+	require.Equal(t, "file:/tmp/a%3Fb.db", sqliteURI("/tmp/a?b.db"))
+	require.Equal(t, "file:%2F/server/share/test.db", sqliteURI("//server/share/test.db"))
+}

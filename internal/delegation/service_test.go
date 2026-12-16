@@ -239,3 +239,55 @@ func TestServerConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestIncludeLocalAndApply(t *testing.T) {
+	d, r := fixture(t)
+	ctx := t.Context()
+	p := d.cfg.Projects[r.Project]
+	p.IncludeLocal = true
+	require.Error(t, p.validate(r.Project, d.cfg.State))
+	p.Publish = false
+	d.cfg.Projects[r.Project] = p
+	write := func(name, body string) {
+		require.NoError(t, os.WriteFile(filepath.Join(p.Root, name), []byte(body), 0600))
+	}
+	write("code.txt", "staged\n")
+	runGit(t, p.Root, "add", "code.txt")
+	write("code.txt", "working\n")
+	write(".gitignore", "ignored\n")
+	write("ignored", "invisible")
+	write(".env", "hidden")
+	write("new file", "local\n")
+	require.NoError(t, os.Remove(filepath.Join(p.Root, "*.txt")))
+	base, err := projectBase(ctx, p)
+	require.NoError(t, err)
+	require.NotEqual(t, r.Base, base)
+	same, err := projectBase(ctx, p)
+	require.NoError(t, err)
+	require.Equal(t, base, same)
+	require.Equal(t, "working", runGit(t, p.Root, "show", base+":code.txt"))
+	require.Equal(t, "local", runGit(t, p.Root, "show", base+":new file"))
+	require.Equal(t, "not for display", runGit(t, p.Root, "show", base+":.env"))
+	require.Empty(t, runGit(t, p.Root, "ls-tree", base, "--", "ignored", "*.txt"))
+	require.Equal(t, r.Base, runGit(t, p.Root, "rev-parse", "HEAD"))
+	require.Equal(t, "staged", runGit(t, p.Root, "show", ":code.txt"))
+	r.Base = base
+	id := "0fbabf54-4a80-4a7a-9423-6d630ac00cdd"
+	task := Task{Status: Status{ID: id, Project: r.Project, State: "review", Round: 1}, Request: r, Checks: []Check{{Name: "unit", Passed: true}}}
+	require.NoError(t, d.checkout(ctx, task))
+	require.NoError(t, os.WriteFile(filepath.Join(d.tree(id), "code.txt"), []byte("reviewed\n"), 0600))
+	task.Revision, task.Files, err = d.snapshot(ctx, task)
+	require.NoError(t, err)
+	require.Equal(t, []string{"code.txt"}, task.Files)
+	require.NoError(t, d.save(task))
+	require.NoError(t, ApplyLocal(ctx, d.cfg, id, task.Revision, true))
+	write("new file", "concurrent edit")
+	require.Error(t, ApplyLocal(ctx, d.cfg, id, task.Revision, false))
+	write("new file", "local\n")
+	require.NoError(t, ApplyLocal(ctx, d.cfg, id, task.Revision, false))
+	data, err := os.ReadFile(filepath.Join(p.Root, "code.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "reviewed\n", string(data))
+	require.Equal(t, "staged", runGit(t, p.Root, "show", ":code.txt"))
+	require.Error(t, ApplyLocal(ctx, d.cfg, id, task.Revision, false))
+}

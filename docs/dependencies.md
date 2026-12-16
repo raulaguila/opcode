@@ -1,5 +1,11 @@
 # Dependências e migração da interface
 
+A [delegação local](local-plugin.md) usa Linux, Git, Bash, ripgrep, Bubblewrap,
+`setsid` de util-linux, sockets Unix privados, Ollama e as CLIs selecionadas.
+O [painel](operations.md) é incorporado ao executável. A métrica opcional de
+GPU consulta `/usr/bin/nvidia-smi`. A administração do servidor dedicado
+requer `/usr/bin/python3`, systemd, GNU tar e as dependências do instalador.
+
 ## Ferramentas atuais
 
 O [módulo](../go.mod) exige Go 1.27 e indica a toolchain 1.27.4. O binário

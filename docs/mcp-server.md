@@ -7,6 +7,9 @@ pode fechar a conversa e voltar pelo ID se o serviço HTTP continuar rodando.
 
 | Comando | Uso |
 | --- | --- |
+| `opcode plugin install`, `add` e `uninstall` | [Integrar o projeto local](local-plugin.md) |
+| `opcode mcp init`, `validate` e `apply` | Registrar, verificar configuração e aplicar uma revisão local |
+| `opcode server` e `opcode project` | [Administrar o servidor dedicado](operations.md) |
 | `opcode mcp serve` | Oferecer tarefas a clientes MCP por stdio ou Streamable HTTP |
 | `opcode mcp approve` | Autorizar uma operação Git específica no servidor |
 | `opcode mcp add` e `login` | [Conectar o Opcode a ferramentas de terceiros](integrations-settings.md) |
@@ -153,8 +156,9 @@ nesta chamada de `create_task`.
 }
 ```
 
-A base é o HEAD confirmado. Alterações locais do clone ficam de fora. Se o
-HEAD avançar antes da criação, refaça a inspeção. Repetir o mesmo contrato
+Por padrão, a base é o HEAD confirmado. Com [`includeLocal`](local-plugin.md),
+a base é o snapshot das edições elegíveis. Confira `include_local` e use
+`base` da inspeção. Se a base mudar antes da criação, refaça a inspeção. Repetir o mesmo contrato
 com o mesmo `request_id` no projeto recupera a tarefa. Um contrato diferente
 com o mesmo ID é recusado. IDs de projeto, requisição e verificação aceitam
 até 64 caracteres ASCII, começando por letra ou número, com `_`, `-` e `.`
@@ -192,13 +196,14 @@ comando) e `get_diff` com os critérios. `agent` registra a avaliação do model
 
 - `review` indica conclusão pelo agente, mudanças e verificações aprovadas.
   Ainda falta a revisão do planejador.
-- `needs_changes` indica trabalho parcial, bloqueado ou sem alterações.
+- `needs_changes` indica trabalho parcial, bloqueado, sem alterações ou rejeitado pelo revisor opcional.
   `failed` inclui teste com falha e alteração de arquivos pelos próprios
   testes. Com revisão disponível, corrija com `request_changes` ou repita
   `run_checks`. Uma revisão antiga ou worktree divergente impede a continuação.
 - `cancelled` cobre cancelamento e tempo esgotado. `interrupted` identifica
   trabalhos pendentes encontrados após interrupção do servidor. Inspecione
-  localmente antes de criar outra tarefa com ID novo. Não há repetição automática.
+  o diff no [painel de operação](operations.md) antes de autorizar a retomada.
+  Não há repetição automática.
 - `committed` e `pushed` encerram as edições dessa tarefa.
 
 ## Aprovações Git
@@ -233,6 +238,11 @@ operação interrompida. Não há ferramenta MCP para emitir aprovações.
 
 ## Operação e privacidade
 
+Veja [painel, limites por projeto, memória, escolha de modelos, revisão
+adicional e notificações de conclusão](operations.md). A implementação inicial
+conta como a primeira das cinco rodadas padrão. O cliente pode solicitar
+novos testes sem gastar uma rodada de programação.
+
 - O agente usa `execute`, aprovação `sandbox` e Bubblewrap para os comandos.
   Os comandos e checks ficam sem rede. O processo do modelo precisa alcançar
   seu provedor. O serviço executa as operações Git de gestão fora do sandbox
@@ -244,7 +254,7 @@ operação interrompida. Não há ferramenta MCP para emitir aprovações.
   segredos, verifique as políticas dos provedores e trate toda saída como dados
   potencialmente maliciosos. Separe operadores em contas, clones e estados próprios.
 - `stateDir/<task_id>/` contém `task.json`, `work/`, `home/` e `data/`.
-  Mudar raiz, checks ou publicação de um projeto oculta tarefas antigas daquela
+  Mudar a configuração de um projeto oculta tarefas antigas daquela
   configuração. Preserve o estado e os objetos Git juntos. Não há expiração
   automática de tarefas. Monitore espaço e cotas. Com o serviço parado, salve
   mudanças e resultados necessários, remova worktrees já limpas com

@@ -1,5 +1,8 @@
 # Integrações MCP e LSP
 
+Para expor o Opcode a outro agente, siga o [plugin de delegação](local-plugin.md).
+As configurações de cliente abaixo são usadas quando o próprio Opcode consome ferramentas.
+
 Este guia cobre o Opcode como cliente. Para **oferecer o agente** ao
 ChatGPT, Claude ou Codex, configure [`opcode mcp serve`](mcp-server.md)
 e cadastre o endereço no [cliente planejador](mcp-clients.md). Em servidor

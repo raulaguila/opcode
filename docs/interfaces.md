@@ -1,5 +1,9 @@
 # Terminal e app
 
+Para delegar implementação no computador do usuário, siga o [plugin para
+Codex e Claude Code](local-plugin.md). A [fila e as revisões](operations.md)
+podem ser acompanhadas em um painel local separado da janela `opcode app`.
+
 Para iniciar tarefas de outra conversa, use a [interface MCP](mcp-clients.md).
 O servidor de delegação pode rodar sem janela e expõe ferramentas próprias
 de inspeção, revisão e cancelamento.

@@ -1,0 +1,85 @@
+"""Offline administration tests. Paths and service boundaries are disposable."""
+import argparse
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import server_admin as admin
+
+
+class TestAdmin(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        etc = root / "etc"
+        scope = patch.multiple(admin, ETC=etc, PRIVATE=root / "private", HOME=root / "srv",
+                               CONFIG=etc / "server.json", BACKUPS=root / "backups",
+                               BIN=root / "opcode", PREVIOUS=root / "previous")
+        scope.start()
+        self.addCleanup(scope.stop)
+        for path in (admin.ETC, admin.PRIVATE, admin.HOME):
+            path.mkdir()
+        admin.CONFIG.write_text(json.dumps(dict(projects={"demo": {"root": str(admin.HOME)}})))
+
+    @patch.object(admin, "compose")
+    def test_restore_and_corruption(self, compose):
+        old = admin.CONFIG.read_bytes()
+        name = admin.backup()
+        folder = admin.check_backup(name)
+        admin.CONFIG.write_bytes(b"changed")
+        admin.restore(folder)
+        self.assertEqual(old, admin.CONFIG.read_bytes())
+        (folder / "data.tar").write_bytes(b"incomplete")
+        with self.assertRaises(ValueError):
+            admin.check_backup(name)
+        with self.assertRaises(ValueError):
+            admin.check_backup("../etc")
+        with self.assertRaises(ValueError):
+            admin.manage(argparse.Namespace(action="restore", confirm=False))
+        self.assertIn("pg_restore", str(compose.call_args_list))
+
+    @patch.object(admin, "service")
+    @patch.object(admin, "active", return_value=True)
+    def test_update_and_rollback(self, active, service):
+        admin.BIN.write_bytes(b"original")
+        staged = admin.PRIVATE / "staged"
+        staged.write_bytes(b"#!/bin/sh\nexit 0\n")
+        with self.assertRaises(ValueError):
+            admin.checked_update(staged, "0" * 64)
+        with patch.object(admin, "check_ready", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                admin.checked_update(staged, admin.digest(staged))
+        self.assertEqual(admin.BIN.read_bytes(), b"original")
+        service.assert_called_with("restart")
+        with patch.object(admin, "check_ready"):
+            admin.checked_update(staged, admin.digest(staged))
+        self.assertEqual(admin.BIN.read_bytes(), staged.read_bytes())
+        self.assertEqual(admin.PREVIOUS.read_bytes(), b"original")
+
+    @patch.object(admin, "active", return_value=False)
+    def test_project_guards(self, active):
+        args = argparse.Namespace(action="checks", id="demo", check=["unit=echo ok"])
+        with patch.object(admin, "call", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                admin.project(args)
+        self.assertNotIn("checks", admin.read(admin.CONFIG)["projects"]["demo"])
+        with patch.object(admin, "call"):
+            admin.project(args)
+        self.assertEqual(admin.read(admin.CONFIG)["projects"]["demo"]["checks"]["unit"]["command"], "echo ok")
+        args.action = "remove"
+        with self.assertRaises(ValueError):
+            admin.project(args)
+        with self.assertRaises(ValueError):
+            admin.checks(["a=echo", "a=echo"])
+        with patch.object(admin, "tasks", return_value=[dict(state="running")]):
+            with self.assertRaises(RuntimeError):
+                admin.idle()
+        with self.assertRaises(ValueError):
+            admin.prune(0, True)
+
+
+if __name__ == "__main__":
+    unittest.main()

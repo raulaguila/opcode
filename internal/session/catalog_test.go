@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,11 @@ func TestCatalogPersistsSessionsWithoutRestoringGrants(t *testing.T) {
 	require.Equal(t, "unfinished prompt", entries["first"].Draft)
 	info, err := os.Stat(filepath.Join(root, ".opcode", "session-preferences.json"))
 	require.NoError(t, err)
-	require.Zero(t, info.Mode().Perm()&0077)
+	require.True(t, info.Mode().IsRegular())
+	// Windows os.FileMode reports the read-only attribute, not the file ACL.
+	if runtime.GOOS != "windows" {
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
 	require.Error(t, store.SaveDraft("first", strings.Repeat("x", 64001)))
 	entries, _, err = store.Snapshot()
 	require.NoError(t, err)

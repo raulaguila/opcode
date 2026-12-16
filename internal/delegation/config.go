@@ -2,6 +2,7 @@ package delegation
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -13,22 +14,30 @@ import (
 )
 
 type Config struct {
-	State    string             `json:"stateDir"`
-	Agent    string             `json:"agentConfig"`
-	Projects map[string]Project `json:"projects"`
-	Parallel int                `json:"parallel"`
-	Timeout  int                `json:"timeoutSeconds"`
-	MaxSteps int                `json:"maxSteps"`
-	MaxCost  float64            `json:"maxCost"`
-	Listen   string             `json:"listen"`
-	TLSCert  string             `json:"tlsCert"`
-	TLSKey   string             `json:"tlsKey"`
-	OAuth    *OAuth             `json:"oauth"`
+	AdminListen string             `json:"adminListen,omitempty"`
+	Webhook     string             `json:"webhook,omitempty"`
+	State       string             `json:"stateDir"`
+	Agent       string             `json:"agentConfig"`
+	Projects    map[string]Project `json:"projects"`
+	Parallel    int                `json:"parallel"`
+	Timeout     int                `json:"timeoutSeconds"`
+	MaxSteps    int                `json:"maxSteps"`
+	MaxCost     float64            `json:"maxCost"`
+	Listen      string             `json:"listen"`
+	TLSCert     string             `json:"tlsCert"`
+	TLSKey      string             `json:"tlsKey"`
+	OAuth       *OAuth             `json:"oauth"`
 }
 type Project struct {
-	Root    string                        `json:"root"`
-	Checks  map[string]config.CheckConfig `json:"checks"`
-	Publish bool                          `json:"publish"`
+	IncludeLocal bool                          `json:"includeLocal,omitempty"`
+	Root         string                        `json:"root"`
+	Checks       map[string]config.CheckConfig `json:"checks"`
+	Publish      bool                          `json:"publish"`
+	MaxActive    int                           `json:"maxActive,omitempty"`
+	MaxRounds    int                           `json:"maxRounds,omitempty"`
+	Memory       string                        `json:"memory,omitempty"`
+	ComplexModel string                        `json:"complexModel,omitempty"`
+	Reviewer     string                        `json:"reviewer,omitempty"`
 }
 
 var namePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
@@ -50,6 +59,9 @@ func Load(path string) (Config, error) {
 }
 
 func (c *Config) validate() error {
+	if err := c.validateEndpoints(); err != nil {
+		return err
+	}
 	if c.Parallel == 0 {
 		c.Parallel = 2
 	}
@@ -81,6 +93,12 @@ func (c *Config) validate() error {
 }
 
 func (p Project) validate(name, state string) error {
+	if p.MaxActive < 0 || p.MaxActive > 32 || p.MaxRounds < 0 || p.MaxRounds > 32 || len(p.Memory) > 8192 || p.ComplexModel != "" && !namePattern.MatchString(p.ComplexModel) || p.Reviewer != "" && !modelName.MatchString(p.Reviewer) {
+		return fmt.Errorf("invalid project limits, notes or model")
+	}
+	if p.IncludeLocal && p.Publish {
+		return fmt.Errorf("includeLocal cannot be combined with publish")
+	}
 	if !namePattern.MatchString(name) || !filepath.IsAbs(p.Root) || filepath.Clean(p.Root) != p.Root {
 		return fmt.Errorf("invalid project ID or root")
 	}
@@ -133,4 +151,28 @@ func loadAgent(path string) (map[string]json.RawMessage, error) {
 		return nil, fmt.Errorf("agentConfig requires agents.coder.model")
 	}
 	return out, nil
+}
+
+// ValidateInstallation is a read-only check for the administrative CLI.
+func (c Config) ValidateInstallation(ctx context.Context) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	if c.OAuth != nil {
+		if err := c.OAuth.validate(); err != nil {
+			return err
+		}
+	}
+	if _, err := c.agentSettings(); err != nil {
+		return err
+	}
+	for _, p := range c.Projects {
+		if _, err := head(ctx, p.Root); err != nil {
+			return err
+		}
+		if err := checkGitConfig(ctx, p.Root); err != nil {
+			return err
+		}
+	}
+	return nil
 }

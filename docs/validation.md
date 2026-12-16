@@ -5,6 +5,35 @@ transações, persistência, contexto, extensões e fluxos da interface. As aval
 com um modelo real medem outra coisa: se esse modelo consegue cumprir os
 critérios de uma tarefa usando a aplicação. Um resultado não substitui o outro.
 
+## Plugin local e operação — 15/12/2026
+
+- `make quality test-mcp` cobre análise estática, Go, integração com detector de
+  corridas, testes do frontend, instalador e administração. O teste MCP usa
+  Git e um modelo simulado, duas sessões stdio no mesmo host, revisão cruzada,
+  correção, simulação da aplicação, aplicação real e preservação do índice.
+  Também verifica stdio independente e HTTPS com OAuth de teste.
+- Em perfis descartáveis, Codex CLI 0.178.0-alpha.5 descobriu as 13 ferramentas
+  pelo app-server. Claude Code 2.1.186 validou os manifestos e confirmou conexão
+  em `claude mcp list`. Instalação, cadastro adicional e remoção foram testados.
+  Não houve login ou conversa nas contas do usuário.
+- O teste de navegador local em Chromium conferiu autenticação, duas rodadas,
+  diff, ausência de botões de publicação e larguras de 380 e 1440 pixels.
+- `python3 scripts/mcp_live.py nemotron-3.5-bolt:e4b` usou Ollama real no Linux,
+  criou `double.py` e passou no teste em Python. A execução com
+  `--reviewer llama3.1:8b` também chegou a `review` com parecer favorável
+  sobre o diff atual. Esse exemplo pequeno não mede a qualidade geral do modelo.
+- `make test-identity` verificou Nginx, PostgreSQL e Keycloak em contêineres
+  descartáveis. Houve autenticação PKCE e introspecção para os dois clientes
+  antes e depois da rotação das três credenciais. Os testes de backup,
+  restauração e atualização usam arquivos temporários e simulam serviços.
+- O smoke da CLI nativa em Linux AMD64, o build desktop, o vet desktop,
+  o inventário de linguagens e o schema gerado passaram. A CLI e o binário
+  de testes de sessão foram compilados para Windows sem execução nativa.
+- O [workflow manual de instalação](../.github/workflows/installation.yml)
+  prepara uma VM efêmera com systemd e TLS local de teste. O emissor de teste
+  substitui o Certbot nessa VM. A execução no GitHub, certificados públicos,
+  clientes web e Windows nativo ficam fora desta validação local.
+
 ## Instalação do servidor — 15/12/2026
 
 Os testes do [instalador](installation-server.md) usam dois alvos separados.
@@ -14,8 +43,8 @@ make test-installer
 make test-identity
 ```
 
-- `make test-installer` passou com oito testes offline sobre configuração,
-  entradas inválidas, clientes, projetos, sigilo, retomada e proxy. O alvo
+- `make test-installer` passou com oito testes do instalador e três de administração,
+  incluindo entradas inválidas, projetos, sigilo, retomada, proxy e reversão. O alvo
   também verifica a sintaxe do hook e integra `make quality` e o CI.
 - A integração opcional com Docker validou `nginx -t` nas duas fases com
   certificado temporário. Keycloak 26.8.2 e PostgreSQL 17 reais rodaram em
@@ -25,9 +54,9 @@ make test-identity
   O teste define a senha pelo administrador em lugar da primeira troca interativa.
 - O build em `golang:1.27-bookworm` gerou um binário Linux e executou a ajuda
   de `mcp serve`. A suíte MCP passou por stdio e HTTPS com modelo simulado.
-- `make package-installer` gerou o pacote AMD64. Foram verificados o
-  SHA256, a extração, o reconhecimento do binário pela prévia e a ajuda
-  da CLI. O `systemd-analyze verify` validou a sintaxe das duas unidades
+- `make package-installer` gerou pacotes Linux AMD64 e ARM64, ambos com
+  SHA256 verificado. No AMD64 também foram testados a extração,
+  o reconhecimento do binário pela prévia e a ajuda da CLI. O `systemd-analyze verify` validou a sintaxe das sete unidades
   temporárias com os caminhos dos executáveis substituídos por `/usr/bin/true`.
 
 O host de desenvolvimento não recebeu uma instalação privilegiada. Permanecem

@@ -8,6 +8,12 @@ O histórico e a configuração são compartilhados por projeto.
 
 ## Experiência atual
 
+No [plugin local](docs/local-plugin.md), Codex ou Claude Code definem o
+plano, delegam a implementação ao Opcode e conferem o resultado. Um segundo
+cliente pode revisar a mesma tarefa pelo ID. O operador escolhe os projetos,
+se inclui mudanças locais e quando aplicar o diff. O [servidor dedicado](docs/installation-server.md)
+é opcional para uso remoto.
+
 O usuário pode continuar uma conversa por ID ou retomar a última elegível,
 enfileirar pedidos sem perder o rascunho e decidir cada aprovação pelo pedido
 correspondente. Em automação, o relatório JSON inclui o custo da sessão e

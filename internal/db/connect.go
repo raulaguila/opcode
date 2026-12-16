@@ -31,17 +31,13 @@ func Connect() (*sql.DB, error) {
 	}
 	// Pragmas belong in the DSN: database/sql pools connections, and a pragma
 	// run with Exec only reaches the one connection that executed it.
-	uriPath := filepath.ToSlash(dbPath)
-	if !strings.HasPrefix(uriPath, "/") {
-		uriPath = "/" + uriPath // Windows volume paths: file:///C:/...
-	}
-	dsn := url.URL{Scheme: "file", Path: uriPath}
+	dsn := sqliteURI(filepath.ToSlash(dbPath))
 	query := url.Values{}
 	for _, pragma := range []string{"busy_timeout(10000)", "foreign_keys(1)", "journal_mode(wal)", "page_size(4096)", "cache_size(-8000)", "synchronous(normal)"} {
 		query.Add("_pragma", pragma)
 	}
-	dsn.RawQuery = query.Encode()
-	db, err := sql.Open("sqlite3", dsn.String())
+	dsn += "?" + query.Encode()
+	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
@@ -71,4 +67,14 @@ func Connect() (*sql.DB, error) {
 		return nil, fmt.Errorf("failed to apply migrations: %w", err)
 	}
 	return db, nil
+}
+
+// The WebAssembly VFS receives the URI path as a native filename. Adding
+// an authority slash to a Windows drive would pass /D:/... to CreateFile.
+func sqliteURI(path string) string {
+	escaped := (&url.URL{Path: path}).EscapedPath()
+	if strings.HasPrefix(escaped, "//") {
+		escaped = "%2F" + escaped[1:]
+	}
+	return "file:" + escaped
 }

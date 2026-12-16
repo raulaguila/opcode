@@ -5,6 +5,9 @@ para um operador. O ChatGPT e o Claude usam a mesma URL pública e a mesma
 conta de operador, cada um com seu próprio cliente OAuth. O modelo roda no
 Ollama da máquina. O Opcode executa as tarefas em worktrees isoladas.
 
+Se quer delegar a partir do diretório no seu computador, use o
+[plugin local](local-plugin.md). O restante deste guia é para a instalação dedicada.
+
 ## Antes de executar
 
 - Use Debian 13 ou Ubuntu 24.04/26.04 com systemd, amd64 ou arm64, Python 3,
@@ -194,6 +197,11 @@ padrão do [Keycloak](https://www.keycloak.org/docs/latest/server_admin/),
 inclusive o identificador do usuário. Cada instalação atende um operador.
 
 ## 5. Retomar e manter
+
+O instalador ativa `opcode-doctor.timer` após a verificação inicial.
+A [operação do servidor](operations.md) cobre `sudo opcode server doctor`,
+cadastro de projetos, backups, restauração, troca de credenciais, notificações
+e atualização com reversão. O timer diário de manutenção é opcional.
 
 Se uma etapa falhar, corrija a causa e retome na mesma pasta do pacote ou checkout.
 

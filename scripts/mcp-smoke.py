@@ -73,7 +73,7 @@ def stdio_rpc(proc):
     return rpc
 
 
-def exercise(rpc, repo):
+def exercise(rpc, repo, reviewer=None):
     def call(name, **args):
         result = rpc("tools/call", dict(name=name, arguments=args))
         assert not result.get("isError"), result
@@ -90,6 +90,14 @@ def exercise(rpc, repo):
                 objective="Create hello.txt", plan=["Write the file and test it"],
                 acceptance=["Contains hello"], targets=["hello.txt"])
     args = dict(task_id=task["task_id"])
+    if reviewer:
+        rpc = reviewer
+        rpc("initialize", dict(protocolVersion="2025-06-18", capabilities={},
+                               clientInfo=dict(name="second-client", version="1")))
+        rpc("notifications/initialized", {})
+        assert task.get("client") == "opcode-smoke", task
+        assert call("read_file", project="demo", path="local.txt")["text"] == "working"
+        assert call("list_tasks", project="demo")["tasks"][0]["task_id"] == task["task_id"]
     deadline = time.monotonic() + 60
     while call("task_status", **args)["state"] in ("queued", "running"):
         assert time.monotonic() < deadline, "task timed out"
@@ -108,6 +116,7 @@ def exercise(rpc, repo):
     assert revised["agent"]["session_id"] == result["agent"]["session_id"], revised
     assert revised["revision"] != result["revision"] and "+hello again" in call("get_diff", **args)["text"]
     assert not (repo / "hello.txt").exists()
+    return revised
 
 
 class Issuer(BaseHTTPRequestHandler):
@@ -233,6 +242,61 @@ def smoke(binary, root, fixture):
     print("PASS stdio MCP, CLI worker, isolated edit, independent checks and resumed review")
     fixture.step = 0
     remote(binary, root, config, repo, env)
+    fixture.step = 0
+    plugin(binary, root, config, repo, env)
+
+
+def plugin(binary, root, config, repo, env):
+    def run(*args):
+        subprocess.run(args, env=env, cwd=repo, check=True)
+
+    run(binary, "plugin", "install", "--client", "files", "--project", "demo",
+        "--include-local", "--model", "fixture", "--check", "grep -q hello hello.txt")
+    path = root / ".local/share/opcode/delegation/demo/server.json"
+    settings = json.loads(path.read_text())
+    project = settings["projects"]["demo"]
+    assert project["root"] == str(repo) and project["includeLocal"] and not project["publish"]
+    assert path.stat().st_mode & 0o077 == 0
+    # Match the fixture's named check and local test port.
+    project["checks"]["unit"] = project["checks"].pop("test")
+    settings["agentConfig"] = json.loads(config.read_text())["agentConfig"]
+    path.write_text(json.dumps(settings))
+    other = root / "other"
+    run("git", "clone", "-q", "--local", repo, other)
+    subprocess.run([binary, "plugin", "add", "--config", path, "--project", "other",
+                    "--check", "git --version"], cwd=other, env=env, check=True)
+    run(binary, "mcp", "validate", "--config", path)
+    assert len(json.loads(path.read_text())["projects"]) == 2
+    (repo / "local.txt").write_text("index")
+    run("git", "add", "local.txt")
+    (repo / "local.txt").write_text("working")
+    (repo / ".env").write_text("secret")
+    catalog = root / ".opcode/plugins/opcode-local/plugins/opcode"
+    spec = json.loads((catalog / ".mcp.json").read_text())["mcpServers"]["opcode"]
+    assert (catalog / "skills/delegate/SKILL.md").is_file()
+
+    def client():
+        return subprocess.Popen([spec["command"], *spec["args"]], cwd=root, env=env,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    with client() as first, client() as second:
+        try:
+            task = exercise(stdio_rpc(first), repo, stdio_rpc(second))
+            cmd = [binary, "mcp", "apply", task["task_id"], task["revision"], "--config", path]
+            run(*cmd, "--dry-run")
+            assert not (repo / "hello.txt").exists()
+            run(*cmd)
+            assert (repo / "hello.txt").read_text() == "hello again\n"
+            assert (repo / "local.txt").read_text() == "working"
+            assert subprocess.check_output(["git", "show", ":local.txt"], cwd=repo, env=env) == b"index"
+        finally:
+            for proc in (first, second):
+                proc.stdin.close()
+                try:
+                    proc.wait(timeout=4)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+    print("PASS shared plugin, two clients, feedback, local apply and index preservation")
 
 
 if __name__ == "__main__":

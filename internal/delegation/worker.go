@@ -51,6 +51,14 @@ func (d *Service) perform(ctx context.Context, t *Task, checksOnly bool) error {
 	}
 	t.State = "needs_changes"
 	if t.Report != nil && t.Report.Outcome == "completed" && len(files) > 0 {
+		if name := d.cfg.Projects[t.Project].Reviewer; name != "" {
+			if err := d.review(ctx, t, name); err != nil {
+				return err
+			}
+			if !t.Peer.Accepted {
+				return nil
+			}
+		}
 		t.State = "review"
 	}
 	return nil
@@ -120,6 +128,13 @@ func (d *Service) execute(ctx context.Context, t Task) (*format.Result, error) {
 	for k, v := range d.agent {
 		cfg[k] = v
 	}
+	if t.Model != "" {
+		agents, err := selectModel(d.agent, t.Model)
+		if err != nil {
+			return nil, err
+		}
+		cfg["agents"] = agents
+	}
 	if err := localstate.Write(filepath.Join(home, ".opcode", "config.json"), cfg, 4<<20); err != nil {
 		return nil, fmt.Errorf("cannot prepare worker settings")
 	}
@@ -135,7 +150,7 @@ func (d *Service) execute(ctx context.Context, t Task) (*format.Result, error) {
 			cmd.Env = append(cmd.Env, key+"="+value)
 		}
 	}
-	cmd.Stdin = strings.NewReader(prompt(t))
+	cmd.Stdin = strings.NewReader(prompt(t) + "\nProject notes: " + d.cfg.Projects[t.Project].Memory)
 	out := &limited{max: 1 << 20}
 	cmd.Stdout = out
 	cmd.WaitDelay = 3 * time.Second

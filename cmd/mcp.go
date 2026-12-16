@@ -40,7 +40,7 @@ grants no permission to run tools.`,
 		}
 		root.AddCommand(c)
 	}
-	root.AddCommand(newMCPServeCommand(), newMCPApproveCommand(), newMCPAddCommand(),
+	root.AddCommand(newMCPInitCommand(), newMCPApplyCommand(), newMCPValidateCommand(), newMCPServeCommand(), newMCPApproveCommand(), newMCPAddCommand(),
 		&cobra.Command{Use: "list", Short: "List MCP servers; secrets are never shown", Args: cobra.NoArgs,
 			RunE: func(c *cobra.Command, _ []string) error { return listMCP(c, cwd) }},
 		&cobra.Command{Use: "remove SERVER", Short: "Remove an MCP server", Args: cobra.ExactArgs(1),

@@ -2,6 +2,13 @@
 
 ## Em desenvolvimento — 2026-12-15
 
+- [Plugin para Codex e Claude Code](docs/local-plugin.md) com catálogo local,
+  sessões compartilhadas por ID, inclusão opcional de alterações locais e
+  aplicação de revisão sem staging.
+- [Painel, limites, modelos e administração do servidor](docs/operations.md),
+  revisão adicional no Ollama, webhooks, monitoramento e backups.
+- Correções de caminhos SQLite em Windows e verificação do isolamento no CI.
+  Pacotes de servidor Linux e respectivos SHA256 no fluxo de release.
 - [Instalador do servidor](docs/installation-server.md) com prévia, retomada,
   validação, Ollama local, Keycloak, PostgreSQL e HTTPS na porta 443.
   Configuração dos dois clientes OAuth e renovação automática do certificado.

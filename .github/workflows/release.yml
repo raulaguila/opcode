@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   goreleaser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,12 +20,7 @@ jobs:
         with:
           go-version: '1.27.x'
           cache: true
-      - name: Install code-search test prerequisite
-        run: |
-          if ! command -v rg >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ripgrep
-          fi
+      - run: bash scripts/ci-sandbox.sh
       - run: go test -race ./...
       - run: go vet ./...
       - uses: goreleaser/goreleaser-action@v6
@@ -90,3 +85,27 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber
+
+  server:
+    needs: goreleaser
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+      - name: Build installer and verify digest
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          make package-installer INSTALL_ARCH="$ARCH"
+          cd bin
+          sha256sum --check "opcode-server-linux-$ARCH.tar.gz.sha256"
+      - name: Attach package and digest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH: ${{ matrix.arch }}
+        run: gh release upload "$GITHUB_REF_NAME" "bin/opcode-server-linux-$ARCH.tar.gz" "bin/opcode-server-linux-$ARCH.tar.gz.sha256" --clobber

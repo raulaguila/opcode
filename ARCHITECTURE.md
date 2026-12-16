@@ -19,6 +19,18 @@ cobre o estado privado, a renovação do certificado e a retomada.
 
 ## Delegação por MCP
 
+`cmd/plugin.go` escreve um catálogo local para Codex e Claude Code. Cada
+cliente cria uma sessão stdio e `internal/delegation/plugin.go` encaminha
+as chamadas ao mesmo processo por socket Unix privado. `local.go` prepara
+um índice temporário para snapshots opcionais e permite aplicar a árvore
+revisada sem staging, por comando exclusivo do operador. A skill não controla
+as permissões das outras ferramentas do cliente.
+
+O [painel local](docs/operations.md) usa um listener de loopback com token
+próprio. A seleção de perfis, os limites por projeto, as notas, a revisão
+opcional e os webhooks ficam no supervisor. A CLI administrativa incorpora
+os scripts Python da instalação dedicada. O plugin comum dispensa systemd.
+
 `cmd/mcp_serve.go` inicia [o servidor](docs/mcp-server.md). O pacote
 `internal/delegation` registra no mcp-go ferramentas tipadas de inspeção,
 execução e revisão. O transporte HTTP valida o token local ou consulta

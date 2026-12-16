@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Opcode · Delegação</title>
+<link rel="stylesheet" href="/style.css">
+<header><strong>Opcode</strong> / Delegação local</header>
+<main>
+<form id="login"><h1>Acessar o painel</h1>
+<label>Token do operador <input type="password" required autocomplete="off" id="token"></label>
+<button>Conectar</button></form>
+<output id="message"></output>
+<section id="home" hidden>
+<div class="bar"><h1>Tarefas</h1><label>Perfil para novas tarefas <select id="model"></select></label><button id="logout">Sair</button></div>
+<div class="cards"><article><h3>Fila</h3><div id="queue"></div></article>
+<article><h3>Máquina</h3><div id="machine"></div></article>
+<article><h3>Ollama local</h3><div id="models"></div></article></div>
+<div class="grid"><aside>
+<label>Projeto <select id="project"></select></label>
+<label>Cliente <select id="client"></select></label>
+<div id="list"></div>
+</aside>
+<article><h2 id="title">Escolha uma tarefa</h2><div id="actions"></div>
+<pre id="summary"></pre><pre id="diff"></pre></article></div>
+<details><summary>Eventos recentes desta execução</summary><pre id="events"></pre></details>
+</section>
+</main><script src="/app.js"></script></html>

@@ -1,5 +1,9 @@
 # Configurar provedores e escolher o modelo
 
+Na delegação via [plugin](local-plugin.md) o modelo vem do `agent.json` privado.
+Veja [roteamento e revisão](operations.md) para selecionar perfis por complexidade
+e habilitar um revisor adicional local.
+
 Para o [agente de servidor](mcp-server.md), indique um arquivo dedicado
 em `agentConfig`. Adapte o [exemplo Ollama](../examples/mcp-agent.json)
 e confira se o modelo atende a chamadas de ferramentas no servidor.

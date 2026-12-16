@@ -1,5 +1,11 @@
 # Validação real do terminal e das instruções com Ollama
 
+Para medir o fluxo do [plugin local](local-plugin.md) em um repositório descartável,
+compile com `make build` e execute `python3 scripts/mcp_live.py MODELO`.
+O teste pede uma função Python, valida resultados positivos e negativos e exige
+`review` sem alterações no checkout original. Use `--reviewer OUTRO_MODELO`
+para validar também o parecer independente no Ollama. Não requer conta de chat.
+
 > Os testes de PTY citados aqui ficavam em `internal/tui` e saíram com a interface
 > clássica. O registro abaixo é histórico. Para a versão atual, consulte
 > [avaliações com modelos reais](evaluation.md) ou execute `make test-integration`

@@ -3,6 +3,7 @@ import base64
 import hashlib
 import html
 import http.client
+import json
 from pathlib import Path
 import re
 import secrets
@@ -11,6 +12,7 @@ import subprocess
 import tempfile
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import server_admin as admin
 from install_opcode import render_nginx
 from opcode_identity import CHATGPT, CLAUDE, RESOURCE, Keycloak, compose_env, new_secrets
 
@@ -89,6 +91,19 @@ def main():
                        dict(type="password", temporary=False, value=keys["operator_initial_password"]))
             redirect = "https://chatgpt.com/connector/oauth/fixture"
             kc.update_callback(redirect, keys)
+            check_client(kc, keys, subject, "opcode-chatgpt", redirect)
+            check_client(kc, keys, subject, "opcode-claude", CLAUDE)
+            admin.PRIVATE = admin.ETC = Path(folder)
+            admin.Keycloak = lambda host: Keycloak(host, port)
+            (admin.ETC / "mcp.env").write_text("OPCODE_MCP_CLIENT_SECRET=" + keys[RESOURCE] + "\n")
+            (admin.PRIVATE / "settings.json").write_text(json.dumps(SETTINGS))
+            (admin.PRIVATE / "credentials.json").write_text(json.dumps(keys))
+            for name in (RESOURCE, "opcode-chatgpt", "opcode-claude"):
+                admin.rotate(name)
+                new = admin.read(admin.PRIVATE / "credentials.json")
+                assert new[name] != keys[name]
+                keys = new
+            assert keys[RESOURCE] in (admin.ETC / "mcp.env").read_text()
             check_client(kc, keys, subject, "opcode-chatgpt", redirect)
             check_client(kc, keys, subject, "opcode-claude", CLAUDE)
         finally:

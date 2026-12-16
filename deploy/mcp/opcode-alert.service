@@ -1,0 +1,7 @@
+[Unit]
+Description=Notify the Opcode administrator of a failed health check or maintenance
+ConditionPathExists=/etc/opcode-install/alert.url
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/opcode server alert

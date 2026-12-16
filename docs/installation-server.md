@@ -5,6 +5,10 @@ O instalador inclui util-linux para `prlimit`. Em instalações antigas, confira
 cópia limpa, sem histórico Git ou rede. Configure [arquivos protegidos e
 exclusões](plugin-reliability.md) diretamente no servidor.
 
+A autocorreção é opcional e começa desligada. Para habilitá-la por projeto,
+configure [limites e verificações do host](operations.md#fila-limites-e-revisão)
+no JSON privado do servidor, valide a configuração e reinicie o serviço.
+
 O [instalador](../scripts/install_opcode.py) prepara um servidor Linux dedicado
 para um operador. O ChatGPT e o Claude usam a mesma URL pública e a mesma
 conta de operador, cada um com seu próprio cliente OAuth. O modelo roda no

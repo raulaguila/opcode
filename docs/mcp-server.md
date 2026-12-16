@@ -56,18 +56,29 @@ Ajuste os dois arquivos antes de iniciar o processo.
   `agents`, `models`, `providers` e `providerProfiles`. Defina `agents.coder.model`.
   Para os provedores correspondentes, o processo filho pode receber
   `OPENAI_API_KEY` ou `ANTHROPIC_API_KEY` de acordo com o perfil do executor. O Ollama local não recebe essas variáveis.
+
+Para a [API hospedada da NVIDIA](../examples/mcp-agent-nvidia.json), defina
+`NVIDIA_API_KEY` no ambiente do processo MCP. O host só encaminha essa variável
+para um perfil selecionado de backend `openai` ou `local` com `apiKeyEnv`
+explícito, TLS verificado e URL exata `https://integrate.api.nvidia.com/v1`.
+O exemplo usa Chat Completions. A inferência remota transmite o contexto da
+tarefa e consome cota do provedor. Consulte [configuração](model-selection.md).
+
 - [server.json local](../examples/mcp-server.json) define de 1 a 64 projetos.
   Troque `demo`, a raiz Git absoluta e `bash scripts/test.sh` por valores reais.
   Use caminhos canônicos sem links. Mantenha `stateDir` privado (0700) fora dos
   repositórios e `agentConfig` fora do conteúdo versionado. O serviço precisa
   gravar no estado e nos metadados Git dos clones.
-- Defina entre 1 e 16 `checks` por projeto. Todos são obrigatórios. `timeout`
+- Cadastre pelo menos um comando em `checks`. A soma com `validationChecks`
+  admite até 16 nomes distintos. Todos são obrigatórios. As
+  [verificações exclusivas do host](plugin-reliability.md#verificações-exclusivas-do-host)
+  admitem uma dica estática para orientar a correção. `timeout`
   usa milissegundos, com padrão de 60000 e máximo de 600000. Prefira verificações
   que falhem se os testes forem removidos. Revise também alterações nos próprios
   testes e scripts. Um comando escolhido pelo operador pode executar código
   modificado pelo agente.
 - `parallel` tem padrão 2 e máximo 16. Há até 32 trabalhos ativos ou pendentes.
-  `timeoutSeconds` limita cada execução após sair da fila, incluindo a validação
+  `timeoutSeconds` limita cada rodada após sair da fila, incluindo a validação
   (900 por padrão, até 86400). `maxSteps` limita cada tentativa do agente
   (80 por padrão, até 500). A [CLI](agent-runtime.md) pode retomar o trabalho
   automaticamente. `maxCost` em dólares considera o custo conhecido da sessão
@@ -170,6 +181,10 @@ com o mesmo ID é recusado. IDs de projeto, requisição e verificação aceitam
 até 64 caracteres ASCII, começando por letra ou número, com `_`, `-` e `.`
 também permitidos depois. O objetivo aceita 2000 bytes, o plano de 1 a 24
 passos de até 500 bytes e a aceitação de 1 a 16 linhas de até 500 bytes.
+Declare também os testes que o agente deve criar. O executor v2 bloqueia
+escritas nativas fora dos alvos antes de gravar. O host verifica o diff
+acumulado, inclusive os efeitos dos comandos de shell.
+
 O contrato v2 exige de 1 a 16 caminhos em `targets` e recusa a revisão se
 alguma alteração sair desses arquivos ou diretórios. A versão 1 (implícita)
 mantém os caminhos indicativos. Revise o diff inteiro. Veja as
@@ -199,8 +214,16 @@ conhecidos são filtrados. Links e binários não são entregues como texto.
 
 Enquanto estiver `queued` ou `running`, aguarde entre consultas. O servidor
 gera uma árvore Git e executa cada check numa nova cópia do índice filtrado, sem o cache de comandos do agente. Configure `protected` com padrões para scripts e fixtures indiretos.
-Compare `files`, `checks` (resultado, duração e até 8192 bytes de saída por
-comando) e `get_diff` com os critérios. `agent` registra a avaliação do modelo.
+Compare `files`, `checks` e `get_diff` com os critérios. `agent` registra a avaliação do
+modelo. As saídas dos comandos do primeiro grupo têm limite de 8192 bytes.
+Os recibos com `independent: true` mostram apenas a dica configurada quando há
+falha. Confira o código de saída quando disponível.
+
+Em `list_projects`, use os nomes de `checks` e `validation_checks` para montar
+`criterion_checks`. O campo `auto_repair_rounds` informa o limite de correções
+iniciais. O servidor pode avançar de rodada enquanto a tarefa estiver em
+execução. Consulte `task_result(round=N)` para ver cada tentativa, incluindo as
+marcadas com `auto_repair`. Aguarde o término antes de pedir outra edição.
 
 - `review` indica conclusão pelo agente, mudanças e verificações aprovadas.
   Ainda falta a revisão do planejador. Compare `task_result.round`, `feedback`,
@@ -254,7 +277,7 @@ operação interrompida. Não há ferramenta MCP para emitir aprovações.
 
 Veja [painel, limites por projeto, memória, escolha de modelos, revisão
 adicional e notificações de conclusão](operations.md). A implementação inicial
-conta como a primeira das cinco rodadas padrão. O cliente pode solicitar
+conta como a primeira das cinco rodadas padrão. O limite inclui [correções automáticas](plugin-reliability.md#autocorreção-limitada) e manuais. O cliente pode solicitar
 novos testes sem gastar uma rodada de programação.
 
 - O agente usa `execute`, aprovação `sandbox` e Bubblewrap para os comandos.

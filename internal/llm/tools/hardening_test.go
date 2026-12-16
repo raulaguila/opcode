@@ -491,3 +491,24 @@ func TestEditWithoutReadCarriesTheTextSoTheRetrySucceeds(t *testing.T) {
 	raw, _ := os.ReadFile(path)
 	require.Equal(t, "alpha\ngamma\n", string(raw))
 }
+
+func TestDelegatedNativeWritesRespectTargets(t *testing.T) {
+	dir := workspaceTestDir(t)
+	original := config.Get().WorkingDir
+	config.Get().WorkingDir = dir
+	t.Cleanup(func() { config.Get().WorkingDir = original })
+	t.Setenv("OPCODE_DELEGATED_WORKER", "1")
+	t.Setenv("OPCODE_DELEGATED_TARGETS", `["app.py","src"]`)
+	for _, name := range []string{"app.py", "src/nested/ok.py"} {
+		require.NoError(t, atomicWriteFile(t.Context(), filepath.Join(dir, name), "ok", nil))
+	}
+	for _, name := range []string{"app.py.bak", "src2/other.py", "test_app.py"} {
+		path := filepath.Join(dir, name)
+		require.ErrorContains(t, atomicWriteFile(t.Context(), path, "no", nil), "outside contract targets")
+		require.NoFileExists(t, path)
+		_, err := authorizeFile(t.Context(), path, "read")
+		require.NoError(t, err)
+	}
+	t.Setenv("OPCODE_DELEGATED_TARGETS", "bad json")
+	require.ErrorContains(t, atomicWriteFile(t.Context(), filepath.Join(dir, "new"), "no", nil), "outside contract targets")
+}

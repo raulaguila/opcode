@@ -4,6 +4,17 @@ Na delegação via [plugin](local-plugin.md) o modelo vem do `agent.json` privad
 Veja [roteamento e revisão](operations.md) para selecionar perfis por complexidade
 e habilitar um revisor adicional local.
 
+Para usar [Nemotron pela API da NVIDIA](../examples/mcp-agent-nvidia.json)
+na delegação, indique esse formato no arquivo privado apontado por `agentConfig`.
+Preserve uma cópia do arquivo anterior. Defina `NVIDIA_API_KEY` no ambiente do
+host e reinicie os clientes após encerrar o host antigo. O parâmetro `--model`
+de `opcode init` registra um modelo Ollama. Um modelo da API requer o perfil
+remoto. O exemplo limita o contexto a 16.384 tokens e a saída a 4.096 por chamada.
+Veja o [exemplo oficial de Chat Completions](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b/build).
+O diagnóstico local indica que não consultou o provedor externo. Teste com
+[uma tarefa sintética](plugin-reliability.md#2-avaliar-a-execução) antes de
+enviar código real.
+
 Para o [agente de servidor](mcp-server.md), indique um arquivo dedicado
 em `agentConfig`. Adapte o [exemplo Ollama](../examples/mcp-agent.json)
 e confira se o modelo atende a chamadas de ferramentas no servidor.

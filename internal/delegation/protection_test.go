@@ -54,3 +54,26 @@ func TestProviderScopeAndSecretInput(t *testing.T) {
 	r.Plan = []string{"sk-abcdefghijklmnopqrstuvwxyz"}
 	require.ErrorContains(t, r.validate(d.cfg.Projects[r.Project]), "credentials")
 }
+
+func TestNVIDIACredentialIsScopedToActiveTLSProfile(t *testing.T) {
+	agent := map[string]json.RawMessage{
+		"agents": json.RawMessage(`{"coder":{"model":"remote"}}`),
+		"models": json.RawMessage(`{"remote":{"provider":"openai","provider_profile":"nvidia"},"other":{"provider":"local"}}`),
+	}
+	for _, tc := range []struct {
+		url      string
+		insecure bool
+		expected string
+	}{
+		{"https://integrate.api.nvidia.com/v1", false, "NVIDIA_API_KEY"},
+		{"https://integrate.api.nvidia.com/v1", true, ""},
+		{"https://integrate.api.nvidia.com.example.org/v1", false, ""},
+		{"http://integrate.api.nvidia.com/v1", false, ""},
+	} {
+		raw, err := json.Marshal(map[string]any{"nvidia": map[string]any{"backend": "openai", "baseURL": tc.url, "apiKeyEnv": "NVIDIA_API_KEY", "tlsInsecure": tc.insecure}})
+		require.NoError(t, err)
+		agent["providerProfiles"] = raw
+		require.Equal(t, tc.expected, coderKey(agent, ""))
+		require.Empty(t, coderKey(agent, "other"))
+	}
+}

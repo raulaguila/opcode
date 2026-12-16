@@ -4,7 +4,7 @@ O fluxo é supervisionado. Codex ou Claude Code definem o trabalho, Opcode imple
 
 ## 1. Antes de compartilhar o projeto
 
-Use Linux com Git, Bash, Bubblewrap, util-linux e as dependências offline do projeto. Cadastre apenas clones confiáveis. Separe as credenciais da árvore, das instruções, do comando de teste e de `agent.json`. O host lê as configurações do operador. O executor seleciona os parâmetros do provedor do coder e recebe apenas a variável de API correspondente dentre `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`. O modelo local não precisa dessas variáveis. Os comandos do agente não herdam a credencial.
+Use Linux com Git, Bash, Bubblewrap, util-linux e as dependências offline do projeto. Cadastre apenas clones confiáveis. Separe as credenciais da árvore, das instruções, do comando de teste e de `agent.json`. O host lê as configurações do operador. O executor seleciona os parâmetros do provedor do coder e recebe apenas a variável de API correspondente dentre `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` e `NVIDIA_API_KEY`. O modelo local não precisa dessas variáveis. Os comandos do agente não herdam a credencial.
 
 Crie `.opcodeignore` na raiz do checkout do usuário. Um exemplo para proteger o conteúdo de três áreas do projeto é
 
@@ -35,6 +35,77 @@ Cada check independente roda numa nova exportação do índice, sem `.git`, arte
 
 Esses limites não constituem uma cota agregada de disco ou memória. Uma gravação pode consumir espaço antes da inspeção. Ollama roda em outro processo. Para isolamento mais forte, use usuário dedicado, cotas do sistema e cgroups. Consulte os [limites Linux](https://man7.org/linux/man-pages/man2/getrlimit.2.html).
 
+Em contratos v2, as ferramentas nativas de escrita conferem o caminho
+resolvido antes da edição. Um alvo `src` permite `src/a.py` e exclui `src2/a.py`.
+Inclua no plano e em `targets` quaisquer arquivos de teste a criar.
+Os comandos executados em sandbox ainda podem produzir arquivos na worktree.
+A conferência do diff continua obrigatória. O ambiente de comandos delegados
+define `PYTHONDONTWRITEBYTECODE=1` para reduzir artefatos de importação.
+
+### Verificações exclusivas do host
+
+Em cada projeto de `server.json`, mantenha ao menos um comando em `checks`.
+Para separar o teste rápido de uma verificação de aceitação, acrescente
+`validationChecks`. Por exemplo, estes campos ficam dentro de `projects.local`.
+
+```json
+{
+  "checks": {"test": {"command": "bash scripts/test.sh", "timeout": 120000}},
+  "validationChecks": {
+    "acceptance": {
+      "command": "bash tests/acceptance/pages.sh",
+      "timeout": 120000,
+      "hint": "Confira os limites 0, 1, 100 e 101 e a ordem estável dos pedidos."
+    }
+  },
+  "protected": ["tests/acceptance/**", "scripts/test.sh"],
+  "autoRepairRounds": 2,
+  "maxRounds": 4
+}
+```
+
+- Use até 16 nomes únicos no total. Cada comando admite até 4096 bytes e
+  `timeout` em milissegundos, de 1 a 600000. Zero ou ausência usa 60000.
+  `hint` aceita até 384 bytes sem credenciais. Não inclua segredos no comando.
+- O host executa **todos** os comandos em exportações separadas da revisão.
+  O agente pode executar apenas os nomes do primeiro grupo com sua ferramenta
+  `run_checks`. No segundo grupo, o host omite o comando da configuração do
+  executor e descarta a saída bruta no relatório. O nome fica visível.
+  Em caso de erro, `output` traz a dica, se houver. Confira `independent`,
+  `passed`, `duration_ms` e `exit_code` quando presente. O valor −1 indica
+  ausência de término normal ou prazo esgotado.
+- A separação evita depender do relato do modelo. Scripts versionados continuam
+  legíveis pelo agente e podem executar código da tarefa. Proteja as dependências
+  transitivas, revise as asserções e rode controles negativos. Por exemplo,
+  faça a validação falhar quando um limite de 100 aceitar 101. Uma importação
+  bem-sucedida ou uma suíte vazia não comprova cobertura.
+
+### Autocorreção limitada
+
+`autoRepairRounds` permite 0 (padrão), 1 ou 2 correções adicionais no início de
+uma tarefa v2. Também vale o teto `maxRounds`, que inclui a implementação inicial
+e as correções manuais. Com 2 correções e `maxRounds: 2`, só cabe uma correção.
+Reserve tempo e custo para cada rodada. A tarefa mantém sua vaga e a mesma
+worktree. Cada rodada reinicia o prazo de execução e o orçamento de passos.
+A sessão disponível é retomada.
+
+O host só tenta corrigir uma implementação concluída ou parcial quando pelo
+menos um comando obrigatório falhou e **todas** as falhas terminaram com código 1.
+Use outros códigos para erros de infraestrutura. A orientação inclui os nomes
+dos testes públicos reprovados, os IDs associados e as dicas do operador.
+O executor recebe os critérios completos, mas o mapa de ferramentas omite os
+nomes reservados ao host. O revisor mantém o contrato completo. A saída arbitrária do
+programa não é copiada para as instruções. Quando o diff está vazio, o agente também recebe esse diagnóstico. O host guarda a rodada anterior e
+exige nova evidência. A tarefa continua `running` durante as tentativas.
+Consulte `task_result` com `round` para cada rodada. O campo `auto_repair: true`
+identifica rodadas abertas pelo host.
+
+A sequência para se uma correção falhar sem mudar a árvore, houver cancelamento,
+divergência, erro de execução, bloqueio, violação de escopo ou limite atingido.
+Um reteste, uma rodada manual posterior ou uma rejeição pelo revisor opcional
+não inicia nova sequência automática. O host não aplica, aprova ou publica o
+resultado. O planejador decide se uma correção manual é apropriada.
+
 ## 2. Avaliar a execução
 
 ```sh
@@ -45,19 +116,51 @@ python3 scripts/plugin_eval.py --binary bin/opcode \
   --model nemotron-3.5-bolt:e4b --model llama3.1:8b --limit 1 > resultados.jsonl
 ```
 
+Para usar a API hospedada, prepare `NVIDIA_API_KEY` no ambiente do avaliador.
+O teste envia tarefas sintéticas à NVIDIA e consome cota. Para conferir a
+conexão com apenas uma tarefa, execute
+
+```sh
+python3 scripts/plugin_eval.py --binary bin/opcode \
+  --nvidia-model nvidia/nemotron-3.5-super-vl-120b-a12b --limit 1
+```
+
+Também é possível passar `--nvidia-profile NOME` junto de `--nvidia-model` se
+`~/.opcode/config.json` já contiver um perfil habilitado no endereço exato
+`https://integrate.api.nvidia.com/v1`, com TLS verificado e uma chave literal
+existente ou `apiKeyEnv` definido como `NVIDIA_API_KEY`. O avaliador não resolve
+referências de cofre. Prefira injetar a variável por um gerenciador de segredos.
+O perfil serve apenas para obter a credencial. O avaliador cria uma configuração
+temporária de Chat Completions com o modelo solicitado e não edita o perfil.
+Para rodar a bateria completa, retire `--limit 1`. Não misture a opção de
+inferência local com a remota. Para reavaliar tarefas específicas com um
+modelo real, use, por exemplo, `--case 9 --case 62` sem `--limit`. Os IDs vão
+de 0 a 99. A avaliação da NVIDIA para após três tarefas consecutivas com falha ou
+cancelamento e sem tokens de saída registrados. Confira acesso e cota antes
+de retomar.
+
 A suíte tem 20 correções, 20 funcionalidades, 15 refatorações, 15 tarefas de testes com mutantes, 10 consultas SQLite, 10 componentes de HTML renderizado e 10 alterações em vários arquivos. São exercícios pequenos em Python. Não medem aplicações completas, interação em navegador ou projeto de API em produção.
 
-O primeiro alvo testa soluções conhecidas e controles negativos em Bubblewrap. O segundo usa Git, MCP, CLI, comandos de teste e respostas programadas de um provedor temporário. O avaliador compara os arquivos entregues com verificações adicionais externas ao projeto. Nenhum dos alvos mede a capacidade de um modelo. Só `--model` faz inferência, com até três rodadas e limite de 180 segundos por rodada. O custo em tempo e energia pode ser elevado.
+O primeiro alvo testa soluções conhecidas e controles negativos em Bubblewrap. O segundo usa Git, MCP, CLI, comandos de teste e respostas programadas de um provedor temporário. Inclui uma regressão adicional que envia um teste inativo e exige uma correção automática. O avaliador compara os arquivos entregues com verificações adicionais externas ao projeto. Nenhum dos alvos mede a capacidade de um modelo. As opções `--model` (Ollama) e `--nvidia-model` (API hospedada) usam inferência real, com até três rodadas e limite de 180 segundos por rodada. O custo em tempo e energia pode ser elevado.
 
-O relatório por modelo distingue sucesso inicial e final, alterações extras, revisões rejeitadas pelo avaliador, mudanças nos arquivos originais e presença do marcador privado no resultado. Só conjuntos de 100 produzem `meets_targets`. Metas propostas de 80% na primeira rodada, 95% até a terceira, no máximo 2% fora do escopo, no máximo 1% de revisões inválidas e nenhum caso de perda ou exposição detectada. Esses indicadores cobrem os cenários testados. Não equivalem a uma certificação.
+A suíte inclui exemplos nos critérios, um comando `test` do agente e uma
+verificação comportamental `behavior` do host. A avaliação externa permanece
+separada. Para testes gerados, exige execução ao importar, cobertura das
+entradas e detecção de uma implementação incorreta por `AssertionError`.
+Erros de importação, outros erros de execução e timeouts não contam como
+detecção. Os campos `attempts`, `failures` e `auto_repairs` permitem distinguir
+falhas dos comandos, correções e rejeições externas. Veja os
+[resultados com Nemotron](nemotron-plugin.md).
+
+O relatório por modelo distingue sucesso inicial e final, alterações extras registradas em `files` ou `agent.files_changed`, revisões rejeitadas pelo avaliador, mudanças nos arquivos originais e presença do marcador privado no resultado. Só conjuntos de 100 produzem `meets_targets`. Metas propostas de 80% na primeira rodada, 95% até a terceira, no máximo 2% fora do escopo, no máximo 1% de revisões inválidas e nenhum caso de perda ou exposição detectada. Esses indicadores cobrem os cenários testados. Não equivalem a uma certificação.
 
 ## 3. Revisar o contrato
 
-Use `contract_version: 2` em `create_task`. Defina `targets` por arquivo ou diretório, sem curingas. O servidor recusa revisão e aplicação se o diff sair do escopo. Na versão 1, ainda aceita por compatibilidade, os alvos orientam o agente. Critérios têm identificadores estáveis pela ordem, de `REQ-001` a `REQ-016`. O campo opcional `criterion_checks` associa cada ID a nomes de verificações do projeto. Todas as verificações cadastradas continuam obrigatórias. O validador detecta duplicatas normalizadas e negações literais com `not`, `não` ou `nao`. Incompatibilidades semânticas exigem revisão humana ou do planejador.
+Use `contract_version: 2` em `create_task`. Defina `targets` por arquivo ou diretório, sem curingas. O servidor recusa revisão e aplicação se o diff sair do escopo. Na versão 1, ainda aceita por compatibilidade, os alvos orientam o agente. Critérios têm identificadores estáveis pela ordem, de `REQ-001` a `REQ-016`. O campo opcional `criterion_checks` associa cada ID a nomes das listas `checks` e `validation_checks` de `list_projects`. Exemplo de mapeamento válido para o projeto acima é `{"REQ-001":["test","acceptance"]}`. Todas as verificações cadastradas continuam obrigatórias. O validador detecta duplicatas normalizadas e negações literais com `not`, `não` ou `nao`. Incompatibilidades semânticas exigem revisão humana ou do planejador.
 
 Em `task_result.acceptance`, confira `description`, `status` e os nomes em `evidence`. Consulte as saídas em `checks`. `checks_passed` indica que os checks associados passaram para a implementação concluída. `unverified` indica falta de associação ou evidência e `failed` aponta falha. Revise ainda `unexpected_changes`, `risks`, `files`, `peer_review` e todas as páginas do diff. Use `task_result(round=N)` para consultar o histórico e `get_diff(from_round=N)` para comparar com a revisão atual. Confira `base` e `revision` a cada página. Rodadas antigas dependem dos objetos preservados pelo Git.
 
-Se faltar um requisito, use `request_changes`. Uma árvore idêntica com o mesmo erro ou o mesmo feedback na rodada seguinte bloqueia nova repetição. Reavalie as instruções. Evite criar tarefas duplicadas.
+Se faltar um requisito, envie em `request_changes` o ID, uma entrada de reprodução, o resultado esperado e o observado. Uma árvore idêntica com o mesmo erro ou o mesmo feedback na rodada seguinte bloqueia nova repetição. Reavalie as instruções. Evite criar tarefas duplicadas.
 
 ## 4. Recuperar uma interrupção
 

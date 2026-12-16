@@ -10,6 +10,14 @@ contrato mantendo o mesmo `request_id`. Refaça a delegação se mudar a políti
 de exclusão ou se uma cópia antiga contiver arquivos agora protegidos.
 Veja [recuperação e limites](plugin-reliability.md).
 
+Cadastros existentes continuam com zero correções automáticas e sem comandos
+exclusivos do host. Para adotar as [novas opções](plugin-reliability.md#verificações-exclusivas-do-host),
+termine as tarefas em aberto e atualize o binário antes de editar o JSON.
+Configurações com `validationChecks` ou `autoRepairRounds` requerem a versão
+nova. Alterar um verificador, inclusive a dica, arquiva as tarefas com a
+política antiga. Alterar só o limite de correções preserva o histórico.
+Para voltar ao binário anterior, restaure também a configuração compatível.
+
 O [serviço MCP](mcp-server.md) é opcional e usa um arquivo de configuração
 próprio. Reserve um estado novo para a delegação, separado do banco e do HOME pessoais.
 

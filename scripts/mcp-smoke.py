@@ -40,6 +40,11 @@ class Model(BaseHTTPRequestHandler):
             ("finish_task", dict(status="completed", summary="File created and checked")),
         ]
         actions = getattr(self.server, "actions", actions)
+        if getattr(self.server, "inactive_test", False) and step < len(actions):
+            name, arguments = actions[step]
+            if name == "write" and arguments["file_path"] == "test_app.py":
+                actions = list(actions)
+                actions[step] = (name, dict(arguments, content="def never_called():\n    assert False\n"))
         if b"private-canary-7F421" in json.dumps(data).encode():
             self.server.exposed = True
         step %= len(actions)+1

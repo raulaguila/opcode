@@ -12,6 +12,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
+          check-latest: true
       - run: bash scripts/ci-sandbox.sh
       - run: make test-installer test-identity package-installer
       - name: Verify archive and install on ephemeral VM using local test TLS

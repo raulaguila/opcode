@@ -16,6 +16,7 @@ import (
 func newMCPInitCommand() *cobra.Command {
 	var id, model, check, dir string
 	var local bool
+	var validation localValidation
 	c := &cobra.Command{Use: "init", Short: "Register the current Git checkout for a private local MCP server", Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			root, err := filepath.Abs(mcpCwd(c))
@@ -43,7 +44,7 @@ func newMCPInitCommand() *cobra.Command {
 					return err
 				}
 			}
-			path, err := initLocal(c.Context(), dir, root, id, model, check, local)
+			path, err := initLocal(c.Context(), dir, id, model, validation.project(root, check, local))
 			if err != nil {
 				return err
 			}
@@ -54,15 +55,36 @@ func newMCPInitCommand() *cobra.Command {
 	c.Flags().StringVar(&dir, "directory", "", "New private directory outside the checkout")
 	c.Flags().StringVar(&model, "model", "qwen2.5-coder:14b", "Installed Ollama model")
 	c.Flags().StringVar(&check, "check", "", "Offline verification command (otherwise confirm detected command)")
+	validation.bind(c)
 	c.Flags().BoolVar(&local, "include-local", false, "Snapshot working files including eligible uncommitted changes")
 	return c
 }
 
-func localProject(root, check string, local bool) delegation.Project {
-	return delegation.Project{Root: root, IncludeLocal: local, Checks: map[string]config.CheckConfig{"test": {Command: check, Timeout: 120000}}}
+type localValidation struct {
+	command, hint string
+	rounds        int
 }
 
-func initLocal(ctx context.Context, dir, root, id, model, check string, local bool) (string, error) {
+func (v *localValidation) bind(c *cobra.Command) {
+	c.Flags().StringVar(&v.command, "validation-check", "", "Independent offline command run only by the host (acceptance)")
+	c.Flags().StringVar(&v.hint, "validation-hint", "", "Static failure guidance for the independent check (max 384 bytes)")
+	c.Flags().IntVar(&v.rounds, "auto-repair-rounds", 0, "Additional coding rounds after failed v2 checks (0–2)")
+}
+
+func validationFlagsChanged(c *cobra.Command) bool {
+	return c.Flags().Changed("validation-check") || c.Flags().Changed("validation-hint") || c.Flags().Changed("auto-repair-rounds")
+}
+
+func (v localValidation) project(root, check string, local bool) delegation.Project {
+	p := delegation.Project{Root: root, IncludeLocal: local, AutoRepairRounds: v.rounds, Checks: map[string]config.CheckConfig{"test": {Command: check, Timeout: 120000}}}
+	if v.command != "" || v.hint != "" {
+		p.ValidationChecks = map[string]delegation.ValidationCheck{"acceptance": {CheckConfig: config.CheckConfig{Command: v.command, Timeout: 120000}, Hint: v.hint}}
+	}
+	return p
+}
+
+func initLocal(ctx context.Context, dir, id, model string, project delegation.Project) (string, error) {
+	root := project.Root
 	if !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`).MatchString(id) || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,149}$`).MatchString(model) {
 		return "", fmt.Errorf("invalid project or model")
 	}
@@ -73,7 +95,7 @@ func initLocal(ctx context.Context, dir, root, id, model, check string, local bo
 	server := filepath.Join(dir, "server.json")
 	agent := filepath.Join(dir, "agent.json")
 	cfg := delegation.Config{State: filepath.Join(dir, "tasks"), Agent: agent, Projects: map[string]delegation.Project{
-		id: localProject(root, check, local)}}
+		id: project}}
 	parent, err := localstate.OpenPrivateRoot(filepath.Dir(dir), true)
 	if err != nil {
 		return "", err
@@ -138,6 +160,7 @@ func newMCPApplyCommand() *cobra.Command {
 func newPluginAddCommand() *cobra.Command {
 	var id, path, check string
 	var local bool
+	var validation localValidation
 	c := &cobra.Command{Use: "add", Short: "Add the current Git root to a local plugin configuration", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
 		if path == "" {
 			home, err := os.UserHomeDir()
@@ -159,7 +182,7 @@ func newPluginAddCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if err := registerLocalProject(c.Context(), &cfg, abs, id, check, local); err != nil {
+		if err := registerLocalProject(c.Context(), &cfg, abs, id, check, local, validation); err != nil {
 			return err
 		}
 		if err := localstate.Write(abs, cfg, 1<<20); err != nil {
@@ -171,13 +194,14 @@ func newPluginAddCommand() *cobra.Command {
 	c.Flags().StringVar(&id, "project", "", "New project ID")
 	c.Flags().StringVar(&path, "config", "", "Existing server.json (default local registration)")
 	c.Flags().StringVar(&check, "check", "", "Mandatory offline verification command")
+	validation.bind(c)
 	c.Flags().BoolVar(&local, "include-local", false, "Include eligible working files")
 	_ = c.MarkFlagRequired("project")
 	_ = c.MarkFlagRequired("check")
 	return c
 }
 
-func registerLocalProject(ctx context.Context, cfg *delegation.Config, abs, id, check string, local bool) error {
+func registerLocalProject(ctx context.Context, cfg *delegation.Config, abs, id, check string, local bool, validation localValidation) error {
 	if _, ok := cfg.Projects[id]; ok || cfg.OAuth != nil {
 		return fmt.Errorf("use an unused ID and a local plugin configuration")
 	}
@@ -193,7 +217,7 @@ func registerLocalProject(ctx context.Context, cfg *delegation.Config, abs, id, 
 			return fmt.Errorf("project already registered")
 		}
 	}
-	cfg.Projects[id] = localProject(root, check, local)
+	cfg.Projects[id] = validation.project(root, check, local)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err

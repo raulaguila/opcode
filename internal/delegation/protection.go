@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/tools"
 )
 
@@ -108,7 +109,7 @@ func (p Project) protected(path string) bool {
 	case "Makefile", "GNUmakefile", "makefile", "package.json", "pyproject.toml", "pytest.ini", "tox.ini", "conftest.py", "setup.cfg", ".gitattributes", ".gitignore":
 		return true
 	}
-	for _, check := range p.Checks {
+	for _, check := range p.allChecks() {
 		for i, word := range strings.Fields(check.Command) {
 			file := strings.TrimPrefix(strings.Trim(word, "'\"();"), "./")
 			if file == path && (i == 0 || strings.HasSuffix(file, ".sh") || strings.HasSuffix(file, ".py") || strings.HasSuffix(file, ".js")) {
@@ -153,7 +154,20 @@ func coderProfile(agent map[string]json.RawMessage, model string) (string, strin
 	return provider, models[model].Profile
 }
 func coderKey(agent map[string]json.RawMessage, model string) string {
-	provider, _ := coderProfile(agent, model)
+	provider, profile := coderProfile(agent, model)
+	if profile != "" && (provider == "openai" || provider == "local") {
+		var profiles map[string]config.ProviderProfile
+		if json.Unmarshal(agent["providerProfiles"], &profiles) != nil {
+			return ""
+		}
+		p := profiles[profile]
+		if p.APIKeyEnv == "NVIDIA_API_KEY" {
+			if string(p.Backend) != provider || p.Disabled || p.TLSInsecure || p.APIKeyRef != "" || p.BaseURL != "https://integrate.api.nvidia.com/v1" {
+				return ""
+			}
+			return "NVIDIA_API_KEY"
+		}
+	}
 	switch provider {
 	case "openai":
 		return "OPENAI_API_KEY"

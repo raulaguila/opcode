@@ -45,12 +45,15 @@ type Status struct {
 	Error    string    `json:"error,omitempty"`
 }
 type Check struct {
-	Name     string `json:"name"`
-	Passed   bool   `json:"passed"`
-	Output   string `json:"output"`
-	Duration int64  `json:"duration_ms"`
+	Independent bool   `json:"independent,omitempty"`
+	ExitCode    int    `json:"exit_code,omitempty"`
+	Name        string `json:"name"`
+	Passed      bool   `json:"passed"`
+	Output      string `json:"output"`
+	Duration    int64  `json:"duration_ms"`
 }
 type Task struct {
+	AutoRepair  bool   `json:"auto_repair,omitempty"`
 	IgnoreStamp string `json:"ignore_stamp,omitempty"`
 	Status
 	Request    Request        `json:"request"`
@@ -135,7 +138,7 @@ func (d *Service) projects(context.Context, struct{}) (any, error) {
 	var projects []map[string]any
 	for _, id := range slices.Sorted(maps.Keys(d.cfg.Projects)) {
 		p := d.cfg.Projects[id]
-		projects = append(projects, map[string]any{"project": id, "checks": slices.Sorted(maps.Keys(p.Checks)), "publish": p.Publish, "include_local": p.IncludeLocal})
+		projects = append(projects, map[string]any{"project": id, "checks": slices.Sorted(maps.Keys(p.Checks)), "validation_checks": slices.Sorted(maps.Keys(p.ValidationChecks)), "auto_repair_rounds": p.AutoRepairRounds, "publish": p.Publish, "include_local": p.IncludeLocal})
 	}
 	return map[string]any{"projects": projects, "unavailable_tasks": slices.Clone(d.unavailable)}, nil
 }
@@ -221,6 +224,27 @@ func (d *Service) enqueue(t Task, checksOnly bool) (any, error) {
 	if err := d.checkLimits(t); err != nil {
 		return nil, err
 	}
+	t.prepare(checksOnly)
+	if err := d.save(t); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(d.ctx)
+	d.jobs[t.ID] = cancel
+	d.wg.Go(func() { defer cancel(); d.worker(ctx, t) })
+	return d.tasks[t.ID], nil
+}
+
+func (d *Service) worker(ctx context.Context, t Task) {
+	select {
+	case d.slots <- struct{}{}:
+		defer func() { <-d.slots }()
+	case <-ctx.Done():
+		d.finish(ctx, t, ctx.Err())
+		return
+	}
+	d.runRounds(ctx, t)
+}
+func (t *Task) prepare(checksOnly bool) {
 	if !checksOnly {
 		if t.Report != nil && t.Report.SessionID != "" {
 			t.Session = t.Report.SessionID
@@ -234,33 +258,6 @@ func (d *Service) enqueue(t Task, checksOnly bool) (any, error) {
 	t.State = "queued"
 	t.Error = ""
 	t.Checks = nil
-	if err := d.save(t); err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithCancel(d.ctx)
-	d.jobs[t.ID] = cancel
-	d.wg.Go(func() { defer cancel(); d.worker(ctx, t, checksOnly) })
-	return d.tasks[t.ID], nil
-}
-
-func (d *Service) worker(ctx context.Context, t Task, checksOnly bool) {
-	select {
-	case d.slots <- struct{}{}:
-		defer func() { <-d.slots }()
-	case <-ctx.Done():
-		d.finish(ctx, t, ctx.Err())
-		return
-	}
-	ctx, stop := context.WithTimeout(ctx, time.Duration(d.cfg.Timeout)*time.Second)
-	defer stop()
-	d.mu.Lock()
-	t.State = "running"
-	err := d.save(t)
-	d.mu.Unlock()
-	if err == nil {
-		err = d.perform(ctx, &t, checksOnly)
-	}
-	d.finish(ctx, t, err)
 }
 func (d *Service) finish(ctx context.Context, t Task, err error) {
 	d.mu.Lock()
@@ -333,6 +330,7 @@ func (d *Service) continueTask(id, revision, feedback string, checksOnly bool) (
 		if err := d.archiveAttempt(t); err != nil {
 			return nil, err
 		}
+		t.AutoRepair = false
 		t.Feedback = feedback
 		t.Round++
 	}

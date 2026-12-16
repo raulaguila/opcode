@@ -50,6 +50,16 @@ validação compara a árvore antes e depois dos checks em Bubblewrap.
 privados e audita o diretório. Cada verificação recebe uma exportação nova.
 `criteria.go` aplica o escopo v2, produz evidências por requisito e consulta
 rodadas. `recovery.go` mantém pontos de recuperação e limpeza offline.
+O host e as ferramentas nativas do executor usam `workflow.WithinTargets` para
+aplicar o mesmo escopo v2 antes da escrita e ao revisar o diff.
+O host combina `checks` e `validationChecks` somente na validação. O executor
+recebe comandos do primeiro grupo. Em `internal/delegation/repair.go`, a mesma
+vaga de execução cobre a sequência de rodadas, com um novo prazo por rodada e
+cancelamento comum. A transição registra a tentativa anterior, limpa a evidência,
+mantém a sessão e verifica a árvore antes de editar. A política de validação
+integra o vínculo do projeto. O limite de correções é uma opção operacional.
+Uma reprovação pelo revisor de modelo continua exigindo o planejador.
+
 `cmd/plugin_maintenance.go` controla o catálogo e o diagnóstico.
 Consulte [limites do plugin](docs/plugin-reliability.md). A revisão
 corresponde à árvore, enquanto `commit` identifica o commit produzido depois.
@@ -162,7 +172,7 @@ injetável separa testes do cofre real. Limites e recuperação: [cofre nativo](
 
 ## Entrega e verificação
 
-Go 1.27 ou posterior. O build continua sendo `go build .`; o módulo recomenda a toolchain Go 1.27.4 e os workflows acompanham os patches `1.27.x`. A verificação comum é `go test -race -p 1 ./...`, `make test-desktop`, `make test-integration` e `make vet`. Testes de sandbox usam dados temporários e indicam quando o ambiente não suporta namespaces. Testes externos de geração são separados e optativos.
+Go 1.27 ou posterior. O build continua sendo `go build .`; o módulo recomenda a toolchain Go 1.27.5 e os workflows acompanham os patches `1.27.x`. A verificação comum é `go test -race -p 1 ./...`, `make test-desktop`, `make test-integration` e `make vet`. Testes de sandbox usam dados temporários e indicam quando o ambiente não suporta namespaces. Testes externos de geração são separados e optativos.
 
 `scripts/build-release` gera tar.gz (Linux/macOS), ZIP (Windows) e SHA256 locais com metadados fixos, trimpath,
 CGO desativado e versão explícita. `make release-local` e o workflow de build

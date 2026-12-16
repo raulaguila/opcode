@@ -4,6 +4,11 @@ Em novos contratos peça a versão 2 com escopo explícito. Use `task_result`
 com `round` para histórico e `get_diff` com `from_round` para comparar correções.
 Veja [evidências por critério](plugin-reliability.md#3-revisar-o-contrato).
 
+Peça ao planejador exemplos com saídas esperadas e um controle negativo.
+Confira `validation_checks` e `auto_repair_rounds` em `list_projects`. Só envie
+`request_changes` ao final, com o critério, a entrada e a divergência observada.
+Revise as asserções realmente executadas, mesmo se o modelo declarar sucesso.
+
 Para usar o diretório do seu computador, comece pelo [plugin local](local-plugin.md).
 O Codex e o Claude Code podem compartilhar a tarefa pelo ID. A instalação
 do plugin nas CLIs não habilita automaticamente o acesso dos sites ao disco.

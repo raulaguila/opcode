@@ -1,0 +1,21 @@
+{
+  "providerProfiles": {
+    "nvidia": {
+      "backend": "openai",
+      "api": "chat_completions",
+      "baseURL": "https://integrate.api.nvidia.com/v1",
+      "apiKeyEnv": "NVIDIA_API_KEY"
+    }
+  },
+  "models": {
+    "nvidia.coder": {
+      "provider": "openai",
+      "provider_profile": "nvidia",
+      "api": "chat_completions",
+      "api_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "context_window": 16384,
+      "default_max_tokens": 4096
+    }
+  },
+  "agents": {"coder": {"model": "nvidia.coder"}}
+}

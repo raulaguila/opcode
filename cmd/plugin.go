@@ -28,6 +28,7 @@ func init() {
 	install.Flags().StringVar(&opts.client, "client", "both", "codex, claude, both or files")
 	install.Flags().StringVar(&opts.config, "config", "", "Use an existing private server.json instead of registering a project")
 	install.Flags().StringVar(&opts.model, "model", "qwen2.5-coder:14b", "Installed Ollama model")
+	opts.validation.bind(install)
 	install.Flags().StringVar(&opts.check, "check", "", "Mandatory offline check for the current Git root")
 	install.Flags().BoolVar(&opts.local, "include-local", false, "Use eligible working files instead of only HEAD")
 	install.Flags().StringVar(&opts.id, "project", "local", "Project ID")
@@ -51,6 +52,7 @@ func init() {
 }
 
 type pluginOptions struct {
+	validation                       localValidation
 	client, config, model, check, id string
 	local                            bool
 }
@@ -100,7 +102,7 @@ func (o pluginOptions) install(c *cobra.Command) error {
 
 func (o pluginOptions) prepare(c *cobra.Command, home string) (string, error) {
 	if o.config != "" {
-		if c.Flags().Changed("include-local") || c.Flags().Changed("check") || c.Flags().Changed("model") || c.Flags().Changed("project") {
+		if validationFlagsChanged(c) || c.Flags().Changed("include-local") || c.Flags().Changed("check") || c.Flags().Changed("model") || c.Flags().Changed("project") {
 			return "", fmt.Errorf("--config uses existing settings; omit project flags")
 		}
 		return filepath.Abs(o.config)
@@ -117,7 +119,7 @@ func (o pluginOptions) prepare(c *cobra.Command, home string) (string, error) {
 		path := filepath.Join(dir, "server.json")
 		if _, err := os.Stat(path); err == nil {
 			cfg, e := delegation.Load(path)
-			if e != nil || cfg.Projects[o.id].Root != cwd || c.Flags().Changed("include-local") || c.Flags().Changed("model") {
+			if e != nil || cfg.Projects[o.id].Root != cwd || validationFlagsChanged(c) || c.Flags().Changed("include-local") || c.Flags().Changed("model") {
 				return "", fmt.Errorf("existing registration; specify --config or use plugin add")
 			}
 			return path, nil
@@ -127,7 +129,7 @@ func (o pluginOptions) prepare(c *cobra.Command, home string) (string, error) {
 			return "", err
 		}
 	}
-	return initLocal(c.Context(), dir, cwd, o.id, o.model, o.check, o.local)
+	return initLocal(c.Context(), dir, o.id, o.model, o.validation.project(cwd, o.check, o.local))
 }
 
 func writeCatalog(root, exe, path string) error {

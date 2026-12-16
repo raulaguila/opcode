@@ -248,6 +248,9 @@ func commandProcess(ctx context.Context, cwd, command string, readGit, interacti
 	}
 	cmd.Dir = cwd
 	cmd.Env = Environment()
+	if ctx.Value(delegatedLimitsKey{}) == true || os.Getenv("OPCODE_DELEGATED_WORKER") == "1" {
+		cmd.Env = append(cmd.Env, "PYTHONDONTWRITEBYTECODE=1")
+	}
 	if sandbox != "none" {
 		cmd.Env = append(slices.DeleteFunc(cmd.Env, func(entry string) bool { return strings.HasPrefix(entry, "HOME=") }), "HOME="+sandboxHome)
 	}

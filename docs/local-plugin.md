@@ -17,10 +17,16 @@ O contrato v2 delimita o diff e associa os critérios a checks conhecidos.
 ## Instalar uma vez
 
 O executor requer Linux, Git, Bash, ripgrep, `setsid` e `prlimit` do util-linux, Bubblewrap
-com namespaces de usuário e Ollama ativo em `127.0.0.1:11434`. Instale as CLIs
+com namespaces de usuário e, no modo padrão, Ollama ativo em `127.0.0.1:11434`. Instale as CLIs
 que pretende usar e confirme que suportam plugins e marketplaces locais.
 O modelo de execução deve aceitar ferramentas. A assinatura do planejador não
 fornece o modelo do executor. Não são necessários domínio, certificado ou Keycloak.
+
+Por padrão, o cadastro local seleciona Ollama. Para manter o plugin no
+computador e executar a inferência pela [API da NVIDIA](model-selection.md),
+use o [perfil remoto](../examples/mcp-agent-nvidia.json) no arquivo privado
+do agente. Nesse caso, o conteúdo fornecido ao modelo sai da máquina.
+O host e a validação continuam locais.
 
 No checkout do Opcode, com [Go 1.27+](dependencies.md), execute como usuário comum.
 
@@ -70,6 +76,41 @@ ambiente isolado ou use dependências vendorizadas.
   --check 'python3 -B -m unittest'`. Se o registro inicial tiver outro nome, passe
   também `--config CAMINHO`. Todos os clientes ligados ao registro podem acessar
   **todos os projetos cadastrados**. Só cadastre repositórios confiáveis.
+
+## Validação independente
+
+No primeiro cadastro, use dois comandos offline que verifiquem comportamentos
+diferentes. No exemplo, o segundo testa os limites de paginação e deve falhar
+com código 1 quando o resultado estiver incorreto. Ajuste os caminhos para
+scripts já existentes, versionados e revisados. O modelo deve estar instalado.
+
+```sh
+opcode plugin install --client both --model nemotron-3.5-bolt:e4b \
+  --check 'bash scripts/test.sh' \
+  --validation-check 'bash tests/acceptance/pages.sh' \
+  --validation-hint 'Verifique a página vazia, a ordem estável e o máximo de 100 itens.' \
+  --auto-repair-rounds 2
+```
+
+Essas três últimas opções também funcionam em `opcode init`, `opcode mcp init`
+e `opcode plugin add`. O primeiro comando é registrado como `test` e o segundo
+como `acceptance`. Ambos têm prazo de 120 s nessa forma de cadastro. A dica é
+opcional e requer o segundo comando. A autocorreção fica desligada por padrão.
+Inclua `--include-local` para capturar edições locais elegíveis.
+
+Se o projeto já estiver cadastrado, edite o bloco de projeto no
+[`server.json`](plugin-reliability.md#verificações-exclusivas-do-host) privado.
+Feche os clientes, aguarde o encerramento do host e valide a configuração.
+
+```sh
+opcode mcp validate --config "$HOME/.local/share/opcode/delegation/local/server.json"
+opcode plugin update
+opcode doctor --plugin
+```
+
+Reabra o cliente. Peça que consulte `list_projects` e associe os critérios aos
+nomes disponíveis. Mudar a política de validação arquiva as tarefas anteriores.
+Se não houver uma suíte independente, peça revisão explícita dos casos ausentes.
 
 ## Pedir uma feature
 

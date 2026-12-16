@@ -44,3 +44,25 @@ func TestPluginCheckAndCatalogRollback(t *testing.T) {
 	require.Error(t, refreshCatalog(t.Context(), "rollback", old, ""))
 	verify("/old")
 }
+
+func TestLocalValidationFlags(t *testing.T) {
+	for _, c := range []*cobra.Command{newMCPInitCommand(), newPluginAddCommand()} {
+		require.NoError(t, c.ParseFlags([]string{"--validation-check", "bash checks.sh", "--validation-hint", "Check boundaries", "--auto-repair-rounds", "2"}))
+		require.True(t, validationFlagsChanged(c))
+	}
+	var opt localValidation
+	c := &cobra.Command{}
+	opt.bind(c)
+	require.False(t, validationFlagsChanged(c))
+	project := opt.project("/demo", "go test ./...", true)
+	require.Empty(t, project.ValidationChecks)
+	require.Zero(t, project.AutoRepairRounds)
+	require.NoError(t, c.ParseFlags([]string{"--validation-check", "bash checks.sh", "--validation-hint", "Check boundaries", "--auto-repair-rounds", "2"}))
+	project = opt.project("/demo", "go test ./...", true)
+	require.True(t, project.IncludeLocal)
+	require.Equal(t, 2, project.AutoRepairRounds)
+	require.Equal(t, "go test ./...", project.Checks["test"].Command)
+	require.Equal(t, "bash checks.sh", project.ValidationChecks["acceptance"].Command)
+	require.Equal(t, "Check boundaries", project.ValidationChecks["acceptance"].Hint)
+	require.NotContains(t, project.Checks, "acceptance")
+}

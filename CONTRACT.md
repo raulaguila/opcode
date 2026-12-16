@@ -8,9 +8,15 @@ accepted
 ## Comportamento vigente em 16/12/2026
 
 - No [contrato de delegação v2](docs/plugin-reliability.md), `targets` é
-  obrigatório. Uma revisão exige escopo válido, proteção das verificações
+  obrigatório. A edição nativa confere os alvos antes da escrita. Uma revisão exige escopo válido, proteção das verificações
   e exclusões inalteradas. `checks_passed` exige evidência técnica vinculada
   ao critério. A decisão semântica pertence ao planejador.
+
+- Verificações `validationChecks` pertencem ao operador. O host exige um recibo
+  aprovado por nome e origem em cada revisão. Apenas a indicação estática de
+  falha é compartilhada. O contrato v2 aceita até duas correções automáticas
+  quando configuradas. Cada correção consome uma rodada, preserva o histórico
+  e descarta os recibos da rodada anterior. Um reteste nunca autoriza edições.
 
 - O [plugin local](docs/local-plugin.md) registra apenas projetos explícitos.
   O padrão usa HEAD. Incluir alterações locais exige opção explícita e

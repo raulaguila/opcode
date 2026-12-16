@@ -260,7 +260,7 @@ func (r *doctorReport) inspectPlugin(ctx context.Context, root, path string) {
 	for _, id := range slices.Sorted(maps.Keys(cfg.Projects)) {
 		project := cfg.Projects[id]
 		stack, _ := detectCheck(project.Root)
-		r.add("project", "ok", fmt.Sprintf("%s (%s), includeLocal=%t checks=%v", id, stack, project.IncludeLocal, slices.Sorted(maps.Keys(project.Checks))))
+		r.add("project", "ok", fmt.Sprintf("%s (%s), includeLocal=%t checks=%v validationChecks=%v autoRepairRounds=%d", id, stack, project.IncludeLocal, slices.Sorted(maps.Keys(project.Checks)), slices.Sorted(maps.Keys(project.ValidationChecks)), project.AutoRepairRounds))
 	}
 	r.inspectCatalogFiles(root, path)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

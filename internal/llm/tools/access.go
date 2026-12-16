@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/tools/shell"
 	"github.com/raulaguila/opcode/internal/permission"
+	"github.com/raulaguila/opcode/internal/workflow"
 )
 
 type accessKey struct{}
@@ -71,10 +73,28 @@ func credentialValues() []string {
 	return secrets
 }
 
-var exposedToken = regexp.MustCompile(`(?i)(?:\b(?:sk-[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{30,}|AKIA[A-Z0-9]{16})\b|bearer[ \t]+[A-Za-z0-9_.~+/=-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$))`)
+var exposedToken = regexp.MustCompile(`(?i)(?:\b(?:(?:sk|nvapi)-[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{30,}|AKIA[A-Z0-9]{16})\b|bearer[ \t]+[A-Za-z0-9_.~+/=-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$))`)
 
 func RedactCredentials(value string) string {
-	return exposedToken.ReplaceAllString(redact(value), "[redacted]")
+	value = newCredentialRedactor(credentialValues()).Redact(value)
+	if !exposedToken.MatchString(value) {
+		return value
+	}
+	return exposedToken.ReplaceAllString(value, "[redacted]")
+}
+
+// RedactCredentialBytes preserves the original buffer when no replacements
+// are needed. Callers must treat the result as read-only.
+func RedactCredentialBytes(value []byte) []byte {
+	for _, secret := range newCredentialRedactor(credentialValues()).representations {
+		if bytes.Contains(value, []byte(secret)) {
+			value = bytes.ReplaceAll(value, []byte(secret), []byte("[REDACTED]"))
+		}
+	}
+	if !exposedToken.Match(value) {
+		return value
+	}
+	return exposedToken.ReplaceAllLiteral(value, []byte("[redacted]"))
 }
 
 func redact(value string) string {
@@ -169,10 +189,32 @@ func inside(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
 	return err == nil && filepath.IsLocal(relative)
 }
+func validateDelegatedWrite(path, resolved string) error {
+	raw, strict := os.LookupEnv("OPCODE_DELEGATED_TARGETS")
+	if !strict || os.Getenv("OPCODE_DELEGATED_WORKER") != "1" {
+		return nil
+	}
+	root, err := canonicalPath(config.WorkingDirectory())
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(root, resolved)
+	var targets []string
+	if err != nil || !filepath.IsLocal(rel) || resolved != expectedPath(path, root) || json.Unmarshal([]byte(raw), &targets) != nil || !workflow.WithinTargets(targets, filepath.ToSlash(rel)) {
+		return errors.New("write outside contract targets; only edit requested paths, without extra test or scratch files")
+	}
+	return nil
+}
+
 func authorizeFile(ctx context.Context, path, action string) (string, error) {
 	resolved, err := canonicalPath(path)
 	if err != nil {
 		return "", err
+	}
+	if action == "write" {
+		if err := validateDelegatedWrite(path, resolved); err != nil {
+			return "", err
+		}
 	}
 	policy, _ := ctx.Value(accessKey{}).(*accessPolicy)
 	if policy == nil {

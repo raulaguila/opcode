@@ -18,6 +18,12 @@ type Contract struct {
 	Checks     []string `json:"checks,omitempty"`
 }
 
+// WithinTargets compares canonical, project-relative slash paths. A target
+// matches either one file or the descendants of a directory.
+func WithinTargets(targets []string, path string) bool {
+	return slices.ContainsFunc(targets, func(target string) bool { return path == target || strings.HasPrefix(path, target+"/") })
+}
+
 func (c Contract) Validate() error {
 	if c.Kind != "explain" && c.Kind != "plan" && c.Kind != "change" && c.Kind != "verify" {
 		return fmt.Errorf("task kind must be explain, plan, change or verify")

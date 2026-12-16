@@ -105,6 +105,7 @@ func identity(p Project) string {
 // Only the root, local snapshot policy, checks, reviewer and publication
 // permissions affect whether prior evidence is still usable.
 func binding(p Project) string {
+	p.AutoRepairRounds = 0
 	p.MaxActive, p.MaxRounds, p.Memory, p.ComplexModel = 0, 0, "", ""
 	return hashProject(p)
 }

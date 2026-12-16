@@ -48,7 +48,11 @@ def main():
 
         run("git","init","-q")
         run("git","-c","user.name=Test","-c","user.email=demo@example.com","commit","--allow-empty","-qm","start")
-        run(binary,"init","--model",args.model,"--check","python3 -B -V")
+        run(binary, "init", "--model", args.model, "--check", "python3 -B -V",
+            "--validation-check", "git --version", "--validation-hint", "Check the runner", "--auto-repair-rounds", "2")
+        config = json.loads((root/".local/share/opcode/delegation/local/server.json").read_text())
+        project = config["projects"]["local"]
+        assert project["autoRepairRounds"] == 2 and project["validationChecks"]["acceptance"]["hint"] == "Check the runner"
         run(binary,"plugin","install","--client","both")
         run(binary,"plugin","status")
         run(binary,"plugin","update")

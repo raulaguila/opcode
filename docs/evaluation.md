@@ -5,6 +5,15 @@ separa controles positivos e negativos, chamadas MCP programadas e inferência
 real. Use `make test-plugin-eval test-plugin-replay` em Linux. O comparador
 `scripts/plugin_compare.py` aceita medições pareadas de Codex ou Claude Code.
 
+O [ensaio de 100 tarefas com Nemotron](nemotron-plugin.md) mede a combinação
+de critérios do planejador, modelo local, verificação do host e avaliação
+externa. O avaliador recupera rodadas automáticas do histórico. Um sucesso
+na segunda rodada conta apenas no resultado final. O total de revisões
+inválidas conta tarefas rejeitadas externamente mesmo que corrigidas depois.
+
+Use `--model` para Ollama ou `--nvidia-model` para a API da NVIDIA. O campo
+`provider` distingue as execuções. Confira [limites, credenciais e comandos](plugin-reliability.md#2-avaliar-a-execução).
+
 Para exercitar a delegação MCP use também `make test-mcp`. Ele chama o
 binário via stdio e HTTPS, simula Ollama e a introspecção OAuth e verifica
 uma edição e sua revisão na mesma sessão. Veja o [registro dos testes](validation.md).

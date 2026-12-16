@@ -4,6 +4,32 @@ Para medições por rodada use [métricas da delegação](plugin-reliability.md#
 Os tempos de CPU e RSS do filho não incluem o processo Ollama. O custo da sessão
 é cumulativo e os dados do planejador precisam ser medidos separadamente.
 
+Para o [ensaio do plugin](nemotron-plugin.md), some os tokens por tentativa
+de implementação em `attempts`. O campo `metrics` da linha repete a tentativa
+final. O resultado de um reteste não representa uma nova inferência do executor.
+
+A resposta JSON do desktop usa `RedactCredentialBytes` para evitar cópias de
+texto sem correspondências. O teste `TestResponseRedaction` confere a mesma
+filtragem de valores literais, formas JSON e padrões de token nas duas APIs.
+Compare `BenchmarkAuditReload` para 100, 1.000 e 3.000 mensagens.
+
+### Histórico de conversa em 16/12/2026
+
+A comparação local com `9a1be81` usou Go 1.27.5, Linux amd64, `GOMAXPROCS=2`,
+100 iterações e três repetições por cenário. Os 27 cenários ficaram dentro
+do limite de regressão de 10%. A máquina também aguardava chamadas da API
+remota durante esta medição. Use os valores para comparar alocações, sem
+inferir latência. Os [dados](evidence/nemotron-2026-12-16.json) registram
+as medianas de bytes por operação em `BenchmarkAuditReload`.
+
+| Mensagens | Antes | Depois | Redução |
+| ---: | ---: | ---: | ---: |
+| 100 | 803.285 | 537.695 | 33,1% |
+| 1.000 | 810.395 | 535.837 | 33,9% |
+| 3.000 | 807.936 | 545.647 | 32,5% |
+
+### Reproduzir a comparação
+
 As fixtures de componente não consultam APIs reais. Execute com a mesma toolchain,
 mesmas entradas e sem testes, builds ou inferência concorrentes durante a medição:
 

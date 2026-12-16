@@ -31,16 +31,18 @@ type Config struct {
 	OAuth       *OAuth             `json:"oauth"`
 }
 type Project struct {
-	Protected    []string                      `json:"protected,omitempty"`
-	IncludeLocal bool                          `json:"includeLocal,omitempty"`
-	Root         string                        `json:"root"`
-	Checks       map[string]config.CheckConfig `json:"checks"`
-	Publish      bool                          `json:"publish"`
-	MaxActive    int                           `json:"maxActive,omitempty"`
-	MaxRounds    int                           `json:"maxRounds,omitempty"`
-	Memory       string                        `json:"memory,omitempty"`
-	ComplexModel string                        `json:"complexModel,omitempty"`
-	Reviewer     string                        `json:"reviewer,omitempty"`
+	ValidationChecks map[string]ValidationCheck    `json:"validationChecks,omitempty"`
+	AutoRepairRounds int                           `json:"autoRepairRounds,omitempty"`
+	Protected        []string                      `json:"protected,omitempty"`
+	IncludeLocal     bool                          `json:"includeLocal,omitempty"`
+	Root             string                        `json:"root"`
+	Checks           map[string]config.CheckConfig `json:"checks"`
+	Publish          bool                          `json:"publish"`
+	MaxActive        int                           `json:"maxActive,omitempty"`
+	MaxRounds        int                           `json:"maxRounds,omitempty"`
+	Memory           string                        `json:"memory,omitempty"`
+	ComplexModel     string                        `json:"complexModel,omitempty"`
+	Reviewer         string                        `json:"reviewer,omitempty"`
 }
 
 var namePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
@@ -120,15 +122,7 @@ func (p Project) validate(name, state string) error {
 	if err != nil || root != p.Root || within(root, state) || within(state, root) {
 		return fmt.Errorf("project %s needs a canonical root separate from stateDir", name)
 	}
-	if len(p.Checks) == 0 || len(p.Checks) > 16 {
-		return fmt.Errorf("project %s needs 1–16 mandatory checks", name)
-	}
-	for id, check := range p.Checks {
-		if !namePattern.MatchString(id) || strings.TrimSpace(check.Command) == "" || len(check.Command) > 4096 || check.Timeout < 0 || check.Timeout > 600000 {
-			return fmt.Errorf("invalid check in project %s", name)
-		}
-	}
-	return nil
+	return p.validateChecks(name)
 }
 
 func within(root, path string) bool {

@@ -30,6 +30,14 @@ existentes. Omitir os dois modelos mantém o executor normal sem revisor adicion
     "publish": false,
     "maxActive": 2,
     "maxRounds": 4,
+    "autoRepairRounds": 2,
+    "protected": ["tests/acceptance/**"],
+    "validationChecks": {
+      "acceptance": {
+        "command": "bash tests/acceptance/pages.sh",
+        "hint": "Verifique páginas vazias e ordenação com limites de 1 e 100 itens."
+      }
+    },
     "complexModel": "local.large",
     "reviewer": "qwen2.5-coder:14b",
     "memory": "Preservar o contrato de paginação da API v1.",
@@ -42,6 +50,11 @@ existentes. Omitir os dois modelos mantém o executor normal sem revisor adicion
   limite global. `maxRounds` inclui a primeira implementação e as correções.
   O padrão é cinco rodadas, com máximo de 32. Repetir apenas os checks não gasta
   rodada. `memory` contém notas persistentes do operador de até 8192 bytes.
+- `validationChecks` requer comandos existentes e executáveis no sandbox.
+  `autoRepairRounds` admite de 0 a 2 rodadas adicionais em tarefas v2.
+  O padrão é zero. Defina um orçamento que considere as chamadas adicionais.
+  Consulte as [condições de parada](plugin-reliability.md#autocorreção-limitada).
+
 - `complexModel` aponta para um perfil em `models` do `agent.json`, selecionado
   com cinco ou mais etapas ou quatro ou mais alvos. Os demais casos usam
   `agents.coder.model`. Não há download automático.
@@ -66,7 +79,7 @@ históricos e também consomem espaço em disco.
 - Limites, notas e `complexModel` podem mudar sem perder o histórico e a
   deduplicação. Para registros anteriores à migração, inicie primeiro com a
   configuração original. O modelo escolhido para uma tarefa fica no registro.
-- Alterar `checks`, `reviewer`, `publish` ou `includeLocal` torna as tarefas de
+- Alterar `checks`, `validationChecks`, `protected`, `reviewer`, `publish` ou `includeLocal` torna as tarefas de
   política diferente `archived`, somente para leitura. Use novo `request_id`
   para reimplementar. Uma raiz diferente não dá acesso à árvore anterior.
 - Se um registro estiver ilegível, o serviço preserva o diretório e lista seu

@@ -49,7 +49,7 @@ func (t Task) verified(p Project, revision string) bool {
 	if t.Request.Version == 2 && len(t.unexpected()) > 0 {
 		return false
 	}
-	if t.State != "review" || t.Revision != revision || !t.completed() || len(t.Checks) != len(p.Checks) {
+	if t.State != "review" || t.Revision != revision || !t.completed() || len(t.Checks) != len(p.Checks)+len(p.ValidationChecks) {
 		return false
 	}
 	if p.Reviewer != "" && (t.Peer == nil || !t.Peer.Accepted) {
@@ -57,7 +57,9 @@ func (t Task) verified(p Project, revision string) bool {
 	}
 	seen := map[string]bool{}
 	for _, c := range t.Checks {
-		if _, ok := p.Checks[c.Name]; !ok || !c.Passed || seen[c.Name] {
+		_, public := p.Checks[c.Name]
+		_, independent := p.ValidationChecks[c.Name]
+		if public == independent || independent != c.Independent || !c.Passed || seen[c.Name] {
 			return false
 		}
 		seen[c.Name] = true

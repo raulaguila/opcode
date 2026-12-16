@@ -8,10 +8,14 @@ requer `/usr/bin/python3`, systemd, GNU tar e as dependências do instalador.
 
 ## Ferramentas atuais
 
-O [módulo](../go.mod) exige Go 1.27 e indica a toolchain 1.27.4. O binário
+O [módulo](../go.mod) exige Go 1.27 e indica a toolchain 1.27.5. O binário
 comum incorpora o HTML, CSS e JavaScript de `internal/desktop/web` e usa
 Goldmark v1.8.7 para Markdown. A [janela nativa](local-release.md#app-com-janela-nativa)
 usa Wails v2.17.0. No Linux, o alvo padrão usa GTK 3 e WebKitGTK 4.1.
+
+Os workflows solicitam o patch mais recente da série 1.27.x mesmo em runners
+com versão anterior em cache. Confira `go version` e a auditoria com
+`go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...` antes de distribuir.
 
 O Node.js com `node --test` é usado por `make test-desktop` e `make quality`.
 O app distribuído não exige Node.js. O CI usa Gocognit v1.3.0 com limite de

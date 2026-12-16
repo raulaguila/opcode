@@ -1,5 +1,25 @@
 # Validação do Opcode
 
+## Verificação independente e autocorreção em 16/12/2026
+
+O [ensaio comparativo do Nemotron](nemotron-plugin.md) detalha a execução
+das 100 tarefas após a amostra inicial, as condições de teste e as falhas.
+Para reproduzir os testes de regressão, use `go test -race -p 1 ./...`,
+`make test-integration test-mcp test-plugin-eval test-plugin-replay` e
+`make vet complexity staticcheck`. Os testes de delegação cobrem separação
+dos comandos do host, histórico, limites, interrupção da repetição sem avanço
+e ausência de evidência herdada. Use o runner Windows para o teste nativo
+`TestInvalidPolicyPreservesConsentAndReplacedRootRequiresApproval`.
+
+Foram aprovados os 43 pacotes com testes em Linux nas execuções Go normal,
+com detector de corridas e de integração. Também passaram a análise estática,
+`govulncheck`, os testes do desktop, do instalador, do MCP, os oito testes
+Python do avaliador e a verificação do inventário de linguagens. O replay
+inclui 100 tarefas e um teste inativo que só pode passar após uma correção.
+Em perfis descartáveis, o Codex descobriu 13 ferramentas e o Claude Code
+se conectou. A API da NVIDIA atingiu 99 de 100 na primeira tentativa.
+O único cancelamento passou no reteste isolado.
+
 ## Plugin supervisionado em 16/12/2026
 
 A suíte normal do Go passou com 64,0% de cobertura de instruções, sendo

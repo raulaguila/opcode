@@ -1,5 +1,13 @@
 # Validação real do terminal e das instruções com Ollama
 
+Para repetir a [suíte de programação com Nemotron](nemotron-plugin.md),
+use `make build` e `python3 scripts/plugin_eval.py --model nemotron-3.5-bolt:e4b`.
+O modelo precisa estar instalado no Ollama local. Passe `--limit 1` para testar
+o ambiente antes de executar as 100 tarefas.
+
+Esse comando usa os pesos locais. O [ensaio hospedado na NVIDIA](plugin-reliability.md#2-avaliar-a-execução)
+usa `--nvidia-model`, credencial própria e um identificador de modelo diferente.
+
 Para medir o fluxo do [plugin local](local-plugin.md) em um repositório descartável,
 compile com `make build` e execute `python3 scripts/mcp_live.py MODELO`.
 O teste pede uma função Python, valida resultados positivos e negativos e exige

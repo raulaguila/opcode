@@ -49,7 +49,7 @@ func TestCancelledCorrectionCannotReuseResult(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(body.Messages[1].Content), &request))
 	require.Equal(t, got.contract(), request.roundContract)
 	require.Equal(t, "diff", request.Diff)
-	require.Contains(t, prompt(got), "add again")
+	require.Contains(t, prompt(got, d.cfg.Projects[r.Project]), "add again")
 	markCompleted(&got)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

@@ -12,6 +12,11 @@ O cliente confere o diff e os resultados, pede correções ou entrega um parecer
 Você decide quando aplicar. Os [clientes web](docs/mcp-clients.md) também
 podem usar o servidor remoto opcional.
 
+Em projetos com testes de aceitação separados, configure
+[`--validation-check` e `--auto-repair-rounds`](docs/local-plugin.md#validação-independente).
+O host pode pedir até duas correções antes da revisão do cliente. O padrão é zero.
+Veja a [avaliação com Nemotron local e pela API da NVIDIA](docs/nemotron-plugin.md).
+
 Cada correção recebe uma nova rodada. Confira o feedback, a revisão e a
 evidência da rodada antes de aplicar. Se já usa o plugin, leia o
 [guia de atualização do histórico](docs/migration.md#atualizar-o-histórico-de-delegação)
@@ -74,7 +79,7 @@ sua própria credencial OAuth.
 ## Instalar e executar
 
 Use Go 1.27 ou posterior para compilar o checkout. O módulo recomenda a toolchain
-1.27.4. Com `GOTOOLCHAIN=auto`, o Go pode obtê-la automaticamente. O CI acompanha
+1.27.5. Com `GOTOOLCHAIN=auto`, o Go pode obtê-la automaticamente. O CI acompanha
 os patches da linha 1.27.
 
 As versões das bibliotecas estão no [guia de dependências](docs/dependencies.md).

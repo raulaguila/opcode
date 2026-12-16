@@ -12,6 +12,11 @@ O servidor cria um contrato `change` em `execute` com aprovação `sandbox`.
 dispensa o executor de código e volta a consultar o revisor opcional quando
 os checks passam. Uma correção cancelada não pode herdar o resultado anterior.
 
+O host pode iniciar [correções v2](plugin-reliability.md#autocorreção-limitada)
+após uma falha de verificação. Ele envia os critérios associados e as dicas
+estáticas dos verificadores exclusivos. O processo de edição só recebe os
+comandos de `checks`. Cada nova implementação exige evidência própria.
+
 ## Uso
 
 ```sh

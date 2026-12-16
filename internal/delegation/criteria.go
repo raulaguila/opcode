@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/raulaguila/opcode/internal/localstate"
+	"github.com/raulaguila/opcode/internal/workflow"
 )
 
 type criterion struct {
@@ -53,12 +54,13 @@ func (r Request) validateCriteria(p Project) error {
 		}
 		seen[line] = true
 	}
+	checks := p.allChecks()
 	for id, names := range r.CriterionChecks {
 		if !ids[id] || len(names) == 0 || len(names) > 16 {
 			return fmt.Errorf("invalid criterion mapping")
 		}
 		for i, name := range names {
-			if _, ok := p.Checks[name]; !ok || slices.Contains(names[:i], name) {
+			if _, ok := checks[name]; !ok || slices.Contains(names[:i], name) {
 				return fmt.Errorf("unknown or duplicate check for %s", id)
 			}
 		}
@@ -69,7 +71,7 @@ func (r Request) validateCriteria(p Project) error {
 func (t Task) unexpected() []string {
 	var out []string
 	for _, path := range t.Files {
-		if len(t.Request.Targets) > 0 && !slices.ContainsFunc(t.Request.Targets, func(target string) bool { return path == target || strings.HasPrefix(path, target+"/") }) {
+		if len(t.Request.Targets) > 0 && !workflow.WithinTargets(t.Request.Targets, path) {
 			out = append(out, path)
 		}
 	}
@@ -119,7 +121,7 @@ type reviewReport struct {
 }
 
 func (t Task) summary() reviewReport {
-	out := reviewReport{Task: t, Metrics: t.measure(), Version: max(1, t.Request.Version), Criteria: t.Request.criteria(), Unexpected: t.unexpected(), Risks: []string{"Verify semantics independently before applying."}}
+	out := reviewReport{Task: t, Metrics: t.measure(), Version: max(1, t.Request.Version), Criteria: t.Request.criteria(), Unexpected: t.unexpected(), Risks: []string{"Agent claims are unverified. Check actual coverage and semantics independently before applying."}}
 	if len(out.Unexpected) > 0 {
 		out.Risks = append(out.Risks, "Changes outside declared targets.")
 	}
@@ -130,7 +132,9 @@ func (t Task) summary() reviewReport {
 			if len(names) > 0 && !slices.Contains(names, check.Name) {
 				continue
 			}
-			c.Evidence = append(c.Evidence, check.Name)
+			if !slices.Contains(c.Evidence, check.Name) {
+				c.Evidence = append(c.Evidence, check.Name)
+			}
 			if !check.Passed {
 				c.Status = "failed"
 			}

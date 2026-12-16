@@ -2,6 +2,19 @@
 
 ## Em desenvolvimento — 2026-12-16
 
+- Avaliação local e [pela API da NVIDIA](docs/nemotron-plugin.md) em perfis
+  separados. O executor delegado limita o repasse da variável da NVIDIA ao
+  endpoint HTTPS do perfil ativo.
+
+- [Validação independente e autocorreção](docs/plugin-reliability.md#verificações-exclusivas-do-host)
+  com critérios, exemplos, dicas do operador, histórico e até duas novas rodadas opcionais.
+  A [avaliação com Nemotron](docs/nemotron-plugin.md) registra todas as tentativas.
+- O executor v2 verifica alvos de escrita antes da edição nativa. Comandos
+  delegados desativam a criação automática de bytecode Python.
+- Permissões capturam a identidade do diretório no Windows durante o consentimento.
+  A resposta do histórico evita cópias desnecessárias ao ocultar credenciais.
+  A toolchain recomendada passou a Go 1.27.5 e a CI procura o patch mais recente.
+
 - [Confiabilidade do plugin](docs/plugin-reliability.md) com exclusões no checkout,
   validação em cópias independentes, contrato v2, histórico e limites por comando.
 - Diagnóstico, atualização e reversão do catálogo, retomada e limpeza offline.

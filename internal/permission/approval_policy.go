@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -68,6 +69,22 @@ func (s *permissionService) SetApprovalPolicy(sessionID string, policy ApprovalP
 		}
 		if !info.IsDir() {
 			return errors.New("approval policy requires a project directory")
+		}
+		// Windows may resolve os.Stat's file ID lazily, after a replacement.
+		// Capture the handle identity while granting consent.
+		if runtime.GOOS == "windows" {
+			dir, err := os.Open(resolved)
+			if err != nil {
+				return err
+			}
+			info, err = dir.Stat()
+			dir.Close()
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() {
+				return errors.New("approval root changed")
+			}
 		}
 		approval = &projectEditApproval{root: resolved, logical: filepath.Clean(logical), identity: info, level: policy}
 	default:

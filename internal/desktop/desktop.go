@@ -175,7 +175,7 @@ func reply(w http.ResponseWriter, status int, value any) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	w.Write([]byte(tools.RedactCredentials(string(raw))))
+	w.Write(tools.RedactCredentialBytes(raw))
 }
 
 func fail(w http.ResponseWriter, status int, err error) {

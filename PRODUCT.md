@@ -10,6 +10,10 @@ O histórico e a configuração são compartilhados por projeto.
 
 A [avaliação do plugin](docs/plugin-reliability.md) distingue sucesso nos controles, desempenho de cada modelo e validação humana. O uso recomendado continua supervisionado em Linux.
 
+O operador pode manter verificações de aceitação separadas dos comandos do
+executor e permitir até duas correções iniciais. A aprovação permanece com o
+usuário. Consulte o [ensaio com o Nemotron](docs/nemotron-plugin.md).
+
 No [plugin local](docs/local-plugin.md), Codex ou Claude Code definem o
 plano, delegam a implementação ao Opcode e conferem o resultado. Um segundo
 cliente pode revisar a mesma tarefa pelo ID. O operador escolhe os projetos,

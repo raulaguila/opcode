@@ -80,10 +80,8 @@ func (d *Service) panelRequest(r *http.Request) (any, error) {
 		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 		return d.diff(ctx, diffArg{ID: id, Offset: offset})
 	case "GET /api/inspect":
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		t := d.tasks[id]
-		if t.State != "interrupted" {
+		t, loadErr := d.get(id)
+		if loadErr != nil || t.State != "interrupted" {
 			return nil, fmt.Errorf("requires interrupted task")
 		}
 		if _, err := os.Lstat(d.tree(id)); os.IsNotExist(err) {
@@ -140,12 +138,8 @@ func (d *Service) overview(ctx context.Context) any {
 	gpu, _ := exec.CommandContext(ctx, "/usr/bin/nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader").Output()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	tasks := []Status{}
-	for _, t := range d.tasks {
-		tasks = append(tasks, t.Status)
-	}
-	slices.SortFunc(tasks, func(a, b Status) int { return b.Updated.Compare(a.Updated) })
-	return map[string]any{"projects": projects.(map[string]any)["projects"], "tasks": tasks[:min(len(tasks), 500)], "events": slices.Clone(d.events), "active": len(d.jobs),
+	tasks := d.page("", 0, 500)
+	return map[string]any{"projects": projects.(map[string]any)["projects"], "tasks": tasks, "unavailable_tasks": slices.Clone(d.unavailable), "events": slices.Clone(d.events), "active": len(d.jobs),
 		"load": strings.Fields(string(load)), "memory": memLines[:min(3, len(memLines))], "gpu": strings.TrimSpace(string(gpu)),
 		"models": tags.Models, "profiles": slices.Sorted(maps.Keys(models)), "preferred": d.preferred}
 }

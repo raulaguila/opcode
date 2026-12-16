@@ -87,36 +87,53 @@ func head(ctx context.Context, dir string) (string, error) {
 	sha, err := git(ctx, dir, "rev-parse", "--verify", "HEAD")
 	return strings.TrimSpace(sha), err
 }
-func (d *Service) source(ctx context.Context, project, id string) (string, string, error) {
+func (d *Service) source(ctx context.Context, project, id, pinned string) (string, string, error) {
 	p, ok := d.cfg.Projects[project]
 	if !ok {
 		return "", "", fmt.Errorf("unknown project")
 	}
+	if pinned != "" {
+		if id != "" || !d.snapshots.authorized(project, pinned) {
+			return "", "", fmt.Errorf("snapshot unavailable; inspect the project again")
+		}
+		return p.Root, pinned, nil
+	}
 	if id == "" {
 		sha, err := projectBase(ctx, p)
+		if err == nil {
+			d.snapshots.remember(project, sha, nil)
+		}
 		return p.Root, sha, err
 	}
-	t, err := d.get(id)
-	if err != nil || t.Project != project || !oidPattern.MatchString(t.Revision) {
+	d.mu.Lock()
+	t, found := d.tasks[id]
+	d.mu.Unlock()
+	if !found || t.Project != project || !oidPattern.MatchString(t.Revision) {
 		return "", "", fmt.Errorf("task snapshot unavailable")
 	}
 	return p.Root, t.Revision, nil
 }
 
 func (d *Service) inspect(ctx context.Context, a pageArg) (any, error) {
-	dir, base, err := d.source(ctx, a.Project, a.ID)
+	dir, base, err := d.source(ctx, a.Project, a.ID, a.Base)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := git(ctx, dir, "ls-tree", "-rz", base)
-	if err != nil {
-		return nil, err
-	}
-	paths := []string{}
-	for item := range strings.SplitSeq(raw, "\x00") {
-		meta, path, _ := strings.Cut(item, "\t")
-		if strings.HasPrefix(meta, "100") && allowed(path) {
-			paths = append(paths, path)
+	paths := d.snapshots.files(a.Project, base)
+	if paths == nil {
+		raw, err := git(ctx, dir, "ls-tree", "-rz", base)
+		if err != nil {
+			return nil, err
+		}
+		paths = []string{}
+		for item := range strings.SplitSeq(raw, "\x00") {
+			meta, path, _ := strings.Cut(item, "\t")
+			if strings.HasPrefix(meta, "100") && allowed(path) {
+				paths = append(paths, path)
+			}
+		}
+		if a.ID == "" {
+			d.snapshots.remember(a.Project, base, paths)
 		}
 	}
 	if a.Offset < 0 || a.Offset > len(paths) {
@@ -134,7 +151,7 @@ func (d *Service) read(ctx context.Context, a fileArg) (any, error) {
 	if !allowed(a.Path) {
 		return nil, fmt.Errorf("invalid or private path")
 	}
-	dir, base, err := d.source(ctx, a.Project, a.ID)
+	dir, base, err := d.source(ctx, a.Project, a.ID, a.Base)
 	if err != nil {
 		return nil, err
 	}

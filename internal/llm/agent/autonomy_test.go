@@ -95,7 +95,10 @@ func TestSummaryDropsOldestTurnsWithoutOrphanResults(t *testing.T) {
 		{ID: "reply", Role: message.Assistant},
 		{ID: "summarize", Role: message.User},
 	}
-	next := dropOldestTurn(history)
+	p := &auxiliaryPreparedProbe{}
+	probe := &agent{maxOutputTokens: 128}
+	next, err := fitSuffix(probe, p, history, nil, config.AgentSummarizer)
+	require.NoError(t, err)
 	require.Equal(t, []string{"ask", "reply", "summarize"}, []string{next[0].ID, next[1].ID, next[2].ID}, "the call's result goes with it")
 	require.Len(t, history, 5, "the caller's history is untouched")
 }

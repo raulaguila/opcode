@@ -33,6 +33,7 @@ opções o seu binário aceita, execute `opcode --help` e `opcode help run`.
 - [Produto](../PRODUCT.md), [contrato](../CONTRACT.md), [arquitetura](../ARCHITECTURE.md) e [entrega de eventos](../internal/pubsub/README.md)
 - [Dependências](dependencies.md) e [distribuição local](local-release.md)
 - [Validação](validation.md), [avaliações](evaluation.md), [integração com APIs reais](../internal/llm/provider/integration/README.md) e [desempenho](performance.md)
+- [Correções dos 12 achados e novas medições](correcoes-auditoria.md) e [auditoria original de 4dc6c22](auditoria-4dc6c22.md)
 - [Histórico de mudanças](../CHANGELOG.md)
 
 ## Registros históricos

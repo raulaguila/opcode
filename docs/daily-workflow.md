@@ -6,7 +6,9 @@ conversa, informe o `task_id` e peça uma revisão contra os critérios originai
 
 Para [delegar a partir do chat](mcp-clients.md), guarde o `task_id`. Use
 `task_status` para acompanhar e `task_result` com `get_diff` para revisar.
-Se a conversa mudar, `list_tasks` recupera IDs recentes do projeto.
+Se a conversa mudar, `list_tasks` recupera os IDs em páginas de 50. Para
+cada correção, compare o último feedback, a rodada, o diff e os checks. Um
+cancelamento encerra a tentativa e não autoriza aplicar um resultado antigo.
 
 ## Primeiro acesso
 

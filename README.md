@@ -12,6 +12,12 @@ O cliente confere o diff e os resultados, pede correções ou entrega um parecer
 Você decide quando aplicar. Os [clientes web](docs/mcp-clients.md) também
 podem usar o servidor remoto opcional.
 
+Cada correção recebe uma nova rodada. Confira o feedback, a revisão e a
+evidência da rodada antes de aplicar. Se já usa o plugin, leia o
+[guia de atualização do histórico](docs/migration.md#atualizar-o-histórico-de-delegação)
+antes de alterar o cadastro do projeto. Consulte também o
+[resultado da auditoria e das correções](docs/correcoes-auditoria.md).
+
 O suporte a Ollama inclui o protocolo nativo e APIs compatíveis com OpenAI.
 Servidores compatíveis personalizados usam uma conexão própria, com TLS inseguro
 opcional por conexão. Veja [a configuração](docs/model-selection.md#servidor-openai-compatible-e-tls).

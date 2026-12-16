@@ -65,7 +65,7 @@ func TestDelegateReviewAndPublish(t *testing.T) {
 	runGit(t, root, "add", "code.txt")
 	d.runAgent = func(_ context.Context, task Task) (*format.Result, error) {
 		body := "first\n"
-		if task.Round == 2 && task.Feedback == "fix" && task.Report.SessionID == "session" {
+		if task.Round == 2 && task.Feedback == "fix" && task.Session == "session" && task.Report == nil {
 			body = "reviewed\n"
 		}
 		err := os.WriteFile(filepath.Join(d.tree(task.ID), "code.txt"), []byte(body), 0600)
@@ -189,6 +189,7 @@ func TestStaleApprovalCannotPublish(t *testing.T) {
 	var err error
 	task.Revision, task.Files, err = d.snapshot(ctx, task)
 	require.NoError(t, err)
+	markCompleted(&task)
 	require.NoError(t, d.save(task))
 	require.NoError(t, Approve(ctx, d.cfg, id, "commit", task.Revision))
 	require.NoError(t, os.WriteFile(path, []byte("changed"), 0600))
@@ -279,6 +280,7 @@ func TestIncludeLocalAndApply(t *testing.T) {
 	task.Revision, task.Files, err = d.snapshot(ctx, task)
 	require.NoError(t, err)
 	require.Equal(t, []string{"code.txt"}, task.Files)
+	markCompleted(&task)
 	require.NoError(t, d.save(task))
 	require.NoError(t, ApplyLocal(ctx, d.cfg, id, task.Revision, true))
 	write("new file", "concurrent edit")

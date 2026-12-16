@@ -40,13 +40,38 @@ existentes. Omitir os dois modelos mantém o executor normal sem revisor adicion
   com cinco ou mais etapas ou quatro ou mais alvos. Os demais casos usam
   `agents.coder.model`. Não há download automático.
 - `reviewer` é o nome de um modelo do Ollama local. Depois dos checks ele
-  recebe o contrato e o diff filtrado em uma chamada sem ferramentas. Escolha
+  recebe contrato, rodada, feedback vigente e diff filtrado em uma chamada sem ferramentas. Escolha
   outro modelo para uma avaliação independente. Confira `peer_review`.
   Uma rejeição retorna `needs_changes`. Uma falha, resposta inválida ou diff
   acima de 32000 bytes impede `review`. A revisão do cliente continua necessária.
 - Valide com `opcode mcp validate --config ARQUIVO` e reinicie o host.
-  Alterar o registro do projeto, inclusive limites e notas, oculta as tarefas
-  vinculadas à configuração anterior. Termine o trabalho pendente primeiro.
+  Antes da primeira atualização, consulte a [migração](migration.md).
+
+## Histórico e recuperação
+
+O host indexa estados e IDs de requisição na inicialização. Cada resposta de
+`list_tasks` traz até 50 tarefas. Passe `next_offset` como `offset` para continuar.
+A ordenação muda quando uma tarefa é atualizada. Use o ID para acompanhar
+uma entrega específica. O relatório completo é lido sob demanda.
+Ao pedir uma correção, um relatório disponível da rodada anterior é preservado
+em `history/round-NN.json` dentro da tarefa. Esses arquivos são apenas
+históricos e também consomem espaço em disco.
+
+- Limites, notas e `complexModel` podem mudar sem perder o histórico e a
+  deduplicação. Para registros anteriores à migração, inicie primeiro com a
+  configuração original. O modelo escolhido para uma tarefa fica no registro.
+- Alterar `checks`, `reviewer`, `publish` ou `includeLocal` torna as tarefas de
+  política diferente `archived`, somente para leitura. Use novo `request_id`
+  para reimplementar. Uma raiz diferente não dá acesso à árvore anterior.
+- Se um registro estiver ilegível, o serviço preserva o diretório e lista seu
+  UUID em `list_projects.unavailable_tasks`, no painel e no log. Os demais
+  registros válidos continuam disponíveis. Uma chave recuperável em
+  `request.json` impede repetir o pedido danificado. Se ambos os arquivos
+  estiverem ausentes ou corrompidos, confira o pedido antes de reenviar.
+- Pare o host, copie o estado para um local protegido, confira o UUID e a
+  configuração e recupere o diretório íntegro com os objetos Git correspondentes.
+  Reinicie e confirme `task_status` e `task_result`. Não edite o estado para
+  promover a tarefa a `review`.
 
 ## Painel opcional
 
@@ -62,6 +87,7 @@ Em servidor dedicado use um túnel `ssh -L 4098:127.0.0.1:4098 USUARIO@HOST`.
 Não publique a porta. O painel exige Host local e rejeita origens externas.
 O token fica na memória da página. Clique em **Sair** após o uso.
 
+- Trocar de filtro limpa a seleção quando a tarefa fica oculta. Confira o projeto e o ID na confirmação da ação.
 - Veja projetos, até 500 tarefas recentes, os últimos 80 eventos desta
   execução, carga, memória, GPU NVIDIA quando disponível e modelos do Ollama.
   O nome do cliente vem de `client_id` na introspecção ou da sessão MCP local.
@@ -85,6 +111,9 @@ com o status da tarefa, sem campo de erro, código, relatório ou saída de test
 Confira `X-Opcode-Signature` contra `sha256=` seguido do HMAC-SHA256 hexadecimal
 do corpo bruto. Elimine duplicatas pelo ID e pelo horário `updated`. O envio tem limite
 de cinco segundos, sem redirecionamento ou repetição. Falhas aparecem no log.
+Um emissor independente atende até 32 notificações em espera. Se a fila
+encher, a nova notificação é descartada com aviso no log. Encerrar o serviço
+pode interromper entregas pendentes. Consulte `task_status` para reconciliação.
 Sem URL não há envio.
 
 ## Administrar o servidor dedicado
@@ -125,7 +154,11 @@ sudo opcode server rotate opcode-claude
   `/etc/opcode-install`, `/srv/opcode` e um dump do PostgreSQL em
   `/var/backups/opcode/ID`. Contém credenciais. Proteja e copie o conjunto
   para armazenamento seguro. Preserve separadamente binários, pesos, Certbot,
-  Nginx e unidades do sistema. Não reutilize aprovações. A restauração no
+  Nginx e unidades do sistema. Apenas os tickets `commit.approval` e
+  `push.approval` diretamente em `tasks/<UUID>/` são excluídos entre os
+  arquivos `.approval`. Confira arquivos de projeto com esse sufixo em
+  cópias antigas antes de restaurar. O manifesto não detecta omissões
+  na criação de um backup antigo. A restauração no
   mesmo host com `sudo opcode server restore ID --confirm` verifica o manifesto,
   cria um backup prévio, substitui os diretórios e restaura o banco em transação.
   Confira os certificados atuais, inicie os serviços e rode `doctor`.

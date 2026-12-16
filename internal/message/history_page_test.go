@@ -157,3 +157,18 @@ func TestHistoryPageEscapedTypeKeepsBinaryPrivate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []byte("abc"), full.BinaryContent()[0].Data)
 }
+
+func TestProviderHistoryFromSummary(t *testing.T) {
+	c, s := historyPageFixture(t)
+	for _, id := range []string{"first", "summary", "later"} {
+		insertHistoryMessage(t, c, id, "A", Assistant, []ContentPart{TextContent{Text: id}})
+	}
+	insertHistoryMessage(t, c, "other", "B", Assistant, []ContentPart{TextContent{Text: "other"}})
+	all, err := s.List(t.Context(), "A")
+	require.NoError(t, err)
+	for id, start := range map[string]int{"summary": 1, "missing": 0, "other": 0} {
+		got, err := s.ListFrom(t.Context(), "A", id)
+		require.NoError(t, err)
+		require.Equal(t, all[start:], got)
+	}
+}

@@ -171,3 +171,23 @@ func TestTitleOutlivesTheTurnThatStartedIt(t *testing.T) {
 	a.generateInitialTitle(turn, "s", "Explain the project")
 	require.Equal(t, "Prepared auxiliary", sessions.saved.Title)
 }
+
+func TestLongHistoryRetainsMeasuredEnvelopeWithinLogarithmicProbes(t *testing.T) {
+	steeringAgent(t)
+	p := &auxiliaryPreparedProbe{}
+	history := auxiliaryHistory("first instruction")
+	for range 512 {
+		history = append(history, auxiliaryHistory(strings.Repeat("x", 512))...)
+	}
+	history = append(history, auxiliaryHistory("last instruction")...)
+	_, err := sendAuxiliaryRequest(t.Context(), config.AgentSummarizer, p, history, nil)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(p.requests), 14)
+	for _, r := range p.requests[:len(p.requests)-1] {
+		require.Zero(t, r.sent)
+	}
+	chosen := p.requests[len(p.requests)-1]
+	require.Equal(t, 1, chosen.sent)
+	require.Contains(t, string(chosen.raw), "first instruction")
+	require.Contains(t, string(chosen.raw), "last instruction")
+}

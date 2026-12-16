@@ -2,9 +2,7 @@ package delegation
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -17,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/raulaguila/opcode/internal/format"
-	"github.com/raulaguila/opcode/internal/localstate"
 	"github.com/raulaguila/opcode/internal/workflow"
 )
 
@@ -53,6 +50,8 @@ type Check struct {
 type Task struct {
 	Status
 	Request    Request        `json:"request"`
+	Session    string         `json:"session_id,omitempty"`
+	Evidence   string         `json:"evidence,omitempty"`
 	Report     *format.Result `json:"agent,omitempty"`
 	Checks     []Check        `json:"checks,omitempty"`
 	Files      []string       `json:"files,omitempty"`
@@ -62,7 +61,8 @@ type Task struct {
 }
 type record struct {
 	Task
-	Binding string `json:"binding"`
+	Binding  string `json:"binding"`
+	Identity string `json:"identity,omitempty"`
 }
 
 type Service struct {
@@ -75,10 +75,13 @@ type Service struct {
 	wg        sync.WaitGroup
 	events    []Status
 	preferred string
-	tasks     map[string]Task
-	jobs      map[string]context.CancelFunc
-	slots     chan struct{}
-	runAgent  func(context.Context, Task) (*format.Result, error)
+	snapshots snapshotCache
+	notices   chan Status
+	catalog
+
+	jobs     map[string]context.CancelFunc
+	slots    chan struct{}
+	runAgent func(context.Context, Task) (*format.Result, error)
 }
 
 func New(ctx context.Context, c Config) (*Service, error) {
@@ -98,11 +101,14 @@ func New(ctx context.Context, c Config) (*Service, error) {
 		return nil, err
 	}
 	ctx, stop := context.WithCancel(ctx)
-	d := &Service{cfg: c, agent: agent, ctx: ctx, stop: stop, release: release, tasks: map[string]Task{}, jobs: map[string]context.CancelFunc{}, slots: make(chan struct{}, c.Parallel)}
+	d := &Service{cfg: c, agent: agent, ctx: ctx, stop: stop, release: release, catalog: newCatalog(), jobs: map[string]context.CancelFunc{}, slots: make(chan struct{}, c.Parallel)}
 	d.runAgent = d.execute
 	if err := d.restore(); err != nil {
 		d.Close()
 		return nil, err
+	}
+	if c.Webhook != "" {
+		d.startNotices(d.notify)
 	}
 	if err := d.startPanel(); err != nil {
 		d.Close()
@@ -121,98 +127,13 @@ func (d *Service) Close() {
 
 func (d *Service) dir(id string) string  { return filepath.Join(d.cfg.State, id) }
 func (d *Service) tree(id string) string { return filepath.Join(d.dir(id), "work") }
-func binding(p Project) string {
-	data, _ := json.Marshal(p)
-	return fmt.Sprintf("%x", sha256.Sum256(data))
-}
-
-// Stored results belong to the original project and check definitions only.
-func (d *Service) restore() error {
-	entries, err := os.ReadDir(d.cfg.State)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		id := entry.Name()
-		if !entry.IsDir() || !validID(id) {
-			continue
-		}
-		var r record
-		err := localstate.Read(filepath.Join(d.dir(id), "task.json"), 4<<20, &r)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil || r.ID != id {
-			return fmt.Errorf("cannot restore task %s", id)
-		}
-		p, ok := d.cfg.Projects[r.Project]
-		if !ok || r.Binding != binding(p) {
-			continue
-		}
-		if r.State == "queued" || r.State == "running" {
-			r.State = "interrupted"
-			r.Error = "server stopped during execution; inspect before retrying"
-			if err := d.save(r.Task); err != nil {
-				return err
-			}
-		} else {
-			d.tasks[id] = r.Task
-		}
-	}
-	return nil
-}
-func validID(id string) bool { u, err := uuid.Parse(id); return err == nil && u.String() == id }
-
-func (d *Service) save(t Task) error {
-	t.Updated = time.Now().UTC()
-	r := record{t, binding(d.cfg.Projects[t.Project])}
-	if err := localstate.Write(filepath.Join(d.dir(t.ID), "task.json"), r, 4<<20); err != nil {
-		return fmt.Errorf("cannot persist task")
-	}
-	d.tasks[t.ID] = t
-	d.events = append(d.events, t.Status)
-	if len(d.events) > 80 {
-		d.events = d.events[1:]
-	}
-	log.Printf("task=%s project=%s round=%d state=%s", t.ID, t.Project, t.Round, t.State)
-	return nil
-}
-
 func (d *Service) projects(context.Context, struct{}) (any, error) {
 	var projects []map[string]any
 	for _, id := range slices.Sorted(maps.Keys(d.cfg.Projects)) {
 		p := d.cfg.Projects[id]
 		projects = append(projects, map[string]any{"project": id, "checks": slices.Sorted(maps.Keys(p.Checks)), "publish": p.Publish, "include_local": p.IncludeLocal})
 	}
-	return map[string]any{"projects": projects}, nil
-}
-func (d *Service) list(_ context.Context, a projectArg) (any, error) {
-	if _, ok := d.cfg.Projects[a.Project]; !ok {
-		return nil, fmt.Errorf("unknown project")
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	items := []Status{}
-	for _, t := range d.tasks {
-		if t.Project == a.Project {
-			items = append(items, t.Status)
-		}
-	}
-	slices.SortFunc(items, func(a, b Status) int { return b.Updated.Compare(a.Updated) })
-	return map[string]any{"tasks": items[:min(50, len(items))]}, nil
-}
-func (d *Service) get(id string) (Task, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	t, ok := d.tasks[id]
-	if !ok {
-		return Task{}, fmt.Errorf("unknown task")
-	}
-	return t, nil
-}
-func (d *Service) status(_ context.Context, a taskArg) (any, error) {
-	t, err := d.get(a.ID)
-	return t.Status, err
+	return map[string]any{"projects": projects, "unavailable_tasks": slices.Clone(d.unavailable)}, nil
 }
 func (d *Service) result(_ context.Context, a taskArg) (any, error) { return d.get(a.ID) }
 
@@ -248,18 +169,20 @@ func (d *Service) create(ctx context.Context, r Request) (any, error) {
 		return nil, err
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	for _, t := range d.tasks {
-		if t.Project == r.Project && t.Request.RequestID == r.RequestID {
-			if !sameRequest(t.Request, r) {
-				return nil, fmt.Errorf("request_id already used for a different contract")
-			}
-			return t.Status, nil
-		}
+	prior, found, err := d.existing(r)
+	d.mu.Unlock()
+	if found || err != nil {
+		return prior, err
 	}
 	base, err := projectBase(ctx, p)
 	if err != nil || base != r.Base {
 		return nil, fmt.Errorf("project HEAD unavailable or changed; inspect again")
+	}
+	// Git can block. Recheck the key under the admission lock after the read.
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if prior, found, err := d.existing(r); found || err != nil {
+		return prior, err
 	}
 	id := uuid.NewString()
 	return d.enqueue(Task{Status: Status{ID: id, Client: clientName(ctx), Model: d.route(r), Project: r.Project, Branch: "opcode/" + id, Round: 1}, Request: r}, false)
@@ -280,6 +203,13 @@ func (d *Service) enqueue(t Task, checksOnly bool) (any, error) {
 	if err := d.checkLimits(t); err != nil {
 		return nil, err
 	}
+	if !checksOnly {
+		if t.Report != nil && t.Report.SessionID != "" {
+			t.Session = t.Report.SessionID
+		}
+		t.Report = nil
+		t.Evidence = ""
+	}
 	t.ChecksOnly = checksOnly
 	t.Peer = nil
 	t.State = "queued"
@@ -291,7 +221,7 @@ func (d *Service) enqueue(t Task, checksOnly bool) (any, error) {
 	ctx, cancel := context.WithCancel(d.ctx)
 	d.jobs[t.ID] = cancel
 	d.wg.Go(func() { defer cancel(); d.worker(ctx, t, checksOnly) })
-	return d.tasks[t.ID].Status, nil
+	return d.tasks[t.ID], nil
 }
 
 func (d *Service) worker(ctx context.Context, t Task, checksOnly bool) {
@@ -316,6 +246,9 @@ func (d *Service) worker(ctx context.Context, t Task, checksOnly bool) {
 func (d *Service) finish(ctx context.Context, t Task, err error) {
 	d.mu.Lock()
 	delete(d.jobs, t.ID)
+	if ctx.Err() != nil && !t.ChecksOnly {
+		t.Evidence = ""
+	}
 	switch {
 	case d.ctx.Err() != nil && ctx.Err() != nil:
 		t.State = "interrupted"
@@ -330,12 +263,18 @@ func (d *Service) finish(ctx context.Context, t Task, err error) {
 	if d.save(t) != nil {
 		t.State = "failed"
 		t.Error = "cannot persist task"
-		d.tasks[t.ID] = t
+		d.index(t.Status, t.Request.RequestID)
 		log.Printf("task=%s persistence failure", t.ID)
 	}
-	status := d.tasks[t.ID].Status
+	status := d.tasks[t.ID]
 	d.mu.Unlock()
-	d.notify(status)
+	if d.notices != nil {
+		select {
+		case d.notices <- status:
+		default:
+			log.Printf("task=%s webhook queue full, dropping notice", status.ID)
+		}
+	}
 }
 func (d *Service) cancelTask(_ context.Context, a taskArg) (any, error) {
 	d.mu.Lock()
@@ -358,11 +297,20 @@ func (d *Service) revise(_ context.Context, a changesArg) (any, error) {
 func (d *Service) continueTask(id, revision, feedback string, checksOnly bool) (any, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	t, ok := d.tasks[id]
-	if !ok || t.Revision == "" || t.Revision != revision || t.Commit != "" || t.State == "interrupted" {
+	t, err := d.load(id)
+	if err != nil || t.State == "archived" || t.Revision == "" || t.Revision != revision || t.Commit != "" || t.State == "interrupted" {
 		return nil, fmt.Errorf("unknown, stale or closed revision")
 	}
+	if checksOnly && !t.completed() {
+		return nil, fmt.Errorf("current round requires a completed implementation before rechecking")
+	}
 	if !checksOnly {
+		if d.jobs[id] != nil {
+			return nil, fmt.Errorf("task is busy")
+		}
+		if err := d.archiveAttempt(t); err != nil {
+			return nil, err
+		}
 		t.Feedback = feedback
 		t.Round++
 	}

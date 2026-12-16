@@ -1,10 +1,10 @@
-.PHONY: test test-installer test-identity package-installer test-mcp mcp-image test-mcp-image test-desktop test-integration vet vet-desktop build build-desktop app release-local complexity staticcheck quality bench-performance bench-compile bench-compare
+.PHONY: test test-installer test-identity package-installer test-mcp mcp-image test-mcp-image test-desktop test-integration vet vet-desktop build build-desktop app release-local complexity staticcheck quality bench-performance bench-compile bench-compare bench-summary
 
 test:
 	go test ./...
 
 test-desktop:
-	node --test internal/desktop/app.test.mjs
+	node --test internal/desktop/app.test.mjs internal/delegation/panel.test.mjs
 
 test-installer:
 	python3 scripts/install_opcode_test.py
@@ -61,6 +61,9 @@ bench-compile:
 
 bench-performance:
 	OPCODE_LIVE_TESTS= OPCODE_LIVE_OLLAMA= go test -p 1 -run '^$$' -bench '$(BENCH_PATTERN)' -benchmem -benchtime=100x -count=3 $(BENCH_PACKAGES)
+
+bench-summary:
+	GOMAXPROCS=2 go test -p 1 -run '^$$' -bench '^BenchmarkAuxiliaryHistoryBudget$$' -benchmem -benchtime=3x -count=3 ./internal/llm/agent
 
 bench-compare:
 	go run ./scripts/bench-compare -before '$(BEFORE)' -after '$(AFTER)'

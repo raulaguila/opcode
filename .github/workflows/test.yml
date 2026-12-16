@@ -32,6 +32,8 @@ jobs:
         run: |
           go test -race -p 1 -tags integration ./...
           go vet -tags integration ./...
+      - name: Measure oversized summary requests without inference
+        run: make bench-summary
       - name: Validate installation plan and server templates
         run: make test-installer
       - name: Exercise MCP delegation with a local model fixture

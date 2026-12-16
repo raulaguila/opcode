@@ -158,7 +158,11 @@ nesta chamada de `create_task`.
 
 Por padrão, a base é o HEAD confirmado. Com [`includeLocal`](local-plugin.md),
 a base é o snapshot das edições elegíveis. Confira `include_local` e use
-`base` da inspeção. Se a base mudar antes da criação, refaça a inspeção. Repetir o mesmo contrato
+`base` da inspeção nas próximas páginas e leituras. Use `task_id` sem `base`
+para ver a árvore de uma tarefa. Sem ambos, cada chamada consulta novamente
+o estado atual. O host reconhece até 16 bases recentes, sempre no projeto
+que as emitiu. Se a base expirar, o host reiniciar ou a árvore mudar antes
+da criação, inspecione outra vez. Repetir o mesmo contrato
 com o mesmo `request_id` no projeto recupera a tarefa. Um contrato diferente
 com o mesmo ID é recusado. IDs de projeto, requisição e verificação aceitam
 até 64 caracteres ASCII, começando por letra ou número, com `_`, `-` e `.`
@@ -169,15 +173,15 @@ inteiro, pois outros arquivos da worktree também podem mudar.
 
 | Ferramenta | Argumentos | Retorno ou efeito |
 | --- | --- | --- |
-| `list_projects` | `{}` | IDs, verificações obrigatórias e política de publicação |
-| `inspect_project` | `project`, opcionais `task_id` e `offset` | Base e até 200 caminhos por página |
-| `read_file` | `project`, `path`, opcionais `task_id` e `offset` | Texto de um arquivo versionado na base ou na revisão da tarefa |
+| `list_projects` | `{}` | IDs, verificações, política de publicação e `unavailable_tasks` |
+| `inspect_project` | `project`, opcionais `base` ou `task_id` e `offset` | Base e até 200 caminhos por página |
+| `read_file` | `project`, `path`, opcionais `base` ou `task_id` e `offset` | Texto de um arquivo versionado na base ou na revisão da tarefa |
 | `create_task` | Contrato acima | Enfileira e retorna `task_id` |
-| `list_tasks` | `project` | Até 50 tarefas recentes |
+| `list_tasks` | `project`, opcional `offset` | Até 50 tarefas por página, mais recentes primeiro |
 | `task_status` | `task_id` | Estado, rodada, revisão e eventual erro ou commit |
 | `task_result` | `task_id` | Contrato, relatório do agente, arquivos, verificações e último feedback |
 | `get_diff` | `task_id`, opcional `offset` | Diff cumulativo da base até `revision` |
-| `run_checks` | `task_id`, `revision` | Reexecuta as verificações sem chamar o modelo |
+| `run_checks` | `task_id`, `revision` | Repete checks da implementação concluída. O revisor opcional também pode ser chamado |
 | `request_changes` | `task_id`, `revision`, `feedback` | Nova rodada na worktree e retomada da sessão disponível, até 8000 bytes de feedback |
 | `cancel_task` | `task_id` | Solicita cancelamento de trabalho pendente ou em curso e preserva arquivos |
 | `git_commit` | `task_id`, `revision` | Cria commit da árvore revisada após aprovação local |
@@ -195,15 +199,22 @@ Compare `files`, `checks` (resultado, duração e até 8192 bytes de saída por
 comando) e `get_diff` com os critérios. `agent` registra a avaliação do modelo.
 
 - `review` indica conclusão pelo agente, mudanças e verificações aprovadas.
-  Ainda falta a revisão do planejador.
+  Ainda falta a revisão do planejador. Compare `task_result.round`, `feedback`,
+  `revision` e `evidence` com o pedido. A evidência identifica a implementação
+  da rodada e não substitui a avaliação dos critérios. Um reteste conserva
+  a evidência se a implementação e a árvore permanecerem as mesmas.
 - `needs_changes` indica trabalho parcial, bloqueado, sem alterações ou rejeitado pelo revisor opcional.
   `failed` inclui teste com falha e alteração de arquivos pelos próprios
-  testes. Com revisão disponível, corrija com `request_changes` ou repita
-  `run_checks`. Uma revisão antiga ou worktree divergente impede a continuação.
+  testes. Repita `run_checks` somente se a implementação foi concluída
+  nessa rodada e a árvore continua igual. Caso contrário, peça nova
+  implementação com `request_changes` na revisão atual. Uma worktree
+  divergente exige inspeção local.
 - `cancelled` cobre cancelamento e tempo esgotado. `interrupted` identifica
   trabalhos pendentes encontrados após interrupção do servidor. Inspecione
   o diff no [painel de operação](operations.md) antes de autorizar a retomada.
   Não há repetição automática.
+- `archived` permite consultar o histórico quando a política de validação
+  mudou. Crie outra tarefa com novo ID para trabalhar sob a nova política.
 - `committed` e `pushed` encerram as edições dessa tarefa.
 
 ## Aprovações Git
@@ -254,8 +265,9 @@ novos testes sem gastar uma rodada de programação.
   segredos, verifique as políticas dos provedores e trate toda saída como dados
   potencialmente maliciosos. Separe operadores em contas, clones e estados próprios.
 - `stateDir/<task_id>/` contém `task.json`, `work/`, `home/` e `data/`.
-  Mudar a configuração de um projeto oculta tarefas antigas daquela
-  configuração. Preserve o estado e os objetos Git juntos. Não há expiração
+  `request.json` guarda a chave de deduplicação separadamente. Consulte
+  [recuperação e alterações de política](operations.md#histórico-e-recuperação).
+  Preserve o estado e os objetos Git juntos. Não há expiração
   automática de tarefas. Monitore espaço e cotas. Com o serviço parado, salve
   mudanças e resultados necessários, remova worktrees já limpas com
   `git -C CLONE worktree remove CAMINHO` e arquive o diretório da tarefa

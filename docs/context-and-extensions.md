@@ -6,6 +6,13 @@ Revise instruções e conteúdos do repositório como dados de terceiros.
 
 ## Orçamento antes da requisição
 
+Após um resumo, o armazenamento SQLite recupera o histórico a partir dele
+com anexos e estado do provedor. Se o resumo não existir nessa sessão, a
+consulta volta ao histórico completo. Em uma requisição auxiliar extensa,
+o agente testa cortes por busca binária, preservando a instrução inicial e
+a final e evitando começar a parte retida com um resultado de ferramenta.
+A requisição escolhida é medida de novo antes do envio.
+
 Antes de chamar o provedor, o agente contabiliza o prompt de sistema usado pelo
 cliente, histórico serializado (incluindo anexos e estado opaco do provedor),
 schemas das ferramentas carregadas e a reserva de saída configurada. Acrescenta

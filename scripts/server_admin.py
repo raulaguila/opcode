@@ -186,6 +186,14 @@ def digest(path):
     return h.hexdigest()
 
 
+def ticket_exclusions():
+    # Only the two authorizations immediately below a task UUID are transient.
+    uuid_glob = "-".join("[0-9a-f]" * n for n in (8, 4, 4, 4, 12))
+    directory = (HOME / "tasks" / uuid_glob).relative_to("/")
+    return ["--anchored", "--no-wildcards-match-slash",
+            *(f"--exclude={directory}/{action}.approval" for action in ("commit", "push"))]
+
+
 def backup():
     protected(BACKUPS)
     name = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + secrets.token_hex(4)
@@ -193,7 +201,7 @@ def backup():
         stage = Path(tmp)
         with (stage / "keycloak.dump").open("wb") as out:
             compose("exec", "-T", "db", "pg_dump", "-U", "keycloak", "-Fc", "keycloak", stdout=out)
-        call("tar", "-cpf", stage / "data.tar", "-C", "/", "--exclude=*.approval",
+        call("tar", "-cpf", stage / "data.tar", "-C", "/", *ticket_exclusions(),
              "--exclude=etc/opcode-install/opcode.next", "--exclude=etc/opcode-install/update.json",
              str(ETC).lstrip("/"), str(PRIVATE).lstrip("/"), str(HOME).lstrip("/"))
         manifest = {n: digest(stage / n) for n in ("data.tar", "keycloak.dump")}
@@ -223,7 +231,7 @@ def restore(folder):
     compose("stop", "keycloak")
     try:
         with tempfile.TemporaryDirectory(dir=BACKUPS) as d:
-            call("tar", "-xpf", folder / "data.tar", "-C", d)
+            call("tar", "-xpf", folder / "data.tar", "-C", d, *ticket_exclusions())
             paths = [ETC, PRIVATE, HOME]
             suffix = ".old-" + secrets.token_hex(8)
             moved = []

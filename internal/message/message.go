@@ -160,7 +160,20 @@ func (s *service) Get(ctx context.Context, id string) (Message, error) {
 }
 
 func (s *service) List(ctx context.Context, sessionID string) ([]Message, error) {
-	dbMessages, err := s.q.ListMessagesBySession(ctx, sessionID)
+	return s.decodeHistory(s.q.ListMessagesBySession(ctx, sessionID))
+}
+
+// ListFrom includes the summary itself and preserves attachments and provider state.
+func (s *service) ListFrom(ctx context.Context, sessionID, summary string) ([]Message, error) {
+	q, ok := s.q.(interface {
+		ListMessagesFrom(context.Context, string, string) ([]db.Message, error)
+	})
+	if !ok || summary == "" {
+		return s.List(ctx, sessionID)
+	}
+	return s.decodeHistory(q.ListMessagesFrom(ctx, sessionID, summary))
+}
+func (s *service) decodeHistory(dbMessages []db.Message, err error) ([]Message, error) {
 	if err != nil {
 		return nil, err
 	}

@@ -12,6 +12,10 @@ No [app](interfaces.md), abra Configurações › Integrações para consultar o
 serviços configurados e ativar servidores de linguagem detectados. Para
 gerenciar MCP, use `opcode mcp` ou edite o arquivo global.
 
+Quando vários padrões LSP correspondem ao mesmo arquivo, o observador
+combina os eventos solicitados. `**/go.mod` exige o nome completo e um
+padrão relativo só se aplica dentro da raiz registrada.
+
 ## Servidores encontrados
 
 Configurações › Integrações lista em **Encontrados neste computador** os

@@ -230,6 +230,10 @@ ativo. Uma reinicialização pode interromper tarefas.
 | `/srv/opcode/repos` e `/srv/opcode/tasks` | Clones, worktrees, sessões e resultados |
 
 Guarde backups protegidos das configurações, estado, objetos Git e PostgreSQL.
+Antes de atualizar o host, siga a [migração do histórico](migration.md).
+Confira arquivos de projeto `.approval` antes de restaurar backups antigos.
+Os [backups atuais](operations.md) preservam esses arquivos e excluem os
+tickets de publicação das tarefas.
 O usuário local `opcode-bootstrap` do realm `master` é usado pela automação
 para retomar o provisionamento e alterar o retorno do ChatGPT. Proteja sua
 senha e a porta local. Uma rotação manual deve manter o arquivo de credenciais

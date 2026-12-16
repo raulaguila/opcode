@@ -102,13 +102,8 @@ func ApplyLocal(ctx context.Context, c Config, id, revision string, preview bool
 		return err
 	}
 	p, ok := c.Projects[r.Project]
-	if !ok || p.Publish || r.ID != id || r.Binding != binding(p) || r.State != "review" || r.Revision != revision || len(r.Checks) != len(p.Checks) {
+	if !ok || p.Publish || !r.validMetadata(id) || !r.matches(p) || !r.verified(p, revision) {
 		return fmt.Errorf("requires an unpublished task at its verified revision")
-	}
-	for _, result := range r.Checks {
-		if _, exists := p.Checks[result.Name]; !exists || !result.Passed {
-			return fmt.Errorf("check failed")
-		}
 	}
 	if err := checkGitConfig(ctx, p.Root); err != nil {
 		return err

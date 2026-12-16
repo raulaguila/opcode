@@ -1,6 +1,18 @@
 # Histórico de versões
 
-## Em desenvolvimento — 2026-12-15
+## Em desenvolvimento — 2026-12-16
+
+- [Correções dos 12 achados da auditoria](docs/correcoes-auditoria.md). Nova
+  evidência por rodada, feedback comum ao executor e ao revisor e validação
+  de retestes, aplicação e publicação.
+- [Histórico MCP](docs/migration.md) indexado e paginado com recuperação
+  isolada, deduplicação persistente e leitura de relatórios sob demanda.
+- Bases reutilizáveis durante a inspeção, redução das cópias no resumo,
+  notificações assíncronas e correções de LSP, painel, backup e socket do plugin.
+- Separação dos módulos de configuração, interface, observação de arquivos
+  e ciclo de vida dos comandos. Testes de regressão e `make bench-summary`.
+
+## Desenvolvimento — 2026-12-15
 
 - [Plugin para Codex e Claude Code](docs/local-plugin.md) com catálogo local,
   sessões compartilhadas por ID, inclusão opcional de alterações locais e

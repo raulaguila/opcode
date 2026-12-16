@@ -273,16 +273,27 @@ func (g *generationState) costBudget() error {
 }
 
 func (a *agent) generationMessages(ctx context.Context, sessionID, content string) ([]message.Message, error) {
-	msgs, err := a.messages.List(ctx, sessionID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list messages: %w", err)
-	}
-	if len(msgs) == 0 {
+	msgs, err := a.historySinceSummary(ctx, sessionID)
+	if err == nil && len(msgs) == 0 {
 		go a.generateInitialTitle(ctx, sessionID, content)
 	}
+	return msgs, err
+}
+func (a *agent) historySinceSummary(ctx context.Context, sessionID string) ([]message.Message, error) {
 	saved, err := a.sessions.Get(ctx, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get session: %w", err)
+	}
+	var msgs []message.Message
+	if store, ok := a.messages.(interface {
+		ListFrom(context.Context, string, string) ([]message.Message, error)
+	}); ok && saved.SummaryMessageID != "" {
+		msgs, err = store.ListFrom(ctx, sessionID, saved.SummaryMessageID)
+	} else {
+		msgs, err = a.messages.List(ctx, sessionID)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to list messages: %w", err)
 	}
 	return generationSummaryHistory(msgs, saved.SummaryMessageID), nil
 }

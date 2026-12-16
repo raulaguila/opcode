@@ -46,11 +46,14 @@ func (d *Service) perform(ctx context.Context, t *Task, checksOnly bool) error {
 	if agentErr != nil {
 		return agentErr
 	}
+	if !checksOnly && t.Report != nil && t.Report.Outcome == "completed" {
+		t.Evidence = t.proof()
+	}
 	if err := d.verify(ctx, t); err != nil {
 		return err
 	}
 	t.State = "needs_changes"
-	if t.Report != nil && t.Report.Outcome == "completed" && len(files) > 0 {
+	if t.completed() && len(files) > 0 {
 		if name := d.cfg.Projects[t.Project].Reviewer; name != "" {
 			if err := d.review(ctx, t, name); err != nil {
 				return err
@@ -86,7 +89,7 @@ func (d *Service) verify(ctx context.Context, t *Task) error {
 	if after != t.Revision {
 		t.Revision, t.Files = after, files
 		t.Checks = nil
-		return fmt.Errorf("checks changed the revision; review and rerun checks")
+		return fmt.Errorf("checks changed the revision; request a new implementation")
 	}
 	if !passed {
 		return fmt.Errorf("mandatory checks failed")
@@ -176,8 +179,8 @@ func (d *Service) execute(ctx context.Context, t Task) (*format.Result, error) {
 
 func (d *Service) arguments(t Task) []string {
 	args := []string{"-q", "-f", "json", "--approval", "sandbox", "--mode", "execute", "--task-kind", "change", "--max-seconds", strconv.Itoa(d.cfg.Timeout), "--max-steps", strconv.Itoa(d.cfg.MaxSteps), "--max-cost", strconv.FormatFloat(d.cfg.MaxCost, 'g', -1, 64)}
-	if t.Report != nil && t.Report.SessionID != "" {
-		args = append(args, "--resume="+t.Report.SessionID)
+	if t.Session != "" {
+		args = append(args, "--resume="+t.Session)
 	}
 	for _, s := range t.Request.Targets {
 		args = append(args, "--target="+s)
@@ -191,6 +194,6 @@ func (d *Service) arguments(t Task) []string {
 	return args
 }
 func prompt(t Task) string {
-	body, _ := json.Marshal(t.Request)
-	return "Implement this coding task in the current worktree. Respect the supplied acceptance criteria. Run the named checks. Leave changes for independent review. Do not commit or publish.\n" + string(body) + "\nReview feedback: " + t.Feedback
+	body, _ := json.Marshal(t.contract())
+	return "Implement this coding task in the current worktree. Respect the supplied acceptance criteria. Run the named checks. Leave changes for independent review. Do not commit or publish.\n" + string(body)
 }

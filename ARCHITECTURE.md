@@ -50,6 +50,28 @@ corresponde à árvore, enquanto `commit` identifica o commit produzido depois.
 O comando local de aprovação vincula a operação ao estado, revisão e destino.
 Somente a branch `opcode/<task_id>` pode ser criada e enviada ao origin.
 
+- `attempt.go` define o contrato da rodada usado tanto pelo executor quanto
+  pelo revisor. `evidence` é o SHA-256 de ID, contrato com rodada e feedback e
+  revisão. É um vínculo de consistência, sem função de assinatura. A autorização
+  local continua independente. Uma nova rodada conserva a sessão e arquiva o
+  relatório disponível em `history/round-NN.json`.
+- `catalog.go` mantém índices por ID, projeto e chave de requisição. Listas
+  ordenadas por atualização atendem a paginação. O host valida os arquivos
+  na inicialização, retém metadados e lê os detalhes sob demanda. A identidade
+  da raiz e a política de validação têm hashes próprios. Limites, notas e
+  roteamento do modelo ficam fora do vínculo de validação.
+- `snapshots.go` mantém até 16 bases emitidas pelo host, segregadas por
+  projeto, com até 512 KiB estimados de caminhos por base. A admissão repete a
+  consulta de idempotência dentro do mutex depois de executar o Git fora dele.
+  Na retomada, compara o estado anterior antes de reenfileirar.
+- `notices.go` isola o envio assinado numa fila de 32 posições. A fila do
+  executor não aguarda a resposta do webhook. Consulte [operação](docs/operations.md)
+  para o tratamento de falhas, recuperação e limites.
+- `cmd/application.go` controla configuração, conexão, sinais e encerramento
+  comuns a `app` e `serve`. Cada comando cuida de sua interface e autenticação.
+  A aplicação guarda a raiz inicial. Configurações dinâmicas continuam no
+  serviço de configuração, separado em carregamento, padrões e validação.
+
 ## Limites e dependências
 
 O agente consome a interface `provider.Provider`. Adaptadores privados convertem mensagens, ferramentas e streams de cada protocolo; `apiTransport` concentra HTTP e reenvios. Os SDKs de geração foram removidos. Bibliotecas de autenticação/assinatura de nuvem e a biblioteca MCP permanecem.
@@ -264,6 +286,12 @@ quando já há uma resposta posterior no mesmo turno.
 
 ## Interfaces: terminal e app
 
+O desktop separa rotas, sessões, modelos, conexões, preferências e busca de
+arquivos. No navegador, `screens.js` fornece a estrutura dos diálogos e o
+contexto de tela. Cada componente expõe os controles públicos necessários.
+`startup.js` inicia a consulta ao servidor depois que todas as telas carregam.
+O teste JavaScript segue a ordem dos scripts em `index.html`.
+
 - A CLI (`cmd/root.go`, `internal/app/console.go`) separa o resultado em stdout
   do progresso em stderr. Com `-f json` reconhecido, falhas de inicialização
   também produzem um relatório v1. Depois que a execução entrega o relatório,
@@ -452,6 +480,10 @@ transporte e execução. Comparação distingue zero de observação ausente.
 
 ## Processos LSP
 
+O observador separa registro, pré-carga, padrões e entrega de eventos. O
+matcher usa `doublestar`, restringe padrões relativos à raiz registrada e
+une as máscaras de todos os registros correspondentes antes do despacho.
+
 O cliente LSP drena stderr com buffer fixo de 4 KiB, inclusive linhas enormes, sem reter
 ou registrar o conteúdo. `StderrStatus()` contém apenas bytes/estado em memória.
 O executável é verificado antes do wrapper de sandbox; avisos de ausência são
@@ -495,7 +527,7 @@ resultados revalidam política e hash antes de sair. O índice continua navegaç
 sem fornecer evidência de leitura para edição ou citação. Redatores preparados
 pertencem à operação; a saída de `SecureTool` captura credenciais novamente.
 
-O app edita conexões em `internal/desktop/web/screens.js` e usa a API local.
+O app edita conexões em `internal/desktop/web/connections.js` e usa a API local.
 A persistência da configuração e o acesso ao cofre ficam no backend.
 
 ## Correções da auditoria de integridade

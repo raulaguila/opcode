@@ -2,6 +2,7 @@ package delegation
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net"
@@ -17,6 +18,33 @@ import (
 	"github.com/raulaguila/opcode/internal/localstate"
 )
 
+// PluginSocket preserves existing paths when possible. For long project
+// names use a per-user private directory and a 128-bit digest of stateDir.
+func PluginSocket(state, home string) (string, error) {
+	addr := filepath.Join(state, "plugin.sock")
+	if len(addr) < 108 {
+		return addr, nil
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(state)))
+	addr = filepath.Join(home, ".opcode", "sockets", fmt.Sprintf("%x.sock", sum[:16]))
+	if !filepath.IsAbs(home) || len(addr) >= 108 {
+		return "", fmt.Errorf("plugin socket exceeds 107 bytes; use a shorter private stateDir")
+	}
+	return addr, nil
+}
+func privatePluginDirectory(dir string) error {
+	root, err := localstate.OpenPrivateRoot(dir, true)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Stat(".")
+	if err != nil || info.Mode().Perm()&0077 != 0 {
+		return fmt.Errorf("plugin state and socket directories must be private (0700)")
+	}
+	return nil
+}
+
 // Each chat has a separate stdio session. A private Unix socket lets both
 // clients talk to the same task owner without taking a second state lock.
 func LocalPlugin(ctx context.Context, path string, host bool) error {
@@ -27,18 +55,21 @@ func LocalPlugin(ctx context.Context, path string, host bool) error {
 	if err != nil {
 		return err
 	}
-	root, err := localstate.OpenPrivateRoot(c.State, true)
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	info, err := root.Stat(".")
-	root.Close()
-	if err != nil || info.Mode().Perm()&0077 != 0 {
-		return fmt.Errorf("plugin state must be private")
+	addr, err := PluginSocket(c.State, home)
+	if err != nil {
+		return err
 	}
-	addr := filepath.Join(c.State, "plugin.sock")
-	if len(addr) >= 108 {
-		return fmt.Errorf("plugin state path too long for a Unix socket")
+	if err := privatePluginDirectory(c.State); err != nil {
+		return err
+	}
+	if filepath.Dir(addr) != c.State {
+		if err := privatePluginDirectory(filepath.Dir(addr)); err != nil {
+			return err
+		}
 	}
 	if host {
 		return servePlugin(ctx, c, addr)

@@ -14,6 +14,11 @@ cliente pode revisar a mesma tarefa pelo ID. O operador escolhe os projetos,
 se inclui mudanças locais e quando aplicar o diff. O [servidor dedicado](docs/installation-server.md)
 é opcional para uso remoto.
 
+O cliente pode fixar a base para inspecionar arquivos em várias chamadas.
+Cada pedido de correção invalida a conclusão anterior. O executor e o
+revisor opcional recebem o mesmo contrato e feedback da rodada. O histórico
+continua disponível ao ajustar limites de operação.
+
 O usuário pode continuar uma conversa por ID ou retomar a última elegível,
 enfileirar pedidos sem perder o rascunho e decidir cada aprovação pelo pedido
 correspondente. Em automação, o relatório JSON inclui o custo da sessão e

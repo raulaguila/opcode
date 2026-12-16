@@ -2,6 +2,7 @@
 const el = id => document.getElementById(id)
 const show = (id, value) => { el(id).textContent = value }
 const fail = err => show('message', err.message)
+let generation = 0
 let token = '', selected = '', data, current, pending = false
 async function api(path, body) {
   const headers = {Authorization: 'Bearer ' + token}
@@ -21,13 +22,25 @@ function button(id, label, fn) {
   el(id).append(b)
   return b
 }
+function visible(t) {
+  return (!el('project').value || el('project').value === t.project) &&
+    (!el('client').value || el('client').value === t.client)
+}
+function clearDetail(title = '') {
+  generation++
+  current = ''
+  show('actions', ''); show('diff', ''); show('summary', ''); show('title', title)
+}
 function list() {
   show('list', '')
-  for (const t of data.tasks) {
-    if (el('project').value && el('project').value !== t.project) continue
-    if (el('client').value && el('client').value !== t.client) continue
+  const rows = data.tasks.filter(visible)
+  if (!rows.some(t => t.task_id === selected)) {
+    selected = ''
+    clearDetail()
+  }
+  for (const t of rows) {
     const b = button('list', t.project+'  ·  '+t.state+'\n'+t.task_id.slice(0,8)+'  /  '+(t.client||'—')+'  /  R'+t.round,
-      () => { selected = t.task_id; current = ''; list(); return detail(t) })
+      () => { if (visible(t)) { selected = t.task_id; current = ''; list(); return detail(t) } })
     if (selected === t.task_id) b.className = 'selected'
   }
 }
@@ -40,8 +53,11 @@ async function action(body) {
 async function detail(item) {
   const id = item.task_id
   if (current === item.updated) return
-  show('actions', ''); show('diff', ''); show('summary', ''); show('title', 'Carregando…')
+  clearDetail('Carregando…')
+  const ticket = generation
+  const active = () => ticket === generation && selected === id && visible(item)
   const t = await api('task?id='+id)
+  if (!active()) return
   let diff = '', revision = t.revision, offset = 0
   if (t.state === 'interrupted') {
     const paused = await api('inspect?id='+id)
@@ -50,19 +66,20 @@ async function detail(item) {
   } else if (revision) {
     do {
       const page = await api('diff?id='+id+'&offset='+offset)
+      if (!active()) return
       if (page.revision !== revision) throw new Error('Revisão mudou. Atualizando…')
       diff += page.text
       offset = page.next_offset
     } while (offset)
   }
-  if (selected !== id) return
+  if (!active() || t.task_id !== id || !visible(t)) return
   current = t.updated
   show('title', t.request.objective)
   show('summary', JSON.stringify(t, null, 2))
   show('diff', diff)
   show('actions', '')
   const add = (verb, label, hash) => button('actions', label, () => {
-    if (confirm(label+'?\n'+id+'\n'+(hash||''))) return action({id, action:verb, revision:hash})
+    if (active() && confirm(label+'?\n'+t.project+' / '+id+'\n'+(hash||''))) return action({id, action:verb, revision:hash})
   })
   if (['queued','running'].includes(t.state)) add('cancel','Cancelar tarefa')
   if (t.state === 'interrupted') add('resume','Retomar nesta revisão',revision)
@@ -81,6 +98,7 @@ async function refresh() {
     show('machine', 'Carga de CPU  '+data.load.slice(0,3).join(' / ')+'\n'+data.memory.join('\n')+'\nGPU  '+(data.gpu||'indisponível'))
     show('models', data.models?.map(m => m.name).join('\n') || 'Sem modelos ou indisponível')
     show('events', (data.events||[]).map(t => [t.updated,t.project,t.task_id,t.state].join('  ')).reverse().join('\n'))
+    show('unavailable', data.unavailable_tasks?.length ? 'Tarefas indisponíveis. Verifique o armazenamento. ' + data.unavailable_tasks.join(', ') : '')
     options('model',data.profiles,'Automático',data.preferred)
     options('project',data.projects.map(p => p.project),'Todos')
     options('client',[...new Set(data.tasks.map(t => t.client).filter(Boolean))],'Todos')

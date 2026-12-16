@@ -4,7 +4,9 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import vm from "node:vm";
 
-const script = new vm.Script(readFileSync(new URL("./web/app.js", import.meta.url), "utf8"), { filename: "app.js" });
+const html = readFileSync(new URL("./web/index.html", import.meta.url), "utf8");
+const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map(([, filename]) =>
+  new vm.Script(readFileSync(new URL("./web/" + filename, import.meta.url), "utf8"), { filename }));
 
 // Run the actual client with startup suspended at /api/state.
 function client() {
@@ -15,7 +17,7 @@ function client() {
     window: events, matchMedia: () => events, location: { hash: "" },
     setInterval() {}, fetch: () => new Promise(() => {}),
   });
-  script.runInContext(app);
+  for (const script of scripts) script.runInContext(app);
   app.render = app.renderFrame = () => {};
   app.selectSession("s");
   return { app, input, view: vm.runInContext("view", app) };

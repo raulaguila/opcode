@@ -4,13 +4,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 
-	"github.com/raulaguila/opcode/internal/app"
-	"github.com/raulaguila/opcode/internal/config"
-	"github.com/raulaguila/opcode/internal/db"
 	"github.com/raulaguila/opcode/internal/desktop"
 	"github.com/spf13/cobra"
 )
@@ -37,54 +32,36 @@ func init() { rootCmd.AddCommand(newAppCommand()) }
 
 func runApp(c *cobra.Command, cwd string, noOpen bool) error {
 	c.SilenceUsage = true
-	if cwd == "" {
-		cwd = "."
-	}
-	root, err := filepath.Abs(cwd)
-	if err != nil {
-		return err
-	}
-	if _, err := config.Load(root, false); err != nil {
-		return err
-	}
-	conn, err := db.Connect()
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	ctx, cancel := signal.NotifyContext(c.Context(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	application, err := app.New(ctx, conn)
-	if err != nil {
-		return err
-	}
-	defer application.Shutdown()
-	service, err := desktop.New(application)
-	if err != nil {
-		return err
-	}
-	listener, url, err := service.Listen()
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	// The address carries this run's key; it opens the app and nothing else.
-	fmt.Fprintf(c.OutOrStdout(), "opcode app em %s\nCtrl+C encerra.\n", url)
-	if noOpen || !nativeWindowAvailable {
-		if !noOpen {
-			openWindow(url)
+	return withApplication(c, cwd, func(r applicationRun) error {
+		ctx, application := r.ctx, r.application
+		cancel := r.cancel
+		service, err := desktop.New(application)
+		if err != nil {
+			return err
 		}
-		return service.Serve(ctx, listener)
-	}
-	// The native window runs on this thread; the server answers it from another.
-	served := make(chan error, 1)
-	go func() { served <- service.Serve(ctx, listener) }()
-	windowErr := nativeWindow(ctx, url)
-	cancel() // closing the window ends the app
-	if err := <-served; err != nil {
-		return err
-	}
-	return windowErr
+		listener, url, err := service.Listen()
+		if err != nil {
+			return err
+		}
+		defer listener.Close()
+		// The address carries this run's key; it opens the app and nothing else.
+		fmt.Fprintf(c.OutOrStdout(), "opcode app em %s\nCtrl+C encerra.\n", url)
+		if noOpen || !nativeWindowAvailable {
+			if !noOpen {
+				openWindow(url)
+			}
+			return service.Serve(ctx, listener)
+		}
+		// The native window runs on this thread; the server answers it from another.
+		served := make(chan error, 1)
+		go func() { served <- service.Serve(ctx, listener) }()
+		windowErr := nativeWindow(ctx, url)
+		cancel() // closing the window ends the app
+		if err := <-served; err != nil {
+			return err
+		}
+		return windowErr
+	})
 }
 
 // openWindow prefers a Chromium app window (no tabs or address bar) and

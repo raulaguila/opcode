@@ -49,3 +49,32 @@ ORDER BY created_at DESC,sequence DESC`
 	}
 	return items, rows.Err()
 }
+
+// ListMessagesFrom reads authoritative provider history. A missing or
+// cross-session summary must never cause earlier messages to disappear.
+func (q *Queries) ListMessagesFrom(ctx context.Context, session, summary string) ([]Message, error) {
+	const query = `SELECT id,session_id,role,parts,model,created_at,updated_at,finished_at
+ FROM messages WHERE session_id=? AND (created_at,rowid) >=
+ (SELECT created_at,rowid FROM messages WHERE session_id=? AND id=?)
+ ORDER BY created_at,rowid`
+	rows, err := q.query(ctx, nil, query, session, session, summary)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []Message
+	for rows.Next() {
+		var m Message
+		if err := rows.Scan(&m.ID, &m.SessionID, &m.Role, &m.Parts, &m.Model, &m.CreatedAt, &m.UpdatedAt, &m.FinishedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return q.ListMessagesBySession(ctx, session)
+	}
+	return result, nil
+}

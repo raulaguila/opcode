@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/charmbracelet/x/term"
 	"maps"
 	"os"
 	"slices"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/charmbracelet/x/term"
 
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/db"
@@ -31,6 +32,7 @@ import (
 )
 
 type App struct {
+	workspace       string
 	InitialContract *workflow.Contract
 	// HeadlessApproval and MaxCost bound a non-interactive run.
 	HeadlessApproval permission.ApprovalPolicy
@@ -62,21 +64,23 @@ func New(ctx context.Context, conn *sql.DB) (*App, error) {
 	q := db.New(conn)
 	sessions := session.NewService(q)
 	tools.AdoptDetectedChecks(ctx)
-	messages := message.NewService(q, message.WithSearchIndex(config.Get().Data.Directory, config.WorkingDirectory(), tools.RedactCredentials))
+	cfg := config.Get()
+	messages := message.NewService(q, message.WithSearchIndex(cfg.Data.Directory, cfg.WorkingDir, tools.RedactCredentials))
 
 	app := &App{
+		workspace:   cfg.WorkingDir,
 		Sessions:    sessions,
 		Messages:    messages,
 		Permissions: permission.NewPermissionService(),
 		LSPClients:  make(map[string]*lsp.Client),
 		Processes:   tools.NewProcessManager(),
-		Workflows:   workflow.New(conn, config.WorkingDirectory(), workflow.Mode(config.Get().Runtime.Defaults().Mode)),
+		Workflows:   workflow.New(conn, cfg.WorkingDir, workflow.Mode(cfg.Runtime.Defaults().Mode)),
 		Questions:   interaction.NewQuestions(),
 	}
 
 	// Initialize theme based on configuration
 
-	if trimmed, err := shell.TrimCommandCache(config.WorkingDirectory()); err != nil {
+	if trimmed, err := shell.TrimCommandCache(cfg.WorkingDir); err != nil {
 		logging.Warn("Command cache could not be trimmed", "error", err)
 	} else if trimmed {
 		logging.Info("Command cache was over its limit and has been emptied")
@@ -88,7 +92,7 @@ func New(ctx context.Context, conn *sql.DB) (*App, error) {
 	app.initLSPClients(ctx)
 
 	app.CoderAgent = newConfigurableCoder(ctx, app)
-	if config.Get().Agents[config.AgentCoder].Model != "" {
+	if cfg.Agents[config.AgentCoder].Model != "" {
 		if err := app.ConfigureCoderAgent(); err != nil {
 			app.Shutdown()
 			return nil, err
@@ -169,19 +173,7 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 		c.run(consoleCtx)
 	}
 
-	var done <-chan agent.AgentEvent
-	if control, ok := a.CoderAgent.(agent.AuditControl); ok && agent.IsAuditCommand(prompt) {
-		done, err = control.Audit(ctx, sess.ID)
-	} else if skill, ok := strings.CutPrefix(strings.TrimSpace(prompt), "/skill "); ok {
-		control, ok := a.CoderAgent.(agent.ExtensionControl)
-		if !ok {
-			return failed(sess.ID, errors.New("skills are not available"))
-		}
-		name, args, _ := strings.Cut(strings.TrimSpace(skill), " ")
-		done, _, err = control.InvokeSkill(ctx, sess.ID, name, strings.TrimSpace(args))
-	} else {
-		done, err = a.CoderAgent.Run(ctx, sess.ID, prompt)
-	}
+	done, err := a.startRun(ctx, sess.ID, prompt)
 	if err != nil {
 		return failed(sess.ID, fmt.Errorf("failed to start the agent: %w", err))
 	}
@@ -190,24 +182,9 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	if !ok {
 		return failed(sess.ID, errors.New("agent stopped without a result"))
 	}
-	report, exit := finalReport(result, sess.ID), error(nil)
-	// The last usage event can still be buffered when the agent finishes.
-	// Decide the exit code from the same persisted cost printed in the report.
+	report := finalReport(result, sess.ID)
 	a.recordAutonomy(ctx, sess.ID, &report)
-	switch {
-	case overBudget.Load() || a.MaxCost > 0 && report.Cost > a.MaxCost:
-		report.Outcome, report.Error = "cost_limit", fmt.Sprintf("cost limit of $%.2f reached; session %s kept", a.MaxCost, sess.ID)
-		exit = &ExitError{Code: 3, Err: errors.New(report.Error)}
-	case errors.Is(result.Error, context.Canceled) || errors.Is(result.Error, agent.ErrRequestCancelled):
-		logging.Info("Agent processing cancelled", "session_id", sess.ID)
-		report.Outcome, report.Error = "cancelled", "cancelled"
-		exit = &ExitError{Code: 130, Err: errors.New("cancelled")}
-	case result.Error != nil:
-		report.Outcome, report.Error = "error", result.Error.Error()
-		exit = fmt.Errorf("agent processing failed: %w", result.Error)
-	case report.Outcome == "partial" || report.Outcome == "blocked":
-		exit = &ExitError{Code: 2} // the reply printed; the task did not finish
-	}
+	exit := a.runOutcome(result, sess.ID, &report, overBudget.Load())
 	a.addWorkflowReport(ctx, sess.ID, &report)
 	report.DurationMS = time.Since(started).Milliseconds()
 	// A failed run says why on stderr; automation reading JSON gets the report too.
@@ -226,7 +203,7 @@ func (a *App) configureRunApproval(sessionID string, autoApprove bool) error {
 		a.Permissions.AutoApproveSession(sessionID)
 	}
 	if policies, ok := a.Permissions.(permission.ApprovalPolicies); ok && a.HeadlessApproval != "" {
-		return policies.SetApprovalPolicy(sessionID, a.HeadlessApproval, config.WorkingDirectory())
+		return policies.SetApprovalPolicy(sessionID, a.HeadlessApproval, a.Workspace())
 	}
 	return nil
 }
@@ -395,4 +372,51 @@ func (a *App) addWorkflowReport(ctx context.Context, id string, report *format.R
 			report.Checks = latestChecks(task.Validation)
 		}
 	}
+}
+
+// Workspace is fixed at startup even when preferences are reloaded.
+func (a *App) Workspace() string {
+	if a.workspace != "" {
+		return a.workspace
+	}
+	if cfg := config.Get(); cfg != nil {
+		return cfg.WorkingDir
+	}
+	return ""
+}
+
+func (a *App) startRun(ctx context.Context, sessionID, prompt string) (<-chan agent.AgentEvent, error) {
+	if control, ok := a.CoderAgent.(agent.AuditControl); ok && agent.IsAuditCommand(prompt) {
+		return control.Audit(ctx, sessionID)
+	}
+	if skill, ok := strings.CutPrefix(strings.TrimSpace(prompt), "/skill "); ok {
+		control, ok := a.CoderAgent.(agent.ExtensionControl)
+		if !ok {
+			return nil, errors.New("skills are not available")
+		}
+		name, args, _ := strings.Cut(strings.TrimSpace(skill), " ")
+		done, _, err := control.InvokeSkill(ctx, sessionID, name, strings.TrimSpace(args))
+		return done, err
+	}
+	return a.CoderAgent.Run(ctx, sessionID, prompt)
+}
+
+// The last usage event can still be buffered. Check the persisted cost too.
+func (a *App) runOutcome(result agent.AgentEvent, sessionID string, report *format.Result, overBudget bool) error {
+	var exit error
+	switch {
+	case overBudget || a.MaxCost > 0 && report.Cost > a.MaxCost:
+		report.Outcome, report.Error = "cost_limit", fmt.Sprintf("cost limit of $%.2f reached; session %s kept", a.MaxCost, sessionID)
+		exit = &ExitError{Code: 3, Err: errors.New(report.Error)}
+	case errors.Is(result.Error, context.Canceled) || errors.Is(result.Error, agent.ErrRequestCancelled):
+		logging.Info("Agent processing cancelled", "session_id", sessionID)
+		report.Outcome, report.Error = "cancelled", "cancelled"
+		exit = &ExitError{Code: 130, Err: errors.New("cancelled")}
+	case result.Error != nil:
+		report.Outcome, report.Error = "error", result.Error.Error()
+		exit = fmt.Errorf("agent processing failed: %w", result.Error)
+	case report.Outcome == "partial" || report.Outcome == "blocked":
+		exit = &ExitError{Code: 2} // the reply printed; the task did not finish
+	}
+	return exit
 }

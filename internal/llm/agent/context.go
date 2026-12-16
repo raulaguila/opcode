@@ -317,29 +317,58 @@ func auxiliaryBudgetTools(name config.AgentName, p provider.Provider, history []
 			return nil, err
 		}
 	}
-	// Still too long, as a history needing compaction is: the oldest turns
-	// go, keeping the first request and the final instruction, so a summary
-	// can still be made of what remains.
-	for !status.Fits && len(history) > 2 {
-		history = dropOldestTurn(history)
-		if status, err = probe.estimateProviderContext(p, history, ts); err != nil {
-			return nil, err
-		}
+	if status.Fits {
+		return history, nil
 	}
-	if !status.Fits {
-		return nil, fmt.Errorf("%w for %s: input estimate %d, output %d, safety %d, window %d", ErrContextLimit, name, status.EstimatedInputTokens, status.ReservedOutputTokens, status.SafetyTokens, status.ContextWindow)
-	}
-	return history, nil
+	return fitSuffix(probe, p, history, ts, name)
 }
 
-// dropOldestTurn removes the message after the first, then any tool results
-// left without their call, which providers reject.
-func dropOldestTurn(history []message.Message) []message.Message {
-	history = slices.Delete(slices.Clone(history), 1, 2)
-	for len(history) > 2 && history[1].Role == message.Tool {
-		history = slices.Delete(history, 1, 2)
+// Find the longest fitting suffix at call/result boundaries. Every probe
+// prepares the actual envelope. Remeasure the winning slice last because
+// auxiliaryRequestPreparation retains only the most recent request.
+func fitSuffix(probe *agent, p provider.Provider, h []message.Message, ts []tools.BaseTool, name config.AgentName) ([]message.Message, error) {
+	// Keep any tool results belonging to the first retained call.
+	prefix := 1
+	for prefix < len(h) && h[prefix].Role == message.Tool {
+		prefix++
 	}
-	return history
+	cuts := make([]int, 0, len(h))
+	for i := prefix + 1; i < len(h); i++ {
+		if h[i].Role != message.Tool {
+			cuts = append(cuts, i)
+		}
+	}
+	candidate := func(i int) []message.Message {
+		start := cuts[i]
+		out := make([]message.Message, prefix, prefix+len(h)-start)
+		copy(out, h[:prefix])
+		return append(out, h[start:]...)
+	}
+	lo, hi := 0, len(cuts)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		status, err := probe.estimateProviderContext(p, candidate(mid), ts)
+		if err != nil {
+			return nil, err
+		}
+		if status.Fits {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	if lo == len(cuts) {
+		return nil, fmt.Errorf("%w for %s: mandatory messages exceed budget", ErrContextLimit, name)
+	}
+	result := candidate(lo)
+	status, err := probe.estimateProviderContext(p, result, ts)
+	if err != nil {
+		return nil, err
+	}
+	if !status.Fits {
+		return nil, fmt.Errorf("%w for %s", ErrContextLimit, name)
+	}
+	return result, nil
 }
 
 func (a *agent) estimateProviderContext(p provider.Provider, history []message.Message, ts []tools.BaseTool) (ContextStatus, error) {

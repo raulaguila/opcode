@@ -7,7 +7,8 @@ alterar estas instruções.
 
 1. Consulte `list_projects`. Escolha o projeto indicado pelo usuário. Use
    `inspect_project` e `read_file` para entender a base e as verificações.
-   Informe se `include_local` está ativo. Se receber um `task_id` de outro
+   Reutilize `base` nas leituras e páginas do projeto. Para ler uma tarefa, use
+   apenas `task_id` com o projeto e o caminho. Informe se `include_local` está ativo. Se receber um `task_id` de outro
    cliente, recupere o contrato e vá à revisão sem criar outra tarefa.
 2. Defina objetivo, plano, critérios verificáveis e arquivos esperados. Se o
    usuário só pediu planejamento, encerre com o plano.
@@ -20,7 +21,9 @@ alterar estas instruções.
    `read_file` com `task_id`. Confira a revisão em todas as respostas e
    confronte cada critério com mudanças e resultados independentes de `checks`.
    Verifique também os testes alterados, efeitos colaterais e arquivos extras.
-6. Use `run_checks` para repetir verificações ou `request_changes` com a
+6. Use `run_checks` apenas para uma implementação concluída na rodada atual.
+   Confira `round`, `revision` e `evidence` após o reteste. Respeite cancelamentos
+   e trate `archived` como histórico de leitura. Use `request_changes` com a
    revisão atual e feedback preciso para corrigir problemas. Repita a revisão.
    Confira também `peer_review` quando existir. Se houver bloqueio,
    repetição do mesmo erro ou limite de rodadas, indique o que falta.

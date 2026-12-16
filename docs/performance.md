@@ -22,6 +22,18 @@ Ao adicionar um caso, copie o arquivo de benchmark para a revisão anterior.
 Preserve os logs brutos e a identificação dos commits. O comando
 `make bench-compile` verifica a compilação dos pacotes antes de medir.
 
+## Histórico de delegação e preparação do resumo
+
+Execute `make bench-summary` para medir 64, 128, 256 e 512 mensagens de 512
+bytes com janela de 8.192 tokens, reserva de 1.024, três operações e três
+repetições. Esse alvo independente mantém a comparação pareada anterior
+intacta. `B/op` soma alocações da operação e não representa RSS.
+
+O [comparativo da auditoria](correcoes-auditoria.md) separa memória do
+host, alocações de contexto e leituras com uma base já inspecionada. O
+índice reduz a retenção do histórico. A abertura continua lendo os arquivos
+de estado e a primeira conversão de um registro antigo também escreve em disco.
+
 ## Histórico incremental e revisão de código
 
 Para medir separadamente o custo da página completa e da atualização sem

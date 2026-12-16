@@ -1,8 +1,24 @@
 # Compatibilidade da mudança para Opcode
 
 O [serviço MCP](mcp-server.md) é opcional e usa um arquivo de configuração
-próprio. A instalação existente continua funcionando sem migração. Reserve
-um estado novo para a delegação, separado do banco e do HOME pessoais.
+próprio. Reserve um estado novo para a delegação, separado do banco e do HOME pessoais.
+
+## Atualizar o histórico de delegação
+
+1. Termine as tarefas em curso e feche os clientes. Pare o host e preserve
+   uma cópia privada da configuração, do estado e dos repositórios.
+2. Inicie a nova versão com o mesmo registro dos projetos. O host converte
+   registros antigos com vínculo exato e cria `request.json`. Projetos
+   antigos com configuração divergente precisam da configuração original
+   para identificar a raiz com segurança.
+3. Verifique `list_projects` e `list_tasks` antes de mudar limites ou notas.
+   Revisões sem evidência da rodada aparecem como `needs_changes` e exigem
+   uma nova implementação antes da aplicação ou do commit. Consulte a
+   [recuperação](operations.md#histórico-e-recuperação) para UUIDs indisponíveis.
+4. Para voltar ao binário anterior, restaure a cópia compatível com ele em
+   ambiente isolado e confira se há trabalho posterior a preservar.
+
+## Servidor dedicado
 
 O [instalador automático](installation-server.md) é para máquinas dedicadas
 novas. Para migrar uma URL remota anterior, publique em 443 e atualize em

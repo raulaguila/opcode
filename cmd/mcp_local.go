@@ -53,6 +53,10 @@ func newMCPInitCommand() *cobra.Command {
 	return c
 }
 
+func localProject(root, check string, local bool) delegation.Project {
+	return delegation.Project{Root: root, IncludeLocal: local, Checks: map[string]config.CheckConfig{"test": {Command: check, Timeout: 120000}}}
+}
+
 func initLocal(ctx context.Context, dir, root, id, model, check string, local bool) (string, error) {
 	if !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`).MatchString(id) || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,149}$`).MatchString(model) {
 		return "", fmt.Errorf("invalid project or model")
@@ -64,7 +68,7 @@ func initLocal(ctx context.Context, dir, root, id, model, check string, local bo
 	server := filepath.Join(dir, "server.json")
 	agent := filepath.Join(dir, "agent.json")
 	cfg := delegation.Config{State: filepath.Join(dir, "tasks"), Agent: agent, Projects: map[string]delegation.Project{
-		id: {Root: root, IncludeLocal: local, Checks: map[string]config.CheckConfig{"test": {Command: check, Timeout: 120000}}}}}
+		id: localProject(root, check, local)}}
 	parent, err := localstate.OpenPrivateRoot(filepath.Dir(dir), true)
 	if err != nil {
 		return "", err
@@ -150,23 +154,7 @@ func newPluginAddCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if _, ok := cfg.Projects[id]; ok || cfg.OAuth != nil {
-			return fmt.Errorf("use an unused ID and a local plugin configuration")
-		}
-		root, err := os.Getwd()
-		if err != nil {
-			return err
-		}
-		if rel, err := filepath.Rel(root, abs); err != nil || filepath.IsLocal(rel) {
-			return fmt.Errorf("configuration must be outside the checkout")
-		}
-		for _, p := range cfg.Projects {
-			if p.Root == root {
-				return fmt.Errorf("project already registered")
-			}
-		}
-		cfg.Projects[id] = delegation.Project{Root: root, IncludeLocal: local, Checks: map[string]config.CheckConfig{"test": {Command: check, Timeout: 120000}}}
-		if err := cfg.ValidateInstallation(c.Context()); err != nil {
+		if err := registerLocalProject(c.Context(), &cfg, abs, id, check, local); err != nil {
 			return err
 		}
 		if err := localstate.Write(abs, cfg, 1<<20); err != nil {
@@ -182,4 +170,31 @@ func newPluginAddCommand() *cobra.Command {
 	_ = c.MarkFlagRequired("project")
 	_ = c.MarkFlagRequired("check")
 	return c
+}
+
+func registerLocalProject(ctx context.Context, cfg *delegation.Config, abs, id, check string, local bool) error {
+	if _, ok := cfg.Projects[id]; ok || cfg.OAuth != nil {
+		return fmt.Errorf("use an unused ID and a local plugin configuration")
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if rel, err := filepath.Rel(root, abs); err != nil || filepath.IsLocal(rel) {
+		return fmt.Errorf("configuration must be outside the checkout")
+	}
+	for _, p := range cfg.Projects {
+		if p.Root == root {
+			return fmt.Errorf("project already registered")
+		}
+	}
+	cfg.Projects[id] = localProject(root, check, local)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	if _, err := delegation.PluginSocket(cfg.State, home); err != nil {
+		return err
+	}
+	return cfg.ValidateInstallation(ctx)
 }

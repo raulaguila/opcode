@@ -70,6 +70,9 @@ func (o pluginOptions) install(c *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	if _, err = delegation.PluginSocket(cfg.State, home); err != nil {
+		return err
+	}
 	if err = cfg.ValidateInstallation(c.Context()); err != nil {
 		return err
 	}
@@ -104,7 +107,11 @@ func (o pluginOptions) prepare(c *cobra.Command, home string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return initLocal(c.Context(), filepath.Join(home, ".local", "share", "opcode", "delegation", o.id), cwd, o.id, o.model, o.check, o.local)
+	dir := filepath.Join(home, ".local", "share", "opcode", "delegation", o.id)
+	if _, err := delegation.PluginSocket(filepath.Join(dir, "tasks"), home); err != nil {
+		return "", err
+	}
+	return initLocal(c.Context(), dir, cwd, o.id, o.model, o.check, o.local)
 }
 
 func writeCatalog(root, exe, path string) error {

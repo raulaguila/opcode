@@ -2,8 +2,10 @@
 
 Em [tarefas MCP](mcp-server.md), o cliente fornece o plano e os critérios.
 O servidor cria um contrato `change` em `execute` com aprovação `sandbox`.
-`request_changes` retoma a sessão disponível e `run_checks` revalida a árvore
-sem consumir uma nova chamada ao modelo.
+`request_changes` retoma a sessão disponível com o feedback da nova rodada.
+`run_checks` exige uma implementação concluída na árvore atual. O reteste
+dispensa o executor de código e volta a consultar o revisor opcional quando
+os checks passam. Uma correção cancelada não pode herdar o resultado anterior.
 
 ## Uso
 

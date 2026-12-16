@@ -5,6 +5,21 @@ transações, persistência, contexto, extensões e fluxos da interface. As aval
 com um modelo real medem outra coisa: se esse modelo consegue cumprir os
 critérios de uma tarefa usando a aplicação. Um resultado não substitui o outro.
 
+## Correções da auditoria — 16/12/2026
+
+Consulte [resultados por achado](correcoes-auditoria.md). A suíte Go cobre
+a revalidação de evidência, migração, isolamento de registros inválidos,
+paginação, webhook lento, pedidos simultâneos, recuperação a partir de um
+resumo, padrões LSP e limites do socket. `make test-desktop` executa também
+o teste do painel com DOM simulado. `make test-installer` verifica a
+restauração em diretórios descartáveis, com tar real e Compose simulado.
+
+`make test-mcp` usa também um projeto com ID de 64 caracteres, leituras
+fixadas pela base entre dois clientes e um reteste após o pedido de correção.
+`make bench-summary` mede a preparação de contexto em quatro tamanhos
+sem inferência. O teste funcional limita o número de preparações e confirma
+que somente a última requisição medida é enviada.
+
 ## Plugin local e operação — 15/12/2026
 
 - `make quality test-mcp` cobre análise estática, Go, integração com detector de

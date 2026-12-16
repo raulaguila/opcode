@@ -109,6 +109,11 @@ e um pedido delimitado.
 > tarefa. Deixe a mudança em revisão, sem commit ou push.
 
 Guarde o `task_id`. A tarefa HTTP continua no servidor entre mensagens.
+Confira `round`, `revision`, `feedback` e `evidence` no resultado de cada
+correção. Após um cancelamento, aguarde uma nova orientação do usuário.
+Para arquivos do projeto, reutilize `base` entre as leituras. Para arquivos
+da implementação, use `task_id` sem `base`.
+
 Quando voltar, peça para retomar pelo ID ou consultar `list_tasks`. A
 atualização automática da conversa depende do cliente.
 

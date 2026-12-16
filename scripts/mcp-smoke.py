@@ -96,7 +96,7 @@ def exercise(rpc, repo, reviewer=None):
                                clientInfo=dict(name="second-client", version="1")))
         rpc("notifications/initialized", {})
         assert task.get("client") == "opcode-smoke", task
-        assert call("read_file", project="demo", path="local.txt")["text"] == "working"
+        assert call("read_file", project="demo", path="local.txt", base=base)["text"] == "working"
         assert call("list_tasks", project="demo")["tasks"][0]["task_id"] == task["task_id"]
     deadline = time.monotonic() + 60
     while call("task_status", **args)["state"] in ("queued", "running"):
@@ -114,6 +114,13 @@ def exercise(rpc, repo, reviewer=None):
     revised = call("task_result", **args)
     assert revised["state"] == "review" and revised["round"] == 2, revised
     assert revised["agent"]["session_id"] == result["agent"]["session_id"], revised
+    assert revised["evidence"] != result["evidence"] and revised["feedback"] == "Add the word again"
+    call("run_checks", revision=revised["revision"], **args)
+    while call("task_status", **args)["state"] in ("queued", "running"):
+        assert time.monotonic() < deadline, "recheck timed out"
+        time.sleep(0.2)
+    checked = call("task_result", **args)
+    assert checked["state"] == "review" and checked["evidence"] == revised["evidence"], checked
     assert revised["revision"] != result["revision"] and "+hello again" in call("get_diff", **args)["text"]
     assert not (repo / "hello.txt").exists()
     return revised
@@ -250,11 +257,13 @@ def plugin(binary, root, config, repo, env):
     def run(*args):
         subprocess.run(args, env=env, cwd=repo, check=True)
 
-    run(binary, "plugin", "install", "--client", "files", "--project", "demo",
+    # Exercise the long-path socket fallback without changing the demo contract.
+    project_id = "d" * 64
+    run(binary, "plugin", "install", "--client", "files", "--project", project_id,
         "--include-local", "--model", "fixture", "--check", "grep -q hello hello.txt")
-    path = root / ".local/share/opcode/delegation/demo/server.json"
+    path = root / ".local/share/opcode/delegation" / project_id / "server.json"
     settings = json.loads(path.read_text())
-    project = settings["projects"]["demo"]
+    project = settings["projects"]["demo"] = settings["projects"].pop(project_id)
     assert project["root"] == str(repo) and project["includeLocal"] and not project["publish"]
     assert path.stat().st_mode & 0o077 == 0
     # Match the fixture's named check and local test port.

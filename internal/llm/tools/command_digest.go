@@ -113,15 +113,7 @@ func digestStream(text string, rule *digestRule, whole bool) string {
 			return compact
 		}
 	}
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		// A progress bar rewrites its line; only the last state matters.
-		lines[i] = strings.TrimRight(line[strings.LastIndexByte(strings.TrimRight(line, "\r"), '\r')+1:], " \t\r")
-		if !whole {
-			lines[i] = capLine(lines[i], digestMaxLine)
-		}
-	}
-	text = strings.Join(lines, "\n")
+	text = normalizeCommandLines(text, whole)
 	if rule != nil && rule.reshape != nil {
 		text = rule.reshape(text)
 	}
@@ -360,4 +352,16 @@ func summarizeGoTest(text string) string {
 		return text
 	}
 	return strings.TrimRight(text, "\n") + fmt.Sprintf("\n%d packages passed, %d failed, %d without tests\n", passed, failed, empty)
+}
+
+func normalizeCommandLines(text string, whole bool) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		// A progress bar rewrites its line; only the last state matters.
+		lines[i] = strings.TrimRight(line[strings.LastIndexByte(strings.TrimRight(line, "\r"), '\r')+1:], " \t\r")
+		if !whole {
+			lines[i] = capLine(lines[i], digestMaxLine)
+		}
+	}
+	return strings.Join(lines, "\n")
 }

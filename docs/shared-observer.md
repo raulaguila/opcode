@@ -2,7 +2,9 @@
 
 Para acompanhar [tarefas delegadas](mcp-server.md), use `list_tasks`,
 `task_status` e `task_result` no cliente MCP. Cada tarefa mantém um banco
-separado do projeto interativo.
+separado do projeto interativo. Passe `next_offset` como `offset` em
+`list_tasks` para recuperar páginas anteriores. O estado `archived` permite
+consultar resultados antigos sem executar ações.
 
 `opcode watch` lê um banco existente sem criar agente, carregar configuração,
 iniciar provedor, LSP/MCP, executar ferramentas ou migrar o banco. A instância

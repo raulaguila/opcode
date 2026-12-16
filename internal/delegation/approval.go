@@ -32,7 +32,7 @@ func Approve(ctx context.Context, c Config, id, action, revision string) error {
 		return err
 	}
 	p, ok := c.Projects[r.Project]
-	if !ok || !p.Publish || r.ID != id || r.Binding != binding(p) {
+	if !ok || !p.Publish || !r.validMetadata(id) || !r.matches(p) {
 		return fmt.Errorf("project does not permit publication")
 	}
 	dest, err := publication(ctx, p, r.Task, action, revision)
@@ -48,13 +48,8 @@ func publication(ctx context.Context, p Project, t Task, action, revision string
 		return "", fmt.Errorf("publication disabled")
 	}
 	if action == "commit" {
-		if t.State != "review" || t.Revision != revision || len(t.Checks) != len(p.Checks) {
+		if !t.verified(p, revision) {
 			return "", fmt.Errorf("requires a verified review revision")
-		}
-		for _, result := range t.Checks {
-			if _, ok := p.Checks[result.Name]; !ok || !result.Passed {
-				return "", fmt.Errorf("mandatory checks must pass")
-			}
 		}
 		return t.Branch, nil
 	}
@@ -77,8 +72,8 @@ func (d *Service) push(ctx context.Context, a revisionArg) (any, error) {
 }
 func (d *Service) publish(ctx context.Context, a revisionArg, action string) (any, error) {
 	d.mu.Lock()
-	t, ok := d.tasks[a.ID]
-	if !ok || d.jobs[a.ID] != nil || d.ctx.Err() != nil {
+	t, loadErr := d.load(a.ID)
+	if loadErr != nil || t.State == "archived" || d.jobs[a.ID] != nil || d.ctx.Err() != nil {
 		d.mu.Unlock()
 		return nil, fmt.Errorf("unknown or busy task")
 	}
@@ -114,7 +109,7 @@ func (d *Service) publish(ctx context.Context, a revisionArg, action string) (an
 	if err := d.save(t); err != nil {
 		return nil, err
 	}
-	return d.tasks[t.ID].Status, nil
+	return d.tasks[t.ID], nil
 }
 func (d *Service) commitTree(ctx context.Context, t *Task) error {
 	revision, _, err := d.snapshot(ctx, *t)

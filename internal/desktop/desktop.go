@@ -223,9 +223,10 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = string(model.ID)
 	}
-	state := State{Workspace: fileutil.HomeRelative(config.WorkingDirectory()), Branch: fileutil.GitBranch(config.WorkingDirectory()), Model: name, Context: model.ContextWindow, Mode: config.Get().Runtime.Defaults().Mode, Language: config.Get().TUI.Language, Sessions: []SessionBrief{}, ProseWidth: config.Get().TUI.ProseWidth, ShowProcess: config.Get().Preferences.ProcessVisible()}
+	cfg := config.Get()
+	state := State{Workspace: fileutil.HomeRelative(s.app.Workspace()), Branch: fileutil.GitBranch(s.app.Workspace()), Model: name, Context: model.ContextWindow, Mode: cfg.Runtime.Defaults().Mode, Language: cfg.TUI.Language, Sessions: []SessionBrief{}, ProseWidth: cfg.TUI.ProseWidth, ShowProcess: cfg.Preferences.ProcessVisible()}
 	if len(config.ModelWithProviderDefaults(model).ReasoningChoices()) > 0 {
-		state.Reasoning = cmp.Or(config.Get().Agents[config.AgentCoder].ReasoningEffort, "default")
+		state.Reasoning = cmp.Or(cfg.Agents[config.AgentCoder].ReasoningEffort, "default")
 	}
 	list, err := s.app.Sessions.List(r.Context())
 	if err != nil {
@@ -291,7 +292,7 @@ func (s *Server) configure(ctx context.Context, id, mode, policy string) error {
 	if s.app.CoderAgent != nil && s.app.CoderAgent.IsSessionBusy(id) {
 		return agent.ErrSessionBusy
 	}
-	return policies.SetApprovalPolicy(id, permission.ApprovalPolicy(policy), config.WorkingDirectory())
+	return policies.SetApprovalPolicy(id, permission.ApprovalPolicy(policy), s.app.Workspace())
 }
 
 // Step is one tool call as the transcript shows it.
@@ -774,25 +775,32 @@ func (s *Server) relay(ctx context.Context) {
 			if !ok {
 				return
 			}
-			id = event.Payload.SessionID
-			if id == "" {
-				id = event.Payload.Message.SessionID
-			}
-			if err := event.Payload.Error; err != nil && !errors.Is(err, agent.ErrRequestCancelled) && id != "" {
-				s.mu.Lock()
-				s.failures[id] = tools.RedactCredentials(strings.Join(strings.Fields(err.Error()), " "))
-				s.mu.Unlock()
-			}
+			id = s.agentEventSession(event.Payload)
 		}
+		s.broadcast(id)
+	}
+}
+func (s *Server) agentEventSession(payload agent.AgentEvent) string {
+	id := payload.SessionID
+	if id == "" {
+		id = payload.Message.SessionID
+	}
+	if err := payload.Error; err != nil && !errors.Is(err, agent.ErrRequestCancelled) && id != "" {
 		s.mu.Lock()
-		for feed := range s.feeds {
-			select {
-			case feed <- id:
-			default: // a slow window catches up on its next reload
-			}
-		}
+		s.failures[id] = tools.RedactCredentials(strings.Join(strings.Fields(err.Error()), " "))
 		s.mu.Unlock()
 	}
+	return id
+}
+func (s *Server) broadcast(id string) {
+	s.mu.Lock()
+	for feed := range s.feeds {
+		select {
+		case feed <- id:
+		default: // a slow window catches up on its next reload
+		}
+	}
+	s.mu.Unlock()
 }
 
 func relative(path string) string {

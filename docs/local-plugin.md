@@ -84,12 +84,18 @@ Exemplo de pedido no cliente com a skill `delegate` habilitada.
 3. Em `review`, o planejador compara o contrato com arquivos, diff completo e
    resultados. `run_checks` repete os mesmos testes. O planejador deve conferir
    também cenários ausentes e testes enfraquecidos. Solicite correções pela
-   revisão exata com `request_changes`.
+   revisão exata com `request_changes`. Uma nova rodada invalida o resultado
+   anterior, mesmo se for cancelada sem editar nada. Verifique o feedback e
+   o diff da rodada concluída antes de autorizar a aplicação.
 4. Para trocar de cliente, peça “Revise a tarefa ID do Opcode contra o contrato
    original, sem criar outra tarefa”. Use `list_tasks` se tiver perdido o ID.
    Não envie duas implementações idênticas. Não há sincronização automática de chats.
 
 ## Incluir edições e aplicar o resultado
+
+Ao inspecionar o projeto, reutilize `base` de `inspect_project` em `read_file`
+e nas próximas páginas de `inspect_project`. Para atualizar a visão do disco,
+omita `base`. Para consultar a tarefa, use `task_id` sem `base`.
 
 O padrão lê `HEAD`. `--include-local` usa os arquivos atuais, inclusive edições,
 remoções e arquivos novos elegíveis. Vale o conteúdo em disco, mesmo que o índice
@@ -124,7 +130,11 @@ estado atende ambas as CLIs através de `tasks/plugin.sock` privado. Ele verific
 ociosidade a cada minuto sem novas conexões e só encerra quando não há clientes ou
 trabalhos. Para recarregar configurações, conclua as tarefas, feche os clientes,
 aguarde o fim do host e reabra. Não execute `mcp serve` no mesmo estado ao mesmo
-tempo. Veja `tasks/plugin.sock.log` para falhas de inicialização e use
+tempo. Para caminhos a partir de 108 bytes, o plugin usa
+`~/.opcode/sockets/<hash>.sock` no mesmo usuário. O diretório deve ser privado
+(0700). Se esse caminho também exceder 107 bytes, cadastre um diretório de
+estado mais curto com `opcode mcp init --directory` e instale com `--config`.
+Veja o arquivo `.log` ao lado do socket para falhas de inicialização e use
 `opcode mcp validate --config "$CONFIG"` para conferir o registro. Consulte
 [limites, revisão adicional e painel](operations.md) para opções avançadas.
 

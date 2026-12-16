@@ -713,15 +713,11 @@ func (a *agent) compactSession(ctx context.Context, sessionID string) error {
 	if a.summarizeProvider == nil {
 		return fmt.Errorf("summarize provider not available")
 	}
-	msgs, err := a.messages.List(ctx, sessionID)
+	msgs, err := a.historySinceSummary(ctx, sessionID)
 	if err != nil {
 		return fmt.Errorf("failed to list messages: %w", err)
 	}
 	ctx = context.WithValue(ctx, tools.SessionIDContextKey, sessionID)
-	// An earlier summary already stands for what came before it.
-	if current, err := a.sessions.Get(ctx, sessionID); err == nil {
-		msgs = generationSummaryHistory(msgs, current.SummaryMessageID)
-	}
 	if len(msgs) == 0 {
 		return fmt.Errorf("no messages to summarize")
 	}

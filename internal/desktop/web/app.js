@@ -851,18 +851,6 @@ setInterval(() => {
   if (Date.now() - (view.lastLoad || 0) > 1500) loadConversation().catch(() => {});
 }, 1000);
 
-(async () => {
-  try {
-    await loadState();
-    render();
-    listen();
-    // With no model yet, the first screen is setting up a connection.
-    if (!view.state.model) openSettings(0).then(() => editConnection(null));
-  } catch (error) {
-    $("transcript").replaceChildren(el("div", { class: "empty" }, el("b", {}, "opcode"), el("span", {}, error.message)));
-  }
-})();
-
 // @ mentions: typing @ and part of a path lists the workspace's files; Enter
 // or Tab puts the chosen path in the message.
 const mention = { node: null, items: [], selected: 0, start: -1, asked: "" };

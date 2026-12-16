@@ -41,6 +41,25 @@ class TestAdmin(unittest.TestCase):
             admin.manage(argparse.Namespace(action="restore", confirm=False))
         self.assertIn("pg_restore", str(compose.call_args_list))
 
+    @patch.object(admin, "compose")
+    def test_only_task_tickets_are_excluded(self, compose):
+        task = admin.HOME / "tasks" / "00000000-1111-2222-aaaa-bbbbbbbbbbbb"
+        source = admin.HOME / "repos" / "demo"
+        work = task / "work"
+        for folder in (source, work):
+            folder.mkdir(parents=True)
+            for name in ("spec.approval", "commit.approval", "push.approval"):
+                (folder / name).write_text("project")
+        for name in ("commit.approval", "push.approval"):
+            (task / name).write_text("ticket")
+        backup = admin.check_backup(admin.backup())
+        admin.restore(backup)
+        for folder in (source, work):
+            for name in ("spec.approval", "commit.approval", "push.approval"):
+                self.assertEqual((folder / name).read_text(), "project")
+        self.assertFalse((task / "commit.approval").exists())
+        self.assertFalse((task / "push.approval").exists())
+
     @patch.object(admin, "service")
     @patch.object(admin, "active", return_value=True)
     def test_update_and_rollback(self, active, service):

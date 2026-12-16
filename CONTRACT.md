@@ -5,7 +5,7 @@
 
 accepted
 
-## Comportamento vigente em 15/12/2026
+## Comportamento vigente em 16/12/2026
 
 - O [plugin local](docs/local-plugin.md) registra apenas projetos explícitos.
   O padrão usa HEAD. Incluir alterações locais exige opção explícita e
@@ -20,7 +20,13 @@ accepted
   o contrato com o mesmo ID recupera a tarefa.
 - Cada tarefa escreve numa worktree própria. O servidor só oferece `review`
   com mudanças, conclusão do agente e verificações aprovadas na mesma árvore.
-  Novas rodadas recebem a revisão conferida pelo cliente.
+  A conclusão exige evidência da rodada, do contrato com feedback e da árvore.
+  Cancelar uma correção não permite reaproveitar o resultado anterior. Repetir
+  checks exige uma implementação concluída. A sessão pode ser retomada.
+- Bases de leitura só podem ser reutilizadas no projeto de origem. A criação
+  e a aplicação conferem novamente a base. Registros indisponíveis são
+  isolados e alterações de política preservam o histórico somente para leitura.
+  Alterações de limite não invalidam a chave de requisição.
 - A publicação é opcional. Cada commit e push exige aprovação local própria.
   O acesso remoto usa HTTPS, OAuth e um operador por instalação.
 

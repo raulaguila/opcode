@@ -1,5 +1,10 @@
 # Modos, planejamento e limites do agente
 
+O [executor delegado](plugin-reliability.md) dispensa a orientação automática
+do checkout e o cache persistente de comandos. Os campos opcionais do relatório
+JSON v1 incluem `model`, `input_tokens`, `output_tokens` e `provider_requests`.
+O supervisor acrescenta `worker_cpu_ms` e, no Linux, `worker_peak_rss_kib`.
+
 Em [tarefas MCP](mcp-server.md), o cliente fornece o plano e os critérios.
 O servidor cria um contrato `change` em `execute` com aprovação `sandbox`.
 `request_changes` retoma a sessão disponível com o feedback da nova rodada.

@@ -7,6 +7,11 @@ accepted
 
 ## Comportamento vigente em 16/12/2026
 
+- No [contrato de delegação v2](docs/plugin-reliability.md), `targets` é
+  obrigatório. Uma revisão exige escopo válido, proteção das verificações
+  e exclusões inalteradas. `checks_passed` exige evidência técnica vinculada
+  ao critério. A decisão semântica pertence ao planejador.
+
 - O [plugin local](docs/local-plugin.md) registra apenas projetos explícitos.
   O padrão usa HEAD. Incluir alterações locais exige opção explícita e
   desativa a publicação. A aplicação compara a base e a revisão e preserva

@@ -52,6 +52,8 @@ asked: --check-provider queries a catalog, --probe-model makes one real request.
   opcode doctor --probe-model          # one real request; may cost
   opcode doctor --ollama-status        # context and CPU/GPU of loaded models
   opcode doctor --languages --json`, Args: cobra.NoArgs, RunE: o.run}
+	command.Flags().Bool("plugin", false, "Check plugin manifests, workspaces and local Ollama metadata")
+	command.Flags().String("plugin-config", "", "Plugin server.json for --plugin")
 	command.Flags().BoolVar(&o.ollamaStatus, "ollama-status", false, "Opt in to GET /api/ps for actual model context and CPU/GPU allocation; no inference or model load")
 	command.Flags().BoolVar(&o.jsonOutput, "json", false, "Print a structured report without credentials")
 	command.Flags().StringP("cwd", "c", "", "Workspace to diagnose")
@@ -65,6 +67,10 @@ asked: --check-provider queries a catalog, --probe-model makes one real request.
 
 func (o *doctorOptions) run(cmd *cobra.Command, _ []string) error {
 	cmd.SilenceUsage = true
+	if plugin, _ := cmd.Flags().GetBool("plugin"); plugin {
+		path, _ := cmd.Flags().GetString("plugin-config")
+		return pluginReport(cmd, path, o.jsonOutput)
+	}
 	if o.probeModel && o.modelID == "" {
 		return fmt.Errorf("--probe-model requires --model with an explicit configured model ID; this sends one real inference request and may incur costs")
 	}

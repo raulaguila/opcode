@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/raulaguila/opcode/internal/version"
+
 	"github.com/raulaguila/opcode/internal/delegation"
 	"github.com/raulaguila/opcode/internal/localstate"
 	"github.com/spf13/cobra"
@@ -32,7 +34,10 @@ func init() {
 	var which string
 	remove := &cobra.Command{Use: "uninstall", Short: "Unregister the plugin, preserving tasks and files", Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error { return registerClients(c.Context(), which, "", false) }}
 	remove.Flags().StringVar(&which, "client", "both", "codex, claude or both")
-	p.AddCommand(install, remove, newPluginAddCommand())
+	p.AddCommand(install, remove, newPluginAddCommand(), maintenance("status"), maintenance("update"), maintenance("repair"), maintenance("rollback"), maintenance("cleanup"), maintenance("resume"), maintenance("inspect"))
+	initCmd := newMCPInitCommand()
+	initCmd.Flags().String("cwd", ".", "Git project root")
+	rootCmd.AddCommand(initCmd)
 	for _, mode := range []string{"connect", "host"} {
 		var path string
 		child := &cobra.Command{Use: mode, Hidden: true, Args: cobra.NoArgs, RunE: func(c *cobra.Command, _ []string) error {
@@ -100,9 +105,6 @@ func (o pluginOptions) prepare(c *cobra.Command, home string) (string, error) {
 		}
 		return filepath.Abs(o.config)
 	}
-	if o.check == "" {
-		return "", fmt.Errorf("provide --check for the current checkout or --config for an existing registration")
-	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
@@ -111,13 +113,27 @@ func (o pluginOptions) prepare(c *cobra.Command, home string) (string, error) {
 	if _, err := delegation.PluginSocket(filepath.Join(dir, "tasks"), home); err != nil {
 		return "", err
 	}
+	if o.check == "" {
+		path := filepath.Join(dir, "server.json")
+		if _, err := os.Stat(path); err == nil {
+			cfg, e := delegation.Load(path)
+			if e != nil || cfg.Projects[o.id].Root != cwd || c.Flags().Changed("include-local") || c.Flags().Changed("model") {
+				return "", fmt.Errorf("existing registration; specify --config or use plugin add")
+			}
+			return path, nil
+		}
+		o.check, err = confirmCheck(c, cwd)
+		if err != nil {
+			return "", err
+		}
+	}
 	return initLocal(c.Context(), dir, cwd, o.id, o.model, o.check, o.local)
 }
 
 func writeCatalog(root, exe, path string) error {
 	dir := filepath.Join(root, "plugins", "opcode")
-	item := map[string]any{"name": "opcode", "description": "Delegate coding to Opcode and review tested changes locally", "version": "1.0.0", "author": map[string]string{"name": "Opcode"}}
-	codex := map[string]any{"name": "opcode", "description": item["description"], "version": "1.0.0", "skills": "./skills/", "mcpServers": "./.mcp.json"}
+	item := map[string]any{"name": "opcode", "description": "Delegate coding to Opcode and review tested changes locally", "version": version.Plugin(), "author": map[string]string{"name": "Opcode"}}
+	codex := map[string]any{"name": "opcode", "description": item["description"], "version": version.Plugin(), "skills": "./skills/", "mcpServers": "./.mcp.json"}
 	server := map[string]any{"command": exe, "args": []string{"plugin", "connect", "--config", path}}
 	files := map[string]any{
 		filepath.Join(dir, ".mcp.json"):                         map[string]any{"mcpServers": map[string]any{"opcode": server}},

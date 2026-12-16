@@ -182,7 +182,7 @@ def account_exists(name):
 
 
 def dependencies(distro):
-    packages = ["nginx", "certbot", "ca-certificates", "curl", "git", "bash", "bubblewrap", "ripgrep",
+    packages = ["nginx", "certbot", "ca-certificates", "curl", "git", "bash", "util-linux", "bubblewrap", "ripgrep",
                 "zstd", "openssl", "jq"]
     if not shutil.which("docker"):
         packages.append("docker.io")

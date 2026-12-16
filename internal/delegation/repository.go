@@ -119,6 +119,10 @@ func (d *Service) inspect(ctx context.Context, a pageArg) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	rules, err := readExclusions(dir)
+	if err != nil {
+		return nil, err
+	}
 	paths := d.snapshots.files(a.Project, base)
 	if paths == nil {
 		raw, err := git(ctx, dir, "ls-tree", "-rz", base)
@@ -128,13 +132,16 @@ func (d *Service) inspect(ctx context.Context, a pageArg) (any, error) {
 		paths = []string{}
 		for item := range strings.SplitSeq(raw, "\x00") {
 			meta, path, _ := strings.Cut(item, "\t")
-			if strings.HasPrefix(meta, "100") && allowed(path) {
+			if strings.HasPrefix(meta, "100") && allowed(path) && path != ".opcodeignore" {
 				paths = append(paths, path)
 			}
 		}
 		if a.ID == "" {
 			d.snapshots.remember(a.Project, base, paths)
 		}
+	}
+	if len(rules.patterns) > 0 {
+		paths = slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return !rules.visible(path) })
 	}
 	if a.Offset < 0 || a.Offset > len(paths) {
 		return nil, fmt.Errorf("invalid offset")
@@ -148,7 +155,12 @@ func (d *Service) inspect(ctx context.Context, a pageArg) (any, error) {
 }
 
 func (d *Service) read(ctx context.Context, a fileArg) (any, error) {
-	if !allowed(a.Path) {
+	p, ok := d.cfg.Projects[a.Project]
+	if !ok {
+		return nil, fmt.Errorf("unknown project")
+	}
+	rules, e := readExclusions(p.Root)
+	if e != nil || !rules.visible(a.Path) {
 		return nil, fmt.Errorf("invalid or private path")
 	}
 	dir, base, err := d.source(ctx, a.Project, a.ID, a.Base)
@@ -174,6 +186,16 @@ func (d *Service) diff(ctx context.Context, a diffArg) (any, error) {
 	t, err := d.get(a.ID)
 	if err != nil || t.Revision == "" {
 		return nil, fmt.Errorf("no revision to review")
+	}
+	if err := t.checkPaths(d.cfg.Projects[t.Project], t.Files); err != nil {
+		return nil, err
+	}
+	if a.FromRound != 0 {
+		old, err := d.history(t, a.FromRound)
+		if err != nil || !oidPattern.MatchString(old.Revision) {
+			return nil, fmt.Errorf("previous revision unavailable")
+		}
+		t.Request.Base = old.Revision
 	}
 	return d.diffPage(ctx, t, a.Offset)
 }
@@ -201,27 +223,37 @@ func (d *Service) checkout(ctx context.Context, t Task) error {
 	if err := checkGitConfig(ctx, root); err != nil {
 		return err
 	}
-	_, err := git(ctx, root, "worktree", "add", "--detach", d.tree(t.ID), t.Request.Base)
-	return err
+	r, err := t.rules(d.cfg.Projects[t.Project])
+	if err != nil {
+		return err
+	}
+	if _, err = git(ctx, root, "worktree", "add", "--detach", "--no-checkout", d.tree(t.ID), t.Request.Base); err != nil {
+		return err
+	}
+	return prepareIndex(ctx, d.tree(t.ID), t.Request.Base, r)
 }
 
 // Refuse private and oversized files before Git writes their contents to the
 // shared object database. Validate the resulting tree separately below.
-func preflight(ctx context.Context, dir string) error {
+func inspectEdits(ctx context.Context, dir string, r exclusions, p Project) error {
 	if err := checkGitConfig(ctx, dir); err != nil {
+		return err
+	}
+	if err := auditWorkspace(dir, r); err != nil {
 		return err
 	}
 	raw, err := git(ctx, dir, "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z")
 	if err != nil {
 		return err
 	}
+	var bytes int64
 	count := 0
 	for item := range strings.SplitSeq(raw, "\x00") {
 		if item == "" {
 			continue
 		}
 		count++
-		if len(item) <= 3 || count > 500 || len(item) > 503 || !allowed(item[3:]) {
+		if len(item) <= 3 || count > 500 || len(item) > 503 || !r.visible(item[3:]) || p.protected(item[3:]) {
 			return fmt.Errorf("private path or file count/length limit exceeded")
 		}
 		info, err := os.Lstat(filepath.Join(dir, item[3:]))
@@ -230,6 +262,16 @@ func preflight(ctx context.Context, dir string) error {
 		}
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {
 			return fmt.Errorf("only regular files up to 8 MiB are allowed")
+		}
+		if info.Size() > 0 {
+			data, err := os.ReadFile(filepath.Join(dir, item[3:]))
+			if err != nil || containsSecret(string(data)) {
+				return fmt.Errorf("unreadable file or possible credential in change")
+			}
+		}
+		bytes += info.Size()
+		if bytes > 64<<20 {
+			return fmt.Errorf("changed files exceed 64 MiB")
 		}
 	}
 	return nil
@@ -242,7 +284,12 @@ func (d *Service) snapshot(ctx context.Context, t Task) (string, []string, error
 	if err != nil || sha != t.Request.Base {
 		return "", nil, fmt.Errorf("worktree HEAD changed")
 	}
-	if err := preflight(ctx, dir); err != nil {
+	p := d.cfg.Projects[t.Project]
+	rules, err := t.rules(p)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := inspectEdits(ctx, dir, rules, p); err != nil {
 		return "", nil, err
 	}
 	if _, err := git(ctx, dir, "add", "-A", "--", "."); err != nil {
@@ -252,7 +299,11 @@ func (d *Service) snapshot(ctx context.Context, t Task) (string, []string, error
 	if err != nil {
 		return "", nil, err
 	}
-	return validateTree(ctx, dir, sha, strings.TrimSpace(tree))
+	rev, files, err := validateTree(ctx, dir, sha, strings.TrimSpace(tree))
+	if err == nil {
+		err = t.checkPaths(p, files)
+	}
+	return rev, files, err
 }
 
 func validateTree(ctx context.Context, dir, sha, tree string) (string, []string, error) {

@@ -75,24 +75,12 @@ func (d *Service) panelRequest(r *http.Request) (any, error) {
 	case "GET /api/status":
 		return d.overview(ctx), nil
 	case "GET /api/task":
-		return d.get(id)
+		return d.result(ctx, resultArg{ID: id})
 	case "GET /api/diff":
 		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 		return d.diff(ctx, diffArg{ID: id, Offset: offset})
 	case "GET /api/inspect":
-		t, loadErr := d.get(id)
-		if loadErr != nil || t.State != "interrupted" {
-			return nil, fmt.Errorf("requires interrupted task")
-		}
-		if _, err := os.Lstat(d.tree(id)); os.IsNotExist(err) {
-			return map[string]string{"revision": ""}, nil
-		}
-		rev, _, err := d.snapshot(ctx, t)
-		if err != nil {
-			return nil, err
-		}
-		diff, err := git(ctx, d.tree(id), "diff", "--no-ext-diff", "--no-textconv", t.Request.Base, rev, "--")
-		return map[string]string{"revision": rev, "diff": tools.RedactCredentials(diff)}, err
+		return d.inspectInterrupted(ctx, id)
 	case "POST /api/action":
 		var a struct{ Action, ID, Revision, Profile string }
 		if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&a) != nil {
@@ -142,4 +130,20 @@ func (d *Service) overview(ctx context.Context) any {
 	return map[string]any{"projects": projects.(map[string]any)["projects"], "tasks": tasks, "unavailable_tasks": slices.Clone(d.unavailable), "events": slices.Clone(d.events), "active": len(d.jobs),
 		"load": strings.Fields(string(load)), "memory": memLines[:min(3, len(memLines))], "gpu": strings.TrimSpace(string(gpu)),
 		"models": tags.Models, "profiles": slices.Sorted(maps.Keys(models)), "preferred": d.preferred}
+}
+
+func (d *Service) inspectInterrupted(ctx context.Context, id string) (map[string]string, error) {
+	t, loadErr := d.get(id)
+	if loadErr != nil || t.State != "interrupted" {
+		return nil, fmt.Errorf("requires interrupted task")
+	}
+	if _, err := os.Lstat(d.tree(id)); os.IsNotExist(err) {
+		return map[string]string{"revision": ""}, nil
+	}
+	rev, _, err := d.snapshot(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	diff, err := git(ctx, d.tree(id), "diff", "--no-ext-diff", "--no-textconv", t.Request.Base, rev, "--")
+	return map[string]string{"revision": rev, "diff": tools.RedactCredentials(diff)}, err
 }

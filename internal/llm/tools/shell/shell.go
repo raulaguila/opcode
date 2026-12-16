@@ -297,6 +297,9 @@ func SensitivePath(path string) bool {
 		}
 	}
 	base := strings.ToLower(filepath.Base(path))
+	if base == ".envrc" || base == "auth.json" || base == "secrets.json" || base == "secrets.yaml" || base == "secrets.yml" || strings.HasSuffix(base, ".keystore") {
+		return true
+	}
 	if base == ".env" || strings.HasPrefix(base, ".env.") || base == "integration.json" || base == "integration.local.json" || base == ".opcode-integration.json" || base == ".opcode.json" || base == "opcode.json" || base == "credentials" || base == "credentials.json" || base == "application_default_credentials.json" || base == "id_rsa" || base == "id_ed25519" || base == "id_ecdsa" || base == "id_dsa" || base == ".netrc" || base == ".git-credentials" || base == ".pgpass" || base == ".npmrc" || base == ".pypirc" || strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") || strings.HasSuffix(base, ".p12") || strings.HasSuffix(base, ".pfx") {
 		return true
 	}
@@ -304,6 +307,12 @@ func SensitivePath(path string) bool {
 		return privateDataContains(cfg, path) || deniedPathPattern(cfg.Security.DenyPaths, path, base)
 	}
 	return false
+}
+
+type delegatedLimitsKey struct{}
+
+func WithDelegatedLimits(ctx context.Context) context.Context {
+	return context.WithValue(ctx, delegatedLimitsKey{}, true)
 }
 
 func sandboxCommand(ctx context.Context, cwd, path string, args []string, cfg *config.Config, readGit, interactive, writeGit bool, cache string) (*exec.Cmd, error) {
@@ -351,7 +360,11 @@ func sandboxCommand(ctx context.Context, cwd, path string, args []string, cfg *c
 	if cache != "" && !NetworkEnabled(ctx) {
 		wrapped, path, args = appendEgress(wrapped, path, args, cfg)
 	}
-	wrapped = append(wrapped, "--", path)
+	wrapped = append(wrapped, "--")
+	if ctx.Value(delegatedLimitsKey{}) == true || os.Getenv("OPCODE_DELEGATED_WORKER") == "1" {
+		wrapped = append(wrapped, "/usr/bin/prlimit", "--cpu=120", "--as=4294967296", "--nproc=2048", "--fsize=134217728", "--core=0", "--")
+	}
+	wrapped = append(wrapped, path)
 	wrapped = append(wrapped, args...)
 	return exec.CommandContext(ctx, binary, wrapped...), nil
 

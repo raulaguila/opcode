@@ -30,13 +30,18 @@ verificações executadas; os recursos disponíveis não garantem correção ger
 ## Instalar o plugin local
 
 Em Linux, use o binário da [instalação comum](#instalar-e-executar), Git,
-Bubblewrap, Ollama ativo com um modelo que aceite ferramentas e as CLIs
+Bubblewrap, util-linux (`setsid` e `prlimit`), Ollama ativo com um modelo que aceite ferramentas e as CLIs
 escolhidas. Na raiz do projeto Git, adapte o modelo e o teste offline.
 
 ```sh
 opcode plugin install --client both --model qwen2.5-coder:14b \
   --check 'bash scripts/test.sh' --include-local
 ```
+
+Depois rode `opcode doctor --plugin`. Sem `--check`, o instalador pede confirmação
+do comando detectado. Para preparar o projeto antes de instalar, use `opcode init`.
+Revise as [proteções, contrato v2 e limitações](docs/plugin-reliability.md),
+incluindo `.opcodeignore`, antes de disponibilizar o código a um cliente.
 
 Use `--client codex` ou `--client claude` para instalar em apenas um.
 Retire `--include-local` para delegar somente o último commit. Reabra o
@@ -326,6 +331,7 @@ mais recentemente. Se nenhuma servir, inicia uma nova. `--resume` e
 | Retomar e exportar | `opcode continue` ou `Ctrl+S` no app para abrir, renomear, arquivar e exportar. |
 | Gerenciar contexto e busca | `/context` e `/compact` no app, `opcode index` e `opcode doctor --languages --json` na CLI. |
 | Delegar no computador do usuário | [`opcode plugin install`](docs/local-plugin.md) e `opcode plugin add` |
+| Verificar e manter o plugin | [`opcode plugin status`, `update`, `rollback` e `repair`](docs/plugin-reliability.md) |
 | Gerir a instalação dedicada | [`opcode server` e `opcode project`](docs/operations.md) |
 | Delegar programação ao servidor | [`opcode mcp serve --config ARQUIVO`](docs/mcp-server.md) |
 | Integrar ferramentas | `opcode mcp`, `opcode skill`, LSP e hooks opcionais. |

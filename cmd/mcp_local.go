@@ -37,6 +37,12 @@ func newMCPInitCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if check == "" {
+				check, err = confirmCheck(c, root)
+				if err != nil {
+					return err
+				}
+			}
 			path, err := initLocal(c.Context(), dir, root, id, model, check, local)
 			if err != nil {
 				return err
@@ -47,9 +53,8 @@ func newMCPInitCommand() *cobra.Command {
 	c.Flags().StringVar(&id, "project", "local", "Project ID")
 	c.Flags().StringVar(&dir, "directory", "", "New private directory outside the checkout")
 	c.Flags().StringVar(&model, "model", "qwen2.5-coder:14b", "Installed Ollama model")
-	c.Flags().StringVar(&check, "check", "", "Required offline verification command")
+	c.Flags().StringVar(&check, "check", "", "Offline verification command (otherwise confirm detected command)")
 	c.Flags().BoolVar(&local, "include-local", false, "Snapshot working files including eligible uncommitted changes")
-	_ = c.MarkFlagRequired("check")
 	return c
 }
 

@@ -1,6 +1,7 @@
 package version
 
 import (
+	"regexp"
 	"runtime/debug"
 	"strings"
 )
@@ -42,4 +43,14 @@ func init() {
 	if info, ok := debug.ReadBuildInfo(); ok {
 		Version = buildVersion(Version, info)
 	}
+}
+
+var pluginSemver = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?$`)
+
+func Plugin() string {
+	v := strings.TrimPrefix(Version, "v")
+	if pluginSemver.MatchString(v) {
+		return v
+	}
+	return developmentVersion
 }

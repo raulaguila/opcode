@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Install one explicitly selected, attested Linux CLI in the user's own bin.
+set -euo pipefail
+umask 077
+[[ $# == 1 && $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "Usage: scripts/install-verified vMAJOR.MINOR.PATCH" >&2
+  exit 2
+}
+[[ $(uname -s) == Linux ]] || exit 2
+case "$(uname -m)" in
+  x86_64) arch=amd64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) echo 'Unsupported architecture' >&2; exit 2 ;;
+esac
+repo=raulaguila/opcode
+tag=$1
+archive="opcode-$(printf '%s' "$tag" | cut -c2-)-linux-$arch.tar.gz"
+bin="$HOME/.local/bin"
+mkdir -p "$bin"
+tmp=$(mktemp -d "$bin/.opcode-install-XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+gh release download "$tag" --repo "$repo" --pattern "$archive" --dir "$tmp"
+gh attestation verify "$tmp/$archive" --repo "$repo" \
+  --cert-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag"
+tar -xOzf "$tmp/$archive" opcode > "$tmp/opcode"
+chmod 755 "$tmp/opcode"
+"$tmp/opcode" --version
+if [[ -e "$bin/opcode" || -L "$bin/opcode" ]]; then
+  [[ -f "$bin/opcode" && ! -L "$bin/opcode" ]] || exit 1
+  cp -p "$bin/opcode" "$tmp/previous"
+  mv -fT "$tmp/previous" "$bin/opcode.previous"
+fi
+mv -fT "$tmp/opcode" "$bin/opcode"
+printf 'Installed %s. For an existing catalog run %s plugin update\n' "$bin/opcode" "$bin/opcode"

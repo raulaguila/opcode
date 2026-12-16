@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/mark3labs/mcp-go/server"
@@ -114,6 +115,9 @@ func (d *Service) resume(ctx context.Context, a revisionArg) (any, error) {
 		return nil, fmt.Errorf("requires interrupted task")
 	}
 	tOriginal := t.Status
+	if t.completed() && (t.Step == "validate" || t.Step == "review" || strings.HasPrefix(t.Step, "checked:")) {
+		t.ChecksOnly = true
+	}
 	if _, err := os.Lstat(d.tree(t.ID)); err == nil {
 		rev, files, err := d.snapshot(ctx, t)
 		if err != nil || rev != a.Revision || t.ChecksOnly && rev != t.Revision {
@@ -124,6 +128,9 @@ func (d *Service) resume(ctx context.Context, a revisionArg) (any, error) {
 		return nil, fmt.Errorf("missing worktree")
 	}
 	if !t.ChecksOnly && t.Revision != "" {
+		if err := d.archiveAttempt(t); err != nil {
+			return nil, err
+		}
 		t.Round++
 	}
 	d.mu.Lock()
@@ -171,6 +178,12 @@ func (d *Service) review(ctx context.Context, t *Task, name string) error {
 }
 
 func ollamaRequest(ctx context.Context, path string, body []byte, out any) error {
+	if body == nil {
+		return retryMetadata(ctx, func() error { return ollamaOnce(ctx, path, nil, out) })
+	}
+	return ollamaOnce(ctx, path, body, out)
+}
+func ollamaOnce(ctx context.Context, path string, body []byte, out any) error {
 	method := "GET"
 	if body != nil {
 		method = "POST"
@@ -194,3 +207,33 @@ func ollamaRequest(ctx context.Context, path string, body []byte, out any) error
 }
 
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// ProbeLocalModel queries only the loopback Ollama metadata endpoint.
+func (c Config) ProbeLocalModel(ctx context.Context) (string, error) {
+	a, err := c.agentSettings()
+	if err != nil {
+		return "", fmt.Errorf("invalid agent configuration")
+	}
+	var agents map[string]struct{ Model string }
+	var models map[string]struct {
+		API  string
+		Name string `json:"api_model"`
+	}
+	var result struct{ Capabilities []string }
+	_ = json.Unmarshal(a["agents"], &agents)
+	_ = json.Unmarshal(a["models"], &models)
+	m := models[agents["coder"].Model]
+	if m.API != "ollama" {
+		return "", nil
+	}
+	body, _ := json.Marshal(map[string]string{"model": m.Name})
+	if err := retryMetadata(ctx, func() error { return ollamaOnce(ctx, "/api/show", body, &result) }); err != nil {
+		return "", fmt.Errorf("local Ollama unreachable or model missing")
+	}
+	for _, cap := range result.Capabilities {
+		if cap == "tools" {
+			return m.Name, nil
+		}
+	}
+	return "", fmt.Errorf("model does not advertise tools")
+}

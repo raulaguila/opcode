@@ -1,7 +1,7 @@
 # Dependências e migração da interface
 
 A [delegação local](local-plugin.md) usa Linux, Git, Bash, ripgrep, Bubblewrap,
-`setsid` de util-linux, sockets Unix privados, Ollama e as CLIs selecionadas.
+`setsid` e `prlimit` de util-linux, sockets Unix privados, Ollama e as CLIs selecionadas.
 O [painel](operations.md) é incorporado ao executável. A métrica opcional de
 GPU consulta `/usr/bin/nvidia-smi`. A administração do servidor dedicado
 requer `/usr/bin/python3`, systemd, GNU tar e as dependências do instalador.
@@ -17,7 +17,7 @@ O Node.js com `node --test` é usado por `make test-desktop` e `make quality`.
 O app distribuído não exige Node.js. O CI usa Gocognit v1.3.0 com limite de
 30 por função e Staticcheck v0.8.2. Consulte [validação](validation.md).
 
-O [servidor MCP](mcp-server.md) utiliza mcp-go v1.5.0 do módulo e requer
+O [servidor MCP](mcp-server.md) utiliza mcp-go v1.9.0 do módulo e requer
 Linux, Git, Bash, Bubblewrap e as ferramentas dos projetos. O alvo separado
 `make test-mcp` também usa Python 3 com a biblioteca padrão, OpenSSL e `timeout`.
 A imagem opcional usa Docker e Compose. O modo HTTPS depende de um provedor
@@ -29,6 +29,8 @@ usa `golang:1.27-bookworm` ou `--binary`. Ollama v0.40.22 tem verificação
 SHA256 para Linux amd64 e arm64. O serviço de identidade utiliza Keycloak
 26.8.2 e PostgreSQL 17. `make test-installer` é offline. `make test-identity`
 também exige Docker Compose, OpenSSL e as imagens do Nginx e da identidade.
+
+O CI verifica a árvore com `govulncheck@v1.9.0`. A atualização para `x/net v0.64.0` e `mcp-go v1.9.0` trata os avisos GO-2026-7051 e GO-2026-6911.
 
 ## Histórico da migração
 
@@ -123,12 +125,10 @@ não recria índices para contornar erros e não altera schemas.
 
 Há duas escolhas deliberadas de linha principal:
 
-- **MCP 1.5.0:** posterior ao MCP 2.0.0, inclui proteções de transação OAuth e
-  validação do emissor de callback ausentes naquela versão 2. Testes rejeitam
-  emissor obrigatório ausente, parecido ou duplicado antes de consultar tokens.
-  Uma futura migração deve preservar essas proteções. Consulte as releases
-  [1.5.0](https://github.com/mark3labs/mcp-go/releases/tag/v1.5.0) e
-  [2.0.0](https://github.com/mark3labs/mcp-go/releases/tag/v2.0.0).
+- **MCP 1.9.0** mantém a linha principal 1. Os testes rejeitam emissor
+  obrigatório ausente, parecido ou duplicado antes de consultar tokens.
+  Uma futura migração deve preservar as proteções da transação OAuth e a
+  validação do emissor de callback.
 - **Goldmark 1.8.7:** Glamour 2 usa a AST Goldmark 1. A aplicação entrega a mesma
   AST ao renderer para preservar referências, listas e código; Goldmark 2 não
   substitui essa interface. Rever quando Glamour migrar.

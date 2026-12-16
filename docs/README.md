@@ -10,6 +10,7 @@ opções o seu binário aceita, execute `opcode --help` e `opcode help run`.
 | --- | --- |
 | Executar, continuar ou auditar uma tarefa | [Fluxo diário](daily-workflow.md) e [modos, contrato e limites](agent-runtime.md) |
 | Trabalhar na janela | [Telas e atalhos](interfaces.md) e [raciocínio e cópia](model-and-clipboard.md) |
+| Auditar o acesso e manter o plugin | [Proteções, critérios, métricas, atualização e recuperação](plugin-reliability.md) |
 | Delegar no projeto local pelo Codex ou Claude Code | [Plugin local e aplicação do diff](local-plugin.md) |
 | Administrar fila, modelos, alertas e backups | [Operação da delegação](operations.md) |
 | Instalar o servidor completo | [Ollama, Keycloak e HTTPS com o instalador](installation-server.md) |

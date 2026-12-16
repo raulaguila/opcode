@@ -51,7 +51,12 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		checksums = append(checksums, checksum)
+		name := strings.Fields(checksum)[1] + ".cdx.json"
+		data, err := os.ReadFile(filepath.Join(*output, name))
+		if err != nil {
+			return err
+		}
+		checksums = append(checksums, checksum, fmt.Sprintf("%x  %s", sha256.Sum256(data), name))
 	}
 	sort.Slice(checksums, func(i, j int) bool { return strings.Fields(checksums[i])[1] < strings.Fields(checksums[j])[1] })
 	return os.WriteFile(filepath.Join(*output, "checksums.txt"), []byte(strings.Join(checksums, "\n")+"\n"), 0644)
@@ -166,6 +171,9 @@ func buildReleaseTarget(staging, output, version, target string) (string, error)
 		return "", fmt.Errorf("build %s: %w", target, err)
 	}
 	name := "opcode-" + version + "-" + parts[0] + "-" + parts[1] + format
+	if err := moduleInventory(binary, version, filepath.Join(output, name+".cdx.json")); err != nil {
+		return "", err
+	}
 	path := filepath.Join(staging, name)
 	var archiveErr error
 	if parts[0] == "windows" {

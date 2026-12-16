@@ -136,7 +136,7 @@ func goProxyEnvironment(cfg *config.Config, reachable bool) []string {
 
 func processCommandCache(ctx context.Context, cwd string, git bool) (string, error) {
 	enabled, _ := ctx.Value(commandCacheKey{}).(bool)
-	if !enabled || git {
+	if !enabled || git || os.Getenv("OPCODE_DELEGATED_WORKER") == "1" {
 		return "", nil
 	}
 	return prepareCommandCache(cwd)

@@ -8,6 +8,8 @@ O histórico e a configuração são compartilhados por projeto.
 
 ## Experiência atual
 
+A [avaliação do plugin](docs/plugin-reliability.md) distingue sucesso nos controles, desempenho de cada modelo e validação humana. O uso recomendado continua supervisionado em Linux.
+
 No [plugin local](docs/local-plugin.md), Codex ou Claude Code definem o
 plano, delegam a implementação ao Opcode e conferem o resultado. Um segundo
 cliente pode revisar a mesma tarefa pelo ID. O operador escolhe os projetos,

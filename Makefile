@@ -23,7 +23,7 @@ package-installer:
 		deploy/mcp/https.conf.in deploy/mcp/identity.yaml deploy/mcp/ollama.service \
 		deploy/mcp/opcode-*.service deploy/mcp/opcode-*.timer deploy/mcp/renew.sh examples/mcp-agent.json \
 		examples/mcp-remote.json examples/mcp-planner.md docs/installation-server.md \
-		docs/mcp-clients.md docs/mcp-server.md docs/local-plugin.md docs/operations.md cmd/plugin/SKILL.md
+		docs/mcp-clients.md docs/mcp-server.md docs/local-plugin.md docs/operations.md docs/plugin-reliability.md docs/local-release.md docs/migration.md cmd/plugin/SKILL.md
 	cd bin && sha256sum $(INSTALL_NAME).tar.gz > $(INSTALL_NAME).tar.gz.sha256
 
 test-mcp: build
@@ -91,3 +91,11 @@ VERSION ?= dev
 TARGETS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64
 release-local:
 	go run ./scripts/build-release -version '$(VERSION)' -targets '$(TARGETS)'
+
+.PHONY: test-plugin-eval test-plugin-replay
+test-plugin-replay: build
+	timeout 300s python3 scripts/plugin_eval.py --replay --binary ./bin/opcode
+
+test-plugin-eval:
+	python3 scripts/plugin_test.py
+	python3 scripts/plugin_eval.py

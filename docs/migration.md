@@ -1,5 +1,15 @@
 # Compatibilidade da mudança para Opcode
 
+## Atualizar o plugin e o contrato
+
+Mantenha `server.json` e `agent.json` privados. Confirme `prlimit` e `setsid`
+do util-linux, atualize o executável e rode `opcode plugin update` seguido de
+`opcode doctor --plugin`. A versão de tarefa implícita continua sendo 1.
+Use `contract_version: 2` para novas tarefas com escopo obrigatório. Não mude o
+contrato mantendo o mesmo `request_id`. Refaça a delegação se mudar a política
+de exclusão ou se uma cópia antiga contiver arquivos agora protegidos.
+Veja [recuperação e limites](plugin-reliability.md).
+
 O [serviço MCP](mcp-server.md) é opcional e usa um arquivo de configuração
 próprio. Reserve um estado novo para a delegação, separado do banco e do HOME pessoais.
 

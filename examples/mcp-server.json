@@ -9,6 +9,7 @@
   "projects": {
     "demo": {
       "root": "/srv/opcode/repos/demo",
+      "protected": ["scripts/test.sh", "tests/acceptance/**"],
       "checks": {
         "test": {"command": "bash scripts/test.sh", "timeout": 120000}
       },

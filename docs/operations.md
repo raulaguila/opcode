@@ -1,5 +1,11 @@
 # Operar a delegação
 
+Os [comandos locais de manutenção](plugin-reliability.md) incluem
+`plugin inspect` e `plugin resume` com o host parado. `plugin cleanup`
+simula a remoção de worktrees limpas. A lista `protected` por projeto
+participa do vínculo de validação. Os checks rodam em cópias separadas.
+O painel apresenta os critérios e as métricas da rodada em `task_result`.
+
 O [plugin](local-plugin.md) funciona sem serviços públicos. As opções de
 `server.json` a seguir também valem para o [servidor MCP](mcp-server.md).
 A administração com `sudo` no fim deste guia é exclusiva da instalação dedicada.

@@ -225,6 +225,12 @@ func latestChecks(receipts []workflow.Receipt) []format.Check {
 // recordAutonomy adds what kept the run going on its own: the notes the agent
 // left when it resumed or compacted, and what the session spent.
 func (a *App) recordAutonomy(ctx context.Context, session string, report *format.Result) {
+	if control, ok := a.CoderAgent.(agent.UsageControl); ok {
+		if u, err := control.Usage(ctx, session); err == nil {
+			report.Model = string(u.LastModel)
+			report.InputTokens, report.OutputTokens, report.Requests = u.InputTokens, u.OutputTokens, u.Requests
+		}
+	}
 	if saved, err := a.Sessions.Get(ctx, session); err == nil {
 		report.Cost = saved.Cost
 	}

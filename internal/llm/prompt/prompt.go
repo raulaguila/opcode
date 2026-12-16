@@ -48,6 +48,9 @@ func getContextFromPaths() string {
 	if cfg == nil {
 		return ""
 	}
+	if os.Getenv("OPCODE_DELEGATED_WORKER") == "1" {
+		return ""
+	}
 	return processContextPaths(cfg.WorkingDir, cfg.ContextPaths)
 }
 

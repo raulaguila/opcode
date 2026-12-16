@@ -10,9 +10,13 @@ O plugin combina [instruções de delegação](../cmd/plugin/SKILL.md) e as
 o planejador. Para impedir edições diretas por outras ferramentas, restrinja
 as permissões do cliente também. O plugin não intercepta comandos do terminal.
 
+Antes do cadastro, revise a [política de arquivos, critérios e manutenção](plugin-reliability.md).
+Use `.opcodeignore` na raiz inclusive para arquivos privados já versionados.
+O contrato v2 delimita o diff e associa os critérios a checks conhecidos.
+
 ## Instalar uma vez
 
-O executor requer Linux, Git, Bash, ripgrep, `setsid` do util-linux, Bubblewrap
+O executor requer Linux, Git, Bash, ripgrep, `setsid` e `prlimit` do util-linux, Bubblewrap
 com namespaces de usuário e Ollama ativo em `127.0.0.1:11434`. Instale as CLIs
 que pretende usar e confirme que suportam plugins e marketplaces locais.
 O modelo de execução deve aceitar ferramentas. A assinatura do planejador não
@@ -140,6 +144,6 @@ Veja o arquivo `.log` ao lado do socket para falhas de inicialização e use
 
 Execute `opcode plugin uninstall --client both` ou indique apenas a CLI instalada.
 A remoção preserva o catálogo, as configurações, o estado, os objetos Git e as
-worktrees. Para atualizar, remova o registro, substitua o binário e instale com
-`--config`. Os [conectores web](mcp-clients.md) usam outra configuração. Esse
+worktrees. Depois de substituir o binário, use `opcode plugin update` e `opcode doctor --plugin`.
+Se o cliente conservar uma cópia antiga, reinstale o registro com `--config`. Os [conectores web](mcp-clients.md) usam outra configuração. Esse
 comando local não conecta automaticamente os sites ChatGPT e Claude ao disco.

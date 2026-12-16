@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -43,6 +44,9 @@ func (s *secureTool) Run(ctx context.Context, call ToolCall) (ToolResponse, erro
 	response, err := s.BaseTool.Run(ctx, call)
 	redactor := newCredentialRedactor(credentialValues())
 	response.Content = redactor.Redact(response.Content)
+	if os.Getenv("OPCODE_DELEGATED_WORKER") == "1" {
+		response.Content = exposedToken.ReplaceAllString(response.Content, "[redacted]")
+	}
 	if len(response.Content) > 16384 && !strings.Contains(response.Content, "[Command output saved as artifact]") && s.Info().Name != "read_artifact" && s.Info().Name != "search_artifact" {
 		if snapshot, snapshotErr := SnapshotOutput(ctx, s.Info().Name, response.Content); snapshotErr == nil {
 			response.Content = "[Output saved as artifact; inspect with read_artifact/search_artifact]\n" + snapshot + "\n" + response.Content[:8192]
@@ -66,7 +70,12 @@ func credentialValues() []string {
 	secrets = append(secrets, config.CredentialValuesSnapshot()...)
 	return secrets
 }
-func RedactCredentials(value string) string { return redact(value) }
+
+var exposedToken = regexp.MustCompile(`(?i)(?:\b(?:sk-[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{30,}|AKIA[A-Z0-9]{16})\b|bearer[ \t]+[A-Za-z0-9_.~+/=-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$))`)
+
+func RedactCredentials(value string) string {
+	return exposedToken.ReplaceAllString(redact(value), "[redacted]")
+}
 
 func redact(value string) string {
 	for _, secret := range credentialValues() {

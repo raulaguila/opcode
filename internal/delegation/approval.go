@@ -44,6 +44,9 @@ func Approve(ctx context.Context, c Config, id, action, revision string) error {
 }
 
 func publication(ctx context.Context, p Project, t Task, action, revision string) (string, error) {
+	if err := t.checkPaths(p, t.Files); err != nil {
+		return "", err
+	}
 	if !p.Publish {
 		return "", fmt.Errorf("publication disabled")
 	}
@@ -122,7 +125,12 @@ func (d *Service) commitTree(ctx context.Context, t *Task) error {
 		return err
 	}
 	t.Commit = strings.TrimSpace(sha)
-	if _, err = git(ctx, dir, "update-ref", "refs/heads/"+t.Branch, t.Commit, ""); err != nil {
+	if t.Branch != "opcode/"+t.ID || !validID(t.ID) {
+		return fmt.Errorf("invalid task branch")
+	}
+	// Advance only the detached HEAD and task branch, in one transaction.
+	updates := fmt.Sprintf("create refs/heads/%s %s\nupdate HEAD %s %s\n", t.Branch, t.Commit, t.Commit, t.Request.Base)
+	if _, err = gitInput(ctx, dir, "", updates, "update-ref", "--no-deref", "--stdin"); err != nil {
 		return err
 	}
 	t.State = "committed"

@@ -1,7 +1,7 @@
 # Use "make mcp-image" at the repository root.
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash bubblewrap ca-certificates git openssh-client ripgrep \
+    bash util-linux bubblewrap ca-certificates git openssh-client ripgrep \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid 10001 --create-home opcode
 COPY --chmod=0755 opcode-mcp /usr/local/bin/opcode

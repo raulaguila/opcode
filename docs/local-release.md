@@ -1,5 +1,25 @@
 # Arquivos de distribuição locais
 
+## Verificar a origem
+
+Para uma tag explícita `vMAJOR.MINOR.PATCH`, o CI compila os pacotes com o
+mesmo builder local, confere SHA-256 e gera
+[atestações de origem do GitHub](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)
+antes do upload. É necessário suporte a atestações no repositório. A CLI e seus
+inventários, os arquivos desktop e os pacotes do servidor recebem atestação.
+Ela vincula os arquivos ao workflow, sem assinatura embutida nos executáveis.
+Não aplique essa garantia a versões publicadas antes desta mudança.
+
+No Linux com GitHub CLI, selecione uma tag publicada com atestação e use
+`scripts/install-verified "$TAG"` a partir de uma cópia confiável deste projeto.
+O script valida o repositório, workflow e tag com
+[gh attestation verify](https://cli.github.com/manual/gh_attestation_verify).
+Se falhar, a instalação existente fica intacta. O destino é
+`~/.local/bin/opcode` e a versão anterior fica em `opcode.previous`.
+Para voltar, instale novamente uma tag anterior verificada ou restaure a cópia
+local confiável. Execute `opcode plugin update` depois de trocar o executável.
+O [rollback do catálogo](plugin-reliability.md) afeta somente os arquivos do plugin.
+
 O binário inclui o [plugin local](local-plugin.md) e a [administração](operations.md).
 O [fluxo de release](../.github/workflows/release.yml) para tags `v*` também
 anexa pacotes `opcode-server-linux-{amd64,arm64}.tar.gz` com SHA256 individual.
@@ -29,7 +49,7 @@ make release-local VERSION=dev TARGETS=linux/amd64
 
 Os alvos de compilação são Linux, macOS e Windows, amd64/arm64. Linux/macOS usam
 tar.gz com `opcode`; Windows usa ZIP com `opcode.exe`. Todos incluem somente
-`LICENSE`, `README.md` e o binário; `checksums.txt` contém SHA256 ordenados.
+`LICENSE`, `README.md` e o binário. Ao lado de cada pacote, `.cdx.json` lista os módulos Go do executável e a biblioteca padrão em CycloneDX 1.5. `checksums.txt` cobre pacotes e inventários.
 O builder usa CGO desativado, `-trimpath`, `-buildvcs=false` e build ID vazio,
 normaliza metadados/timestamps do tar/gzip/ZIP e não inclui configurações privadas.
 Com os mesmos fontes, dependências, versão e toolchain Go, duas execuções para
@@ -60,8 +80,7 @@ make build-desktop DESKTOP_TAGS=desktop,production   # macOS, Windows
 
 Na release, o job `desktop` de `release.yml` compila no Linux (amd64), no macOS
 (arm64) e no Windows (amd64) e anexa `opcode-desktop-<versão>-<alvo>` à mesma
-release. Esses arquivos não são assinados e não entram no `checksums.txt` do
-goreleaser.
+release. Esses arquivos recebem atestação de origem por pacote. Ficam fora de `checksums.txt` da CLI. A atestação não é assinatura nativa do Windows ou macOS.
 
 ## Versão consolidada
 
@@ -72,7 +91,7 @@ fontes usam a versão do build info (ou `0.2.0-dev`), com revisão/estado quando
 release recebem a versão exata via `-ldflags`.
 
 A tag `v0.2.0` aciona o workflow de release: race tests e vet precedem o
-GoReleaser. Não acrescente arquivos de configuração, backups, bancos, logs nem
+builder reproduzível. Não acrescente arquivos de configuração, backups, bancos, logs nem
 relatórios privados aos artefatos. Os arquivos locais incluem somente binário,
 README e licença. macOS/ARM são cross-compilados; isso não equivale a executar
 testes manuais em cada equipamento.
@@ -124,6 +143,6 @@ Windows. Fixtures POSIX de processos, fake executáveis sem `.exe` e alguns test
 de symlinks ainda precisam ser portados antes de uma suíte integral nativa nesses
 sistemas. Não há skips genéricos que convertam essa limitação em suporte.
 
-ZIP no GoReleaser usa o [override oficial por sistema](https://goreleaser.com/customization/package/archives/).
+As tags usam o mesmo builder da CLI local, com ZIP para Windows.
 A configuração de release continua restrita a tags explícitas; esta evolução
 não cria tags nem publica releases.

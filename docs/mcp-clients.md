@@ -1,5 +1,9 @@
 # Usar o Opcode com ChatGPT, Claude e Codex
 
+Em novos contratos peça a versão 2 com escopo explícito. Use `task_result`
+com `round` para histórico e `get_diff` com `from_round` para comparar correções.
+Veja [evidências por critério](plugin-reliability.md#3-revisar-o-contrato).
+
 Para usar o diretório do seu computador, comece pelo [plugin local](local-plugin.md).
 O Codex e o Claude Code podem compartilhar a tarefa pelo ID. A instalação
 do plugin nas CLIs não habilita automaticamente o acesso dos sites ao disco.

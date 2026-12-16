@@ -70,6 +70,12 @@ const ResultVersion = 1
 // automation, how the task ended and what it changed and verified. With
 // --output-format json it is printed for every outcome, errors included.
 type Result struct {
+	Model        string   `json:"model,omitempty"`
+	InputTokens  int64    `json:"input_tokens,omitempty"`
+	OutputTokens int64    `json:"output_tokens,omitempty"`
+	Requests     int      `json:"provider_requests,omitempty"`
+	CPU          int64    `json:"worker_cpu_ms,omitempty"`
+	PeakRSS      int64    `json:"worker_peak_rss_kib,omitempty"`
 	Version      int      `json:"version"`
 	Response     string   `json:"response"`
 	Outcome      string   `json:"outcome"`           // completed, planned, partial, blocked, cost_limit, cancelled, error

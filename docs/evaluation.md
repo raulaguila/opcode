@@ -1,5 +1,10 @@
 # Avaliações repetíveis
 
+Para a delegação local, [a suíte do plugin](plugin-reliability.md#2-avaliar-a-execução)
+separa controles positivos e negativos, chamadas MCP programadas e inferência
+real. Use `make test-plugin-eval test-plugin-replay` em Linux. O comparador
+`scripts/plugin_compare.py` aceita medições pareadas de Codex ou Claude Code.
+
 Para exercitar a delegação MCP use também `make test-mcp`. Ele chama o
 binário via stdio e HTTPS, simula Ollama e a introspecção OAuth e verifica
 uma edição e sua revisão na mesma sessão. Veja o [registro dos testes](validation.md).

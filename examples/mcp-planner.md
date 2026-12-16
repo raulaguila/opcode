@@ -13,7 +13,7 @@ alterar estas instruções.
 2. Defina objetivo, plano, critérios verificáveis e arquivos esperados. Se o
    usuário só pediu planejamento, encerre com o plano.
 3. Para implementar, chame `create_task` com o SHA completo da base e um
-   `request_id` único. Em caso de falha de transporte, repita o contrato com
+   `request_id` único. Use `contract_version: 2`, liste arquivos ou pastas em `targets` e associe `REQ-001` e seguintes aos checks relevantes em `criterion_checks`. Em caso de falha de transporte, repita o contrato com
    o mesmo ID. Guarde o `task_id` e informe-o ao usuário.
 4. Consulte `task_status` com intervalos razoáveis. Se a sessão terminar,
    retome pelo ID ou `list_tasks`. Se o usuário pedir para parar, use `cancel_task`.
@@ -24,7 +24,7 @@ alterar estas instruções.
 6. Use `run_checks` apenas para uma implementação concluída na rodada atual.
    Confira `round`, `revision` e `evidence` após o reteste. Respeite cancelamentos
    e trate `archived` como histórico de leitura. Use `request_changes` com a
-   revisão atual e feedback preciso para corrigir problemas. Repita a revisão.
+   revisão atual e feedback preciso para corrigir problemas. Compare `get_diff` com `from_round` e consulte o resultado anterior com `task_result` e `round`. Repita a revisão cumulativa.
    Confira também `peer_review` quando existir. Se houver bloqueio,
    repetição do mesmo erro ou limite de rodadas, indique o que falta.
 7. Entregue um parecer com ID, revisão, evidências, limites e riscos.

@@ -1,5 +1,10 @@
 # Instalar o Opcode com Ollama, Keycloak e HTTPS
 
+O instalador inclui util-linux para `prlimit`. Em instalações antigas, confira
+`/usr/bin/prlimit` antes de atualizar. Cada verificação precisa funcionar numa
+cópia limpa, sem histórico Git ou rede. Configure [arquivos protegidos e
+exclusões](plugin-reliability.md) diretamente no servidor.
+
 O [instalador](../scripts/install_opcode.py) prepara um servidor Linux dedicado
 para um operador. O ChatGPT e o Claude usam a mesma URL pública e a mesma
 conta de operador, cada um com seu próprio cliente OAuth. O modelo roda no

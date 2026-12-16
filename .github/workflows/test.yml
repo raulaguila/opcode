@@ -25,6 +25,7 @@ jobs:
       # their wall-clock budget while every package and race check still runs.
       - run: go test -race -p 1 ./...
       - run: go vet ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
       - name: Run deterministic integration regressions without live services
         env:
           OPCODE_LIVE_TESTS: ""
@@ -38,6 +39,7 @@ jobs:
         run: make test-installer
       - name: Exercise MCP delegation with a local model fixture
         run: make test-mcp
+      - run: make test-plugin-eval test-plugin-replay
       - name: Verify complexity and static analysis
         run: |
           go install github.com/uudashr/gocognit/cmd/gocognit@v1.3.0

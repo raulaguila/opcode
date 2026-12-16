@@ -45,7 +45,13 @@ a mesma CLI e o relatório JSON v1, com configuração de agente definida pelo
 operador e sem mesclar o JSON do checkout.
 
 O servidor gerencia worktrees destacadas e lê objetos Git por SHA. Cada
-validação compara a árvore antes e depois dos checks em Bubblewrap. A revisão
+validação compara a árvore antes e depois dos checks em Bubblewrap.
+`protection.go` lê exclusões da raiz, prepara o índice sem materializar arquivos
+privados e audita o diretório. Cada verificação recebe uma exportação nova.
+`criteria.go` aplica o escopo v2, produz evidências por requisito e consulta
+rodadas. `recovery.go` mantém pontos de recuperação e limpeza offline.
+`cmd/plugin_maintenance.go` controla o catálogo e o diagnóstico.
+Consulte [limites do plugin](docs/plugin-reliability.md). A revisão
 corresponde à árvore, enquanto `commit` identifica o commit produzido depois.
 O comando local de aprovação vincula a operação ao estado, revisão e destino.
 Somente a branch `opcode/<task_id>` pode ser criada e enviada ao origin.
@@ -366,8 +372,7 @@ seu snapshot até concluir ou ser cancelada. Veja `docs/code-tools.md` para cota
 O módulo público é `github.com/raulaguila/opcode`, com binário `opcode` e branch
 `develop`. README e scripts instalam o código desta origem, sem presumir pacotes
 Homebrew/AUR ou releases já existentes. O workflow de build usa permissões de
-leitura; uma tag explícita `v*` dispara testes, vet e GoReleaser com o token do
-próprio repositório. O script local de release apenas prepara uma tag, sem push.
+leitura. Uma tag de versão dispara testes, vet, auditoria, o builder local e atestações de origem via GitHub Actions. O script local de release apenas prepara uma tag, sem push.
 A licença original e a proveniência são preservadas. `autoCompact` prepara o
 contexto local da mesma sessão; a UI não dispara resumo remoto ou sessão nova
 por esse limiar.

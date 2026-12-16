@@ -1,5 +1,30 @@
 # Validação do Opcode
 
+## Plugin supervisionado em 16/12/2026
+
+A suíte normal do Go passou com 64,0% de cobertura de instruções, sendo
+66,6% em `internal/delegation`. A suíte de integração com detector de
+corridas passou. Também passaram vet, Staticcheck, Gocognit, verificação da
+documentação gerada e `govulncheck` após a atualização de dependências.
+
+- `make test-plugin-eval` aprovou as 100 soluções e rejeitou os 100 controles
+  negativos. `make test-plugin-replay` exercitou as 100 tarefas em repositórios
+  temporários com o binário, MCP e chamadas de ferramentas programadas.
+- `scripts/plugin_clients.py --binary bin/opcode --model nemotron-3.5-bolt:e4b`
+  validou o ciclo de cadastro, diagnóstico, atualização, reversão, reparo e
+  remoção em perfis descartáveis. O Codex descobriu as 13 ferramentas.
+  O Claude Code validou o manifesto e conectou. O Codex avisou que não criou
+  aliases no perfil temporário. Não houve conversa autenticada ou paga.
+- No caso 0 com contrato v2, `nemotron-3.5-bolt:e4b` passou na primeira
+  rodada em 25,114 s. `llama3.1:8b` falhou em duas rodadas, com nova correção
+  recusada em 40,097 s totais. Veja os [dados da amostra](evidence/plugin-2026-12-16.jsonl).
+  Uma tarefa não estabelece uma taxa de qualidade nem economia de tokens.
+- Os seis pacotes CLI e seus inventários passaram na conferência de SHA-256.
+  Dois builds Linux amd64 foram idênticos. O teste do instalador usa um
+  verificador simulado. A assinatura de origem depende de uma tag publicada.
+
+Veja o [procedimento e as limitações](plugin-reliability.md).
+
 Os testes Go determinísticos verificam protocolo de provedores, permissões,
 transações, persistência, contexto, extensões e fluxos da interface. As avaliações
 com um modelo real medem outra coisa: se esse modelo consegue cumprir os

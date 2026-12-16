@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
+
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/localstate"
 )
@@ -29,6 +31,7 @@ type Config struct {
 	OAuth       *OAuth             `json:"oauth"`
 }
 type Project struct {
+	Protected    []string                      `json:"protected,omitempty"`
 	IncludeLocal bool                          `json:"includeLocal,omitempty"`
 	Root         string                        `json:"root"`
 	Checks       map[string]config.CheckConfig `json:"checks"`
@@ -95,6 +98,17 @@ func (c *Config) validate() error {
 func (p Project) validate(name, state string) error {
 	if p.MaxActive < 0 || p.MaxActive > 32 || p.MaxRounds < 0 || p.MaxRounds > 32 || len(p.Memory) > 8192 || p.ComplexModel != "" && !namePattern.MatchString(p.ComplexModel) || p.Reviewer != "" && !modelName.MatchString(p.Reviewer) {
 		return fmt.Errorf("invalid project limits, notes or model")
+	}
+	if len(p.Protected) > 128 || containsSecret(p.Memory) {
+		return fmt.Errorf("invalid protected paths or private project notes")
+	}
+	for _, pattern := range p.Protected {
+		if !filepath.IsLocal(pattern) || !doublestar.ValidatePattern(pattern) || strings.ContainsAny(pattern, "{}") {
+			return fmt.Errorf("invalid protected path")
+		}
+	}
+	if _, err := readExclusions(p.Root); err != nil {
+		return err
 	}
 	if p.IncludeLocal && p.Publish {
 		return fmt.Errorf("includeLocal cannot be combined with publish")

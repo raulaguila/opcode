@@ -8,9 +8,10 @@ import (
 
 // The executor and the independent reviewer see the same requirements.
 type roundContract struct {
-	Request  Request `json:"request"`
-	Round    int     `json:"round"`
-	Feedback string  `json:"feedback,omitempty"`
+	Criteria []criterion `json:"criteria,omitempty"`
+	Request  Request     `json:"request"`
+	Round    int         `json:"round"`
+	Feedback string      `json:"feedback,omitempty"`
 }
 type reviewInput struct {
 	roundContract
@@ -25,7 +26,13 @@ func reviewBody(t Task, name, diff string) []byte {
 	return body
 }
 
-func (t Task) contract() roundContract { return roundContract{t.Request, t.Round, t.Feedback} }
+func (t Task) contract() roundContract {
+	c := roundContract{Request: t.Request, Round: t.Round, Feedback: t.Feedback}
+	if t.Request.Version == 2 {
+		c.Criteria = t.Request.criteria()
+	}
+	return c
+}
 
 // A session may span many attempts. Completion belongs to exactly one tree
 // and one set of instructions, even when two attempts produced the same tree.
@@ -39,6 +46,9 @@ func (t Task) completed() bool {
 }
 
 func (t Task) verified(p Project, revision string) bool {
+	if t.Request.Version == 2 && len(t.unexpected()) > 0 {
+		return false
+	}
 	if t.State != "review" || t.Revision != revision || !t.completed() || len(t.Checks) != len(p.Checks) {
 		return false
 	}

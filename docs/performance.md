@@ -1,5 +1,9 @@
 # Medir desempenho e alocações
 
+Para medições por rodada use [métricas da delegação](plugin-reliability.md#6-medir-tempo-e-custo).
+Os tempos de CPU e RSS do filho não incluem o processo Ollama. O custo da sessão
+é cumulativo e os dados do planejador precisam ser medidos separadamente.
+
 As fixtures de componente não consultam APIs reais. Execute com a mesma toolchain,
 mesmas entradas e sem testes, builds ou inferência concorrentes durante a medição:
 

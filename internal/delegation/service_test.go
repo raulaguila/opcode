@@ -209,7 +209,7 @@ func TestPreflightRefusesFiltersAndPrivateStaging(t *testing.T) {
 	require.ErrorContains(t, checkGitConfig(t.Context(), root), "without Git filters")
 	runGit(t, root, "config", "--unset", "filter.local.smudge")
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".env"), []byte("do not stage"), 0600))
-	require.ErrorContains(t, preflight(t.Context(), root), "private path")
+	require.ErrorContains(t, inspectEdits(t.Context(), root, exclusions{}, Project{}), "private path")
 	require.Equal(t, "not for display", runGit(t, root, "show", ":.env"))
 }
 

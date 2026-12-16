@@ -65,9 +65,13 @@ func projectBase(ctx context.Context, p Project) (string, error) {
 }
 
 func localPaths(root, names string) ([]string, error) {
+	rules, err := readExclusions(root)
+	if err != nil {
+		return nil, err
+	}
 	var paths []string
 	for name := range strings.SplitSeq(names, "\x00") {
-		if name == "" || !allowed(name) {
+		if name == "" || !rules.visible(name) {
 			continue
 		}
 		if len(paths) >= 500 || len(name) > 500 {
@@ -80,8 +84,8 @@ func localPaths(root, names string) ([]string, error) {
 				return nil, fmt.Errorf("local changes must be regular text files up to 8 MiB")
 			}
 			data, err := os.ReadFile(path)
-			if err != nil || !utf8.Valid(data) || strings.IndexByte(string(data), 0) >= 0 {
-				return nil, fmt.Errorf("binary or unreadable local change")
+			if err != nil || !utf8.Valid(data) || strings.IndexByte(string(data), 0) >= 0 || containsSecret(string(data)) {
+				return nil, fmt.Errorf("binary, unreadable or potentially secret local change")
 			}
 		} else if !os.IsNotExist(err) {
 			return nil, fmt.Errorf("cannot inspect local change")
@@ -104,6 +108,14 @@ func ApplyLocal(ctx context.Context, c Config, id, revision string, preview bool
 	p, ok := c.Projects[r.Project]
 	if !ok || p.Publish || !r.validMetadata(id) || !r.matches(p) || !r.verified(p, revision) {
 		return fmt.Errorf("requires an unpublished task at its verified revision")
+	}
+	unlock, err := localstate.LockFile(filepath.Join(c.State, "apply-"+identity(p)))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := r.checkPaths(p, r.Files); err != nil {
+		return err
 	}
 	if err := checkGitConfig(ctx, p.Root); err != nil {
 		return err

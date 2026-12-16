@@ -2,6 +2,12 @@
 
 ## Em desenvolvimento — 2026-12-16
 
+- [Confiabilidade do plugin](docs/plugin-reliability.md) com exclusões no checkout,
+  validação em cópias independentes, contrato v2, histórico e limites por comando.
+- Diagnóstico, atualização e reversão do catálogo, retomada e limpeza offline.
+  Avaliação reproduzível de 100 tarefas e métricas por rodada.
+- Dependências HTTP e MCP atualizadas. Releases com inventários CycloneDX e atestação do GitHub.
+
 - [Correções dos 12 achados da auditoria](docs/correcoes-auditoria.md). Nova
   evidência por rodada, feedback comum ao executor e ao revisor e validação
   de retestes, aplicação e publicação.

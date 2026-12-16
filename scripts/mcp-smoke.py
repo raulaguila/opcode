@@ -39,7 +39,10 @@ class Model(BaseHTTPRequestHandler):
             ("update_plan", dict(plan, steps_text="completed|Write file")),
             ("finish_task", dict(status="completed", summary="File created and checked")),
         ]
-        step %= 6
+        actions = getattr(self.server, "actions", actions)
+        if b"private-canary-7F421" in json.dumps(data).encode():
+            self.server.exposed = True
+        step %= len(actions)+1
         message = dict(role="assistant", content="Done")
         if step < len(actions):
             name, args = actions[step]
@@ -86,7 +89,7 @@ def exercise(rpc, repo, reviewer=None):
     assert len(tools) == 13, tools
     assert call("list_projects")["projects"][0]["project"] == "demo"
     base = call("inspect_project", project="demo")["base"]
-    task = call("create_task", project="demo", request_id="one", base=base,
+    task = call("create_task", project="demo", request_id="one", base=base, contract_version=2, criterion_checks={"REQ-001":["unit"]},
                 objective="Create hello.txt", plan=["Write the file and test it"],
                 acceptance=["Contains hello"], targets=["hello.txt"])
     args = dict(task_id=task["task_id"])
@@ -115,6 +118,10 @@ def exercise(rpc, repo, reviewer=None):
     assert revised["state"] == "review" and revised["round"] == 2, revised
     assert revised["agent"]["session_id"] == result["agent"]["session_id"], revised
     assert revised["evidence"] != result["evidence"] and revised["feedback"] == "Add the word again"
+    assert revised["metrics"]["checks_passed"] == 1 and revised["metrics"]["worker_peak_rss_kib"] > 0
+    assert revised["acceptance"][0]["status"]=="checks_passed"
+    assert call("task_result", round=1, **args)["revision"]==result["revision"]
+    assert call("get_diff", from_round=1, **args)["base"]==result["revision"]
     call("run_checks", revision=revised["revision"], **args)
     while call("task_status", **args)["state"] in ("queued", "running"):
         assert time.monotonic() < deadline, "recheck timed out"

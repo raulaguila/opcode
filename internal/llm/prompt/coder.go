@@ -152,6 +152,9 @@ List files on demand with ls or glob. Use request_tools to load get_project_map 
 // file is answered knowing what the project is. Bounded: it rides on every
 // request.
 func projectSummary(dir string) string {
+	if os.Getenv("OPCODE_DELEGATED_WORKER") == "1" {
+		return ""
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return ""

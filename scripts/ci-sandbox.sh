@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if ! command -v rg >/dev/null 2>&1 || ! command -v bwrap >/dev/null 2>&1; then
+if ! command -v rg >/dev/null 2>&1 || ! command -v bwrap >/dev/null 2>&1 || [ ! -x /usr/bin/prlimit ]; then
   sudo apt-get update
-  sudo apt-get install -y --no-install-recommends ripgrep bubblewrap
+  sudo apt-get install -y --no-install-recommends ripgrep bubblewrap util-linux
 fi
 # Ubuntu 24.04 restricts capabilities in unprivileged user namespaces.
 # Permit the root-owned sandbox executable, not every runner process.

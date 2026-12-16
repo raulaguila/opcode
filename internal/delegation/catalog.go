@@ -213,9 +213,6 @@ func (d *Service) restoreOne(id string) (Status, string, error) {
 
 // Retain completed attempts for local inspection, never for authorization.
 func (d *Service) archiveAttempt(t Task) error {
-	if t.Report == nil {
-		return nil
-	}
 	name := fmt.Sprintf("round-%02d.json", t.Round)
 	if err := localstate.Write(filepath.Join(d.dir(t.ID), "history", name), t, 4<<20); err != nil {
 		return fmt.Errorf("cannot preserve previous coding round")

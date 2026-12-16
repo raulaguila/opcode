@@ -19,16 +19,19 @@ import (
 )
 
 type Request struct {
-	Project    string   `json:"project"`
-	RequestID  string   `json:"request_id"`
-	Base       string   `json:"base"`
-	Objective  string   `json:"objective"`
-	Plan       []string `json:"plan"`
-	Acceptance []string `json:"acceptance"`
-	Targets    []string `json:"targets,omitempty"`
+	Version         int                 `json:"contract_version,omitempty"`
+	CriterionChecks map[string][]string `json:"criterion_checks,omitempty"`
+	Project         string              `json:"project"`
+	RequestID       string              `json:"request_id"`
+	Base            string              `json:"base"`
+	Objective       string              `json:"objective"`
+	Plan            []string            `json:"plan"`
+	Acceptance      []string            `json:"acceptance"`
+	Targets         []string            `json:"targets,omitempty"`
 }
 
 type Status struct {
+	Step     string    `json:"step,omitempty"`
 	Client   string    `json:"client,omitempty"`
 	Model    string    `json:"model,omitempty"`
 	ID       string    `json:"task_id"`
@@ -48,6 +51,7 @@ type Check struct {
 	Duration int64  `json:"duration_ms"`
 }
 type Task struct {
+	IgnoreStamp string `json:"ignore_stamp,omitempty"`
 	Status
 	Request    Request        `json:"request"`
 	Session    string         `json:"session_id,omitempty"`
@@ -135,9 +139,12 @@ func (d *Service) projects(context.Context, struct{}) (any, error) {
 	}
 	return map[string]any{"projects": projects, "unavailable_tasks": slices.Clone(d.unavailable)}, nil
 }
-func (d *Service) result(_ context.Context, a taskArg) (any, error) { return d.get(a.ID) }
 
 func (r Request) validate(p Project) error {
+	data, _ := json.Marshal(r)
+	if containsSecret(string(data)) {
+		return fmt.Errorf("remove credentials from the request")
+	}
 	if !namePattern.MatchString(r.RequestID) || !oidPattern.MatchString(r.Base) {
 		return fmt.Errorf("use a short request_id and the full base SHA from inspect_project")
 	}
@@ -149,10 +156,17 @@ func (r Request) validate(p Project) error {
 			return fmt.Errorf("invalid plan step")
 		}
 	}
+	rules, err := readExclusions(p.Root)
+	if err != nil {
+		return err
+	}
 	for _, path := range r.Targets {
-		if !allowed(path) {
+		if !rules.visible(path) || p.protected(path) {
 			return fmt.Errorf("invalid or private target")
 		}
+	}
+	if err := r.validateCriteria(p); err != nil {
+		return err
 	}
 	return (workflow.Contract{Kind: "change", Acceptance: r.Acceptance, Targets: r.Targets, Checks: slices.Sorted(maps.Keys(p.Checks))}).Validate()
 }
@@ -174,6 +188,10 @@ func (d *Service) create(ctx context.Context, r Request) (any, error) {
 	if found || err != nil {
 		return prior, err
 	}
+	rules, err := readExclusions(p.Root)
+	if err != nil {
+		return nil, err
+	}
 	base, err := projectBase(ctx, p)
 	if err != nil || base != r.Base {
 		return nil, fmt.Errorf("project HEAD unavailable or changed; inspect again")
@@ -185,7 +203,7 @@ func (d *Service) create(ctx context.Context, r Request) (any, error) {
 		return prior, err
 	}
 	id := uuid.NewString()
-	return d.enqueue(Task{Status: Status{ID: id, Client: clientName(ctx), Model: d.route(r), Project: r.Project, Branch: "opcode/" + id, Round: 1}, Request: r}, false)
+	return d.enqueue(Task{Status: Status{ID: id, Client: clientName(ctx), Model: d.route(r), Project: r.Project, Branch: "opcode/" + id, Round: 1}, Request: r, IgnoreStamp: rules.stamp}, false)
 }
 func sameRequest(a, b Request) bool {
 	x, _ := json.Marshal(a)
@@ -212,6 +230,7 @@ func (d *Service) enqueue(t Task, checksOnly bool) (any, error) {
 	}
 	t.ChecksOnly = checksOnly
 	t.Peer = nil
+	t.Step = "checkout"
 	t.State = "queued"
 	t.Error = ""
 	t.Checks = nil
@@ -289,7 +308,7 @@ func (d *Service) recheck(_ context.Context, a revisionArg) (any, error) {
 	return d.continueTask(a.ID, a.Revision, "", true)
 }
 func (d *Service) revise(_ context.Context, a changesArg) (any, error) {
-	if !validText(a.Feedback, 8000) {
+	if !validText(a.Feedback, 8000) || containsSecret(a.Feedback) {
 		return nil, fmt.Errorf("review feedback required (max 8000 bytes)")
 	}
 	return d.continueTask(a.ID, a.Revision, a.Feedback, false)
@@ -307,6 +326,9 @@ func (d *Service) continueTask(id, revision, feedback string, checksOnly bool) (
 	if !checksOnly {
 		if d.jobs[id] != nil {
 			return nil, fmt.Errorf("task is busy")
+		}
+		if d.stalled(t, feedback) {
+			return nil, fmt.Errorf("repeated failure or unchanged revision; reassess the plan")
 		}
 		if err := d.archiveAttempt(t); err != nil {
 			return nil, err

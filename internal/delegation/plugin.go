@@ -104,7 +104,22 @@ func dialPlugin(ctx context.Context, path, addr string) (net.Conn, error) {
 	cmd := exec.Command("/usr/bin/setsid", bin, "plugin", "host", "--config", abs)
 	cmd.Dir = "/"
 	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8"}
-	for _, key := range []string{"OPCODE_ADMIN_TOKEN", "OPCODE_WEBHOOK_SECRET", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"} {
+	cfg, err := Load(abs)
+	if err != nil {
+		return nil, err
+	}
+	agent, err := cfg.agentSettings()
+	if err != nil {
+		return nil, err
+	}
+	keys := map[string]bool{"OPCODE_ADMIN_TOKEN": cfg.AdminListen != "", "OPCODE_WEBHOOK_SECRET": cfg.Webhook != "", coderKey(agent, ""): true}
+	for _, p := range cfg.Projects {
+		keys[coderKey(agent, p.ComplexModel)] = true
+	}
+	for key, enabled := range keys {
+		if !enabled || key == "" {
+			continue
+		}
 		if v := os.Getenv(key); v != "" {
 			cmd.Env = append(cmd.Env, key+"="+v)
 		}

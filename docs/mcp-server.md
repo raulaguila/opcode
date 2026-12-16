@@ -22,7 +22,7 @@ As etapas de preparação abaixo atendem instalações manuais.
 
 ## 1. Preparar o servidor
 
-Use Linux com Git, Bash, ripgrep e Bubblewrap com namespaces de usuário.
+Use Linux com Git, Bash, util-linux, ripgrep e Bubblewrap com namespaces de usuário.
 Escolha uma conta dedicada sem privilégios e um clone de confiança com ao
 menos um commit. Instale as ferramentas do projeto e prepare dependências
 para testes sem rede. Para compilar a partir do checkout do Opcode, use
@@ -55,7 +55,7 @@ Ajuste os dois arquivos antes de iniciar o processo.
   Escolha um modelo capaz de chamar ferramentas. O servidor copia apenas
   `agents`, `models`, `providers` e `providerProfiles`. Defina `agents.coder.model`.
   Para os provedores correspondentes, o processo filho pode receber
-  `OPENAI_API_KEY` e `ANTHROPIC_API_KEY` do ambiente do serviço.
+  `OPENAI_API_KEY` ou `ANTHROPIC_API_KEY` de acordo com o perfil do executor. O Ollama local não recebe essas variáveis.
 - [server.json local](../examples/mcp-server.json) define de 1 a 64 projetos.
   Troque `demo`, a raiz Git absoluta e `bash scripts/test.sh` por valores reais.
   Use caminhos canônicos sem links. Mantenha `stateDir` privado (0700) fora dos
@@ -148,6 +148,8 @@ nesta chamada de `create_task`.
 {
   "project": "demo",
   "request_id": "validar-email-001",
+  "contract_version": 2,
+  "criterion_checks": {"REQ-001": ["test"], "REQ-002": ["test"]},
   "base": "0123456789abcdef0123456789abcdef01234567",
   "objective": "Rejeitar e-mails vazios no cadastro",
   "plan": ["Reproduzir com um teste", "Corrigir a validação", "Rodar os testes"],
@@ -168,8 +170,10 @@ com o mesmo ID é recusado. IDs de projeto, requisição e verificação aceitam
 até 64 caracteres ASCII, começando por letra ou número, com `_`, `-` e `.`
 também permitidos depois. O objetivo aceita 2000 bytes, o plano de 1 a 24
 passos de até 500 bytes e a aceitação de 1 a 16 linhas de até 500 bytes.
-Até 16 caminhos relativos em `targets` orientam o trabalho. Revise o diff
-inteiro, pois outros arquivos da worktree também podem mudar.
+O contrato v2 exige de 1 a 16 caminhos em `targets` e recusa a revisão se
+alguma alteração sair desses arquivos ou diretórios. A versão 1 (implícita)
+mantém os caminhos indicativos. Revise o diff inteiro. Veja as
+[regras de exclusão e os critérios](plugin-reliability.md).
 
 | Ferramenta | Argumentos | Retorno ou efeito |
 | --- | --- | --- |
@@ -179,8 +183,8 @@ inteiro, pois outros arquivos da worktree também podem mudar.
 | `create_task` | Contrato acima | Enfileira e retorna `task_id` |
 | `list_tasks` | `project`, opcional `offset` | Até 50 tarefas por página, mais recentes primeiro |
 | `task_status` | `task_id` | Estado, rodada, revisão e eventual erro ou commit |
-| `task_result` | `task_id` | Contrato, relatório do agente, arquivos, verificações e último feedback |
-| `get_diff` | `task_id`, opcional `offset` | Diff cumulativo da base até `revision` |
+| `task_result` | `task_id`, opcional `round` | Critérios, relatório, métricas, arquivos, verificações e feedback da rodada |
+| `get_diff` | `task_id`, opcionais `offset` e `from_round` | Diff da base ou da rodada anterior indicada até `revision` |
 | `run_checks` | `task_id`, `revision` | Repete checks da implementação concluída. O revisor opcional também pode ser chamado |
 | `request_changes` | `task_id`, `revision`, `feedback` | Nova rodada na worktree e retomada da sessão disponível, até 8000 bytes de feedback |
 | `cancel_task` | `task_id` | Solicita cancelamento de trabalho pendente ou em curso e preserva arquivos |
@@ -194,7 +198,7 @@ de 500 bytes, com arquivos regulares de texto de até 8 MiB. Caminhos privados
 conhecidos são filtrados. Links e binários não são entregues como texto.
 
 Enquanto estiver `queued` ou `running`, aguarde entre consultas. O servidor
-gera uma árvore Git e executa os checks novamente fora da sessão do modelo.
+gera uma árvore Git e executa cada check numa nova cópia do índice filtrado, sem o cache de comandos do agente. Configure `protected` com padrões para scripts e fixtures indiretos.
 Compare `files`, `checks` (resultado, duração e até 8192 bytes de saída por
 comando) e `get_diff` com os critérios. `agent` registra a avaliação do modelo.
 
@@ -204,8 +208,7 @@ comando) e `get_diff` com os critérios. `agent` registra a avaliação do model
   da rodada e não substitui a avaliação dos critérios. Um reteste conserva
   a evidência se a implementação e a árvore permanecerem as mesmas.
 - `needs_changes` indica trabalho parcial, bloqueado, sem alterações ou rejeitado pelo revisor opcional.
-  `failed` inclui teste com falha e alteração de arquivos pelos próprios
-  testes. Repita `run_checks` somente se a implementação foi concluída
+  `failed` inclui teste com falha, violação de escopo v2 ou divergência da árvore revisada. Repita `run_checks` somente se a implementação foi concluída
   nessa rodada e a árvore continua igual. Caso contrário, peça nova
   implementação com `request_changes` na revisão atual. Uma worktree
   divergente exige inspeção local.

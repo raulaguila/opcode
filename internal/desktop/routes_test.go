@@ -15,6 +15,7 @@ import (
 	"github.com/raulaguila/opcode/internal/message"
 	"github.com/raulaguila/opcode/internal/permission"
 	"github.com/raulaguila/opcode/internal/session"
+	"github.com/raulaguila/opcode/internal/workflow"
 	"github.com/stretchr/testify/require"
 )
 
@@ -43,7 +44,7 @@ func (a *changingApprovals) Grant(p permission.PermissionRequest) { a.granted = 
 
 func TestDecisionUsesOneSnapshotOfPendingApprovals(t *testing.T) {
 	approvals := &changingApprovals{}
-	s := &Server{app: &app.App{Permissions: approvals}, key: "k", host: "127.0.0.1:4000"}
+	s := &Server{app: &app.App{Workflows: routeStore(t), Permissions: approvals}, key: "k", host: "127.0.0.1:4000"}
 	w := route(s, http.MethodPost, "/api/sessions/s/permissions/first", `{"decision":"once"}`)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, "first", approvals.granted)
@@ -74,6 +75,13 @@ func (a *routeAgent) CompactContext(context.Context, string) (agent.ContextStatu
 	return agent.ContextStatus{ContextWindow: 1000, EstimatedInputTokens: 300, CompactedMessages: 4, Fits: true}, nil
 }
 
+func routeStore(t *testing.T) *workflow.Store {
+	store := workflow.New(nil, t.TempDir(), workflow.Execute)
+	_, err := store.Resume(t.Context(), "s")
+	require.NoError(t, err)
+	return store
+}
+
 func route(s *Server, method, path, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "http://"+s.host+path, strings.NewReader(body))
 	r.Host = s.host
@@ -85,7 +93,7 @@ func route(s *Server, method, path, body string) *httptest.ResponseRecorder {
 
 func TestManagingRoutesRefuseARunningConversation(t *testing.T) {
 	sessions, coder := &routeSessions{}, &routeAgent{busy: true}
-	s := &Server{app: &app.App{Sessions: sessions, CoderAgent: coder}, key: "k", host: "127.0.0.1:4000", feeds: map[chan string]struct{}{}, failures: map[string]string{}}
+	s := &Server{app: &app.App{Workflows: routeStore(t), Sessions: sessions, CoderAgent: coder}, key: "k", host: "127.0.0.1:4000", feeds: map[chan string]struct{}{}, failures: map[string]string{}}
 	require.Equal(t, http.StatusConflict, route(s, http.MethodPost, "/api/sessions/s/rename", `{"title":"new"}`).Code)
 	require.Equal(t, http.StatusConflict, route(s, http.MethodPost, "/api/sessions/s/context", `{}`).Code)
 	require.Empty(t, sessions.saved)
@@ -100,7 +108,7 @@ func TestManagingRoutesRefuseARunningConversation(t *testing.T) {
 
 func TestContextRouteMeasuresAndCompacts(t *testing.T) {
 	coder := &routeAgent{}
-	s := &Server{app: &app.App{Sessions: &routeSessions{}, CoderAgent: coder}, key: "k", host: "127.0.0.1:4000", feeds: map[chan string]struct{}{}, failures: map[string]string{}}
+	s := &Server{app: &app.App{Workflows: routeStore(t), Sessions: &routeSessions{}, CoderAgent: coder}, key: "k", host: "127.0.0.1:4000", feeds: map[chan string]struct{}{}, failures: map[string]string{}}
 	var status agent.ContextStatus
 	require.NoError(t, json.Unmarshal(route(s, http.MethodGet, "/api/sessions/s/context", "").Body.Bytes(), &status))
 	require.Equal(t, int64(900), status.EstimatedInputTokens)
@@ -260,7 +268,7 @@ func (a *queueAgent) TakeInstruction(_ string, id string) (agent.QueuedInstructi
 
 func TestTheQueueRouteTakesAMessageOnce(t *testing.T) {
 	coder := &queueAgent{queued: []agent.QueuedInstruction{{ID: "q1", Content: "também exporte o total"}}}
-	s := &Server{app: &app.App{Sessions: &routeSessions{}, CoderAgent: coder}, key: "k", host: "127.0.0.1:4000", feeds: map[chan string]struct{}{}, failures: map[string]string{}}
+	s := &Server{app: &app.App{Workflows: routeStore(t), Sessions: &routeSessions{}, CoderAgent: coder}, key: "k", host: "127.0.0.1:4000", feeds: map[chan string]struct{}{}, failures: map[string]string{}}
 	w := route(s, http.MethodPost, "/api/sessions/s/queue/q1", `{}`)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.JSONEq(t, `{"content":"também exporte o total"}`, w.Body.String())

@@ -213,7 +213,7 @@ func (b *bashTool) executeApprovedCommand(ctx context.Context, sessionID string,
 		NetworkEnabled: shell.NetworkEnabled(ctx),
 	}
 	if stdout == "" && artifactNote == "" {
-		return WithResponseMetadata(NewTextResponse("no output"), metadata), nil
+		stdout = "no output"
 	}
 	if artifactNote != "" {
 		stdout = artifactNote + "\n" + stdout

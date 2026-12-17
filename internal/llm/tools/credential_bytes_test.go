@@ -32,3 +32,21 @@ func TestResponseRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactionPreservesJSONFields(t *testing.T) {
+	t.Setenv("OPCODE_TEST_PASSWORD", "fake<pass>\"word")
+	data, err := MarshalRedacted([]any{"before", map[string]any{
+		"message": "text \"quoted\" -----BEGIN PRIVATE KEY-----\nexample",
+		"other":   "fake<pass>\"word",
+		"id":      int64(9007199254740993),
+	}, "after"})
+	require.NoError(t, err)
+	require.JSONEq(t, `["before",{"message":"text \"quoted\" [redacted]","other":"[REDACTED]","id":9007199254740993},"after"]`, string(data))
+	require.Contains(t, string(data), "9007199254740993")
+}
+
+func TestRedactAfterEscapedNewline(t *testing.T) {
+	data, err := MarshalRedacted("line one\nsk-abcdefghijklmnopqrstuvwxyz")
+	require.NoError(t, err)
+	require.JSONEq(t, `"line one\n[redacted]"`, string(data))
+}

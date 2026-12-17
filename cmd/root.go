@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
@@ -177,6 +178,11 @@ Modes, approvals, the JSON report, exit codes and every flag: opcode help run`,
 		// Create main context for the application
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
+		if os.Getenv("OPCODE_DELEGATED_WORKER") == "1" {
+			var stop context.CancelFunc
+			ctx, stop = signal.NotifyContext(ctx, os.Interrupt)
+			defer stop()
+		}
 
 		app, err := app.New(ctx, conn)
 		if err != nil {
@@ -215,9 +221,7 @@ Modes, approvals, the JSON report, exit codes and every flag: opcode help run`,
 					return err
 				}
 				if cmd.Flags().Changed("mode") {
-					if err := app.CoderAgent.SetMode(ctx, resumeID, workflow.Mode(loadedConfig.Runtime.Mode)); err != nil {
-						return err
-					}
+					app.ResumeMode = workflow.Mode(loadedConfig.Runtime.Mode)
 				}
 			}
 		}

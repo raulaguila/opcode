@@ -205,7 +205,12 @@ func (d *Service) restoreOne(id string) (Status, string, error) {
 		if err := d.persist(r.Task, false); err != nil {
 			return Status{}, "", err
 		}
-	} else if r.State == "review" && !r.verified(p, r.Revision) {
+	} else if r.State == "review" {
+		if err := d.reconcileCommit(&r.Task, p); err != nil {
+			return Status{}, "", err
+		}
+	}
+	if r.State == "review" && !r.verified(p, r.Revision) {
 		r.State = "needs_changes"
 		r.Error = "missing current implementation evidence; request a new coding round"
 	}

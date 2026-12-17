@@ -5,9 +5,7 @@ separa controles positivos e negativos, chamadas MCP programadas e inferência
 real. Use `make test-plugin-eval test-plugin-replay` em Linux. O comparador
 `scripts/plugin_compare.py` aceita medições pareadas de Codex ou Claude Code.
 
-O [ensaio de 100 tarefas com Nemotron](nemotron-plugin.md) mede a combinação
-de critérios do planejador, modelo local, verificação do host e avaliação
-externa. O avaliador recupera rodadas automáticas do histórico. Um sucesso
+O avaliador recupera rodadas automáticas do histórico. Um sucesso
 na segunda rodada conta apenas no resultado final. O total de revisões
 inválidas conta tarefas rejeitadas externamente mesmo que corrigidas depois.
 
@@ -477,8 +475,7 @@ opcode evaluate --live --cases internal/evaluation/testdata/project_questions.js
   --output /caminho/privado/project-questions.json
 ```
 
-O [ensaio com PTY e Ollama](ollama-live-tests.md) é histórico. A regressão do
-runtime injeta exatamente o formato `choices` codificado como string, verifica
+O teste de regressão do runtime injeta exatamente o formato `choices` codificado como string, verifica
 que a pergunta aguarda a resposta humana e que não há geração de reparo antes
 da resposta. Nenhum teste supõe uma resposta humana para aprovar ferramentas.
 

@@ -30,6 +30,9 @@ type instruction struct {
 }
 
 type generationRun struct {
+	guard    *changeGuard
+	stages   changeStages
+	progress changeProgress
 	// fullOutput is the reply limit before one tight step lowered it.
 	fullOutput       int64
 	contract         *workflow.Contract

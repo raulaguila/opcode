@@ -153,6 +153,7 @@ func TestOllamaHidesAFinalAnswerWrittenAsText(t *testing.T) {
 	}{
 		{"repeated", []string{"Resposta.\n\nfinal", `_answer{answer: "Resposta."}`}, "Resposta."},
 		{"parentheses", []string{"Resposta.\n", `final_answer(answer="Resposta.")`}, "Resposta."},
+		{"raw delimiters", []string{`final_answer{answer:<|"`, `|>const Region = "west"<|"|>}<tool_call|>`}, `const Region = "west"`},
 		{"only the call", []string{`final_answer{answer: "Linha 1\nLinha 2"}`}, "Linha 1\nLinha 2"},
 		{"new text", []string{"Li o arquivo.\n", `final_answer{"Conclusão."}`}, "Li o arquivo.\n\nConclusão."},
 		{"a word in a reply", []string{"final", " answer é o nome da ferramenta."}, "final answer é o nome da ferramenta."},

@@ -16,7 +16,7 @@ import (
 	"github.com/raulaguila/opcode/internal/llm/tools"
 )
 
-const Version = "opcode-2026-11-v11"
+const Version = "opcode-2026-12-v12"
 
 // CoderPrompt is the compatibility entry point for clients without run metadata.
 func CoderPrompt(_ models.ModelProvider) string {

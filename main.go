@@ -13,9 +13,15 @@ func main() {
 		shell.RunEgressBridge(os.Args)
 		return
 	}
+	os.Exit(run(cmd.Execute))
+}
+
+func run(execute func()) (code int) {
 	defer logging.RecoverPanic("main", func() {
+		code = 1
 		logging.ErrorPersist("Application terminated due to unhandled panic")
 	})
 
-	cmd.Execute()
+	execute()
+	return 0
 }

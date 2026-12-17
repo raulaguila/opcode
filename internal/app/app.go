@@ -34,6 +34,7 @@ import (
 type App struct {
 	workspace       string
 	InitialContract *workflow.Contract
+	ResumeMode      workflow.Mode
 	// HeadlessApproval and MaxCost bound a non-interactive run.
 	HeadlessApproval permission.ApprovalPolicy
 	MaxCost          float64
@@ -150,6 +151,16 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	}
 	logging.Info("Created session for non-interactive run", "session_id", sess.ID)
 
+	if a.MaxCost > 0 && sess.Cost > a.MaxCost {
+		report := format.Result{SessionID: sess.ID, Cost: sess.Cost}
+		exit := a.runOutcome(agent.AgentEvent{}, sess.ID, &report, true)
+		return a.printRunReport(ctx, report, started, outputFormat, quiet, exit)
+	}
+	if a.ResumeMode != "" && len(resumeIDs) > 0 && resumeIDs[0] != "" {
+		if err := a.CoderAgent.SetMode(ctx, sess.ID, a.ResumeMode); err != nil {
+			return failed(sess.ID, err)
+		}
+	}
 	if a.InitialContract != nil {
 		if _, err := a.Workflows.SetContract(ctx, sess.ID, a.InitialContract); err != nil {
 			return failed(sess.ID, err)
@@ -185,16 +196,20 @@ func (a *App) RunNonInteractive(ctx context.Context, prompt string, outputFormat
 	report := finalReport(result, sess.ID)
 	a.recordAutonomy(ctx, sess.ID, &report)
 	exit := a.runOutcome(result, sess.ID, &report, overBudget.Load())
-	a.addWorkflowReport(ctx, sess.ID, &report)
+	return a.printRunReport(ctx, report, started, outputFormat, quiet, exit)
+}
+
+func (a *App) printRunReport(ctx context.Context, report format.Result, started time.Time, outputFormat string, quiet bool, exit error) error {
+	a.addWorkflowReport(ctx, report.SessionID, &report)
 	report.DurationMS = time.Since(started).Milliseconds()
 	// A failed run says why on stderr; automation reading JSON gets the report too.
 	if json, _ := format.Parse(outputFormat); json == format.JSON || report.Error == "" {
 		fmt.Println(format.FormatOutput(report, outputFormat))
 	}
 	if !quiet && (report.Resumes > 0 || report.Compactions > 0) {
-		fmt.Fprintf(os.Stderr, "opcode: %d automatic resume(s), %d compaction(s), $%.2f spent; session %s\n", report.Resumes, report.Compactions, report.Cost, sess.ID)
+		fmt.Fprintf(os.Stderr, "opcode: %d automatic resume(s), %d compaction(s), $%.2f spent; session %s\n", report.Resumes, report.Compactions, report.Cost, report.SessionID)
 	}
-	logging.Info("Non-interactive run completed", "session_id", sess.ID, "outcome", report.Outcome)
+	logging.Info("Non-interactive run completed", "session_id", report.SessionID, "outcome", report.Outcome)
 	return exit
 }
 

@@ -19,6 +19,8 @@ import (
 // generationState owns one run's history and bounded recovery attempts.
 // No stage replays completed tool effects or grants permissions.
 type generationState struct {
+	subtasks                                    *subtaskRun
+	outputRepairs                               int
 	agent                                       *agent
 	ctx                                         context.Context
 	sessionID                                   string
@@ -51,16 +53,48 @@ func (a *agent) prepareGenerationHistory(ctx context.Context, sessionID, content
 		resumeGenerationRequirements(run, msgs)
 	}
 	a.prefetchTools(run, content)
+	if run.changing() {
+		objective, feedback := taskContext(content)
+		run.progress.objective = tools.Clip(objective, 1400)
+		run.progress.feedback = feedback
+	}
 	history, err := a.bootstrap(ctx, sessionID, content, append(msgs, userMsg), run)
 	if err != nil {
 		return nil, err
+	}
+	if guidance := taskGuidance(run, taskObjective(content)); guidance != "" {
+		note, err := a.createApplicationMessage(ctx, sessionID, "Opcode guidance: "+guidance, nil)
+		if err != nil {
+			return nil, err
+		}
+		history = append(history, note)
+	}
+	if stage := run.startStages(); stage != "" && !run.guarded() {
+		note, err := a.createApplicationMessage(ctx, sessionID, stage, nil)
+		if err != nil {
+			return nil, err
+		}
+		history = append(history, note)
 	}
 	if err := a.beginGenerationWorkflow(ctx, sessionID, content, run); err != nil {
 		return nil, err
 	}
 	return history, nil
 }
+
+// Only the provider boundary, before dispatch, may authorize regeneration.
+var errTruncatedGeneration = errors.New("generation interrupted before any tool dispatch")
+
 func (g *generationState) recoverStream(agentMessage message.Message, err error) (bool, error) {
+	if errors.Is(err, errTruncatedGeneration) && g.run.delegatedChange() && g.ctx.Err() == nil && g.outputRepairs < 2 && !g.agent.hasInstructions(g.sessionID) {
+		g.outputRepairs++
+		g.agent.observePhase(g.sessionID, "repair", 0)
+		note := fmt.Sprintf("Output recovery %d/2. The last generation exceeded its token limit. Its entire batch was discarded before dispatch. Do not continue the broken JSON or repeat previous successful actions. Generate one fresh, complete tool call only. Split the remaining change into small replacements, under 20 lines each. No whole-file rewrite.", g.outputRepairs)
+		if err := g.stageNote(note + g.changeReminder()); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
 
 	if g.finalAnswerRetries < 1 && errors.Is(err, provider.ErrInvalidFinalAnswer) && g.ctx.Err() == nil && len(agentMessage.ToolCalls()) == 0 && agentMessage.Content().String() == "" && agentMessage.ReasoningContent().Thinking == "" {
 		g.finalAnswerRetries++
@@ -89,6 +123,16 @@ func (g *generationState) recoverStream(agentMessage message.Message, err error)
 }
 func (g *generationState) checkRepetition(agentMessage message.Message, toolResults *message.Message) error {
 	if toolResults != nil && len(agentMessage.ToolCalls()) > 0 && !g.agent.hasInstructions(g.sessionID) {
+		if g.run != nil {
+			for _, attempts := range g.run.progress.createFailures {
+				if attempts >= 4 {
+					return errors.New("stopped repeated attempts to create an existing file; use a non-empty old_string to edit it")
+				}
+			}
+		}
+		if g.subtasks != nil && agentMessage.FinishReason() == message.FinishReasonToolUse {
+			return g.trackSubtask(agentMessage.ToolCalls(), toolResults.ToolResults())
+		}
 		signature := toolSignature(agentMessage.ToolCalls(), toolResults)
 		if g.seen == nil {
 			g.seen = map[[32]byte]bool{}
@@ -134,6 +178,13 @@ func (g *generationState) applyInstructions(continueTools bool) (bool, error) {
 		g.agent.prefetchTools(g.run, instruction.content)
 	}
 	if len(instructions) > 0 {
+		if g.subtasks != nil {
+			g.subtasks.watch = cycleWatch{}
+			g.subtasks.accepted = nil
+			g.subtasks.freshDiagnostic = false
+		}
+		g.run.progress.resetReads()
+		clear(g.run.progress.createFailures)
 		g.signatures, g.stale = g.signatures[:0], 0
 		g.repairs = 0
 		g.agent.Publish(pubsub.UpdatedEvent, AgentEvent{Type: AgentEventTypeInstructions, SessionID: g.sessionID, Progress: "New instructions applied"})
@@ -199,6 +250,9 @@ func (g *generationState) completed(agentMessage message.Message) AgentEvent {
 			agentMessage = g.history[i]
 			break
 		}
+	}
+	if agentMessage.FinishReason() == message.FinishReasonPermissionDenied {
+		return AgentEvent{Outcome: "blocked", Type: AgentEventTypeResponse, Message: agentMessage, Done: true}
 	}
 	outcome := "completed"
 	if g.agent.workflow != nil {
@@ -370,11 +424,17 @@ func (g *generationState) uncheckedChanges(task workflow.Task) bool {
 	return g.run.mode == workflow.Execute && task.Changed && !task.HasFileChanges() && len(task.Checks) == 0 && len(checkCommands()) == 0 && (g.run.contract == nil || len(g.run.contract.Checks) == 0) && task.Objective == "" && task.Status != "partial" && task.Status != "blocked"
 }
 func (g *generationState) taskCompletionProblem(task workflow.Task) string {
+	if hold := g.run.repairNotice(); hold != "" {
+		return hold
+	}
 	problem := task.CompletionProblem()
 	if g.run.mode == workflow.Plan && g.run.requiresPlan && (strings.TrimSpace(task.Objective) == "" || len(task.Steps) == 0) {
 		problem = "A structured saved plan was explicitly requested, but no valid objective and steps were saved. Call update_plan using its advertised argument schema to save objective, 1–24 steps and at least one criterion, then finish_task as planned. If unable to save the plan, mark the task blocked or partial instead of claiming success."
 	}
 	if task.Objective != "" && task.Status == "in_progress" {
+		if g.run.mode == workflow.Plan && len(task.Steps) > 0 {
+			return "The plan is saved. Call finish_task now with status planned and a summary. Leave future implementation steps pending."
+		}
 		problem = "An active plan remains unfinished. Update the steps and call finish_task (planned in plan mode; completed, partial or blocked in execute mode)."
 		if len(task.Steps) > 0 && !slices.ContainsFunc(task.Steps, func(step workflow.Step) bool { return step.Status != "completed" }) {
 			problem = "Every step is completed but finish_task has not succeeded. Call finish_task now; if it refused completed, fix what its error names or call it with status partial and explain why."
@@ -407,12 +467,15 @@ func (g *generationState) step() (bool, AgentEvent) {
 	if err := g.advance(); err != nil {
 		return true, g.agent.err(err)
 	}
-	reply, results, err := g.agent.streamAndHandleEvents(g.ctx, g.sessionID, g.history, g.run)
+	reply, results, err := g.agent.streamAndHandleEvents(g.ctx, g.sessionID, g.providerHistory(), g.run)
 	if err != nil {
 		return g.streamFailure(reply, err)
 	}
 
 	g.appendOperation(reply, results)
+	if err := g.validateBatch(); err != nil {
+		return true, g.agent.err(err)
+	}
 	if err := g.checkRepetition(reply, results); err != nil {
 		return true, g.agent.err(err)
 	}
@@ -420,6 +483,11 @@ func (g *generationState) step() (bool, AgentEvent) {
 	instructions, err := g.applyInstructions(continueTools)
 	if err != nil {
 		return true, g.agent.err(err)
+	}
+	if continueTools && !instructions && g.run.guard == nil {
+		if err := g.afterChange(reply, results); err != nil {
+			return true, g.agent.err(err)
+		}
 	}
 	if continueTools || instructions {
 		return false, AgentEvent{}

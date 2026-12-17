@@ -53,9 +53,12 @@ func historyServer(t testing.TB, size int) *Server {
 	}
 	auditCheck(t, tx.Commit())
 	q := db.New(conn)
+	store := workflow.New(conn, root, "")
+	_, e = store.Resume(t.Context(), "s")
+	auditCheck(t, e)
 	return &Server{app: &app.App{
 		Sessions: session.NewService(q), Messages: message.NewService(q),
-		Workflows: workflow.New(conn, root, ""), Questions: interaction.NewQuestions(),
+		Workflows: store, Questions: interaction.NewQuestions(),
 		CoderAgent: &routeAgent{busy: true},
 	}, host: "127.0.0.1:4000", key: "test"}
 }

@@ -82,16 +82,13 @@ Na release, o job `desktop` de `release.yml` compila no Linux (amd64), no macOS
 (arm64) e no Windows (amd64) e anexa `opcode-desktop-<versão>-<alvo>` à mesma
 release. Esses arquivos recebem atestação de origem por pacote. Ficam fora de `checksums.txt` da CLI. A atestação não é assinatura nativa do Windows ou macOS.
 
-## Versão consolidada
+## Identificação da versão
 
-A versão 0.2.0 reúne configuração guiada, contratos de tarefa, diagnóstico do
-Ollama e Git/worktrees, além da evolução anterior. O [changelog](../CHANGELOG.md)
-e [validação](validation.md) registram comportamento e evidências. Builds de
-fontes usam a versão do build info (ou `0.2.0-dev`), com revisão/estado quando disponíveis; arquivos de
+Compilações locais usam a versão do build info (ou `0.2.0-dev`), com revisão/estado quando disponíveis; arquivos de
 release recebem a versão exata via `-ldflags`.
 
-A tag `v0.2.0` aciona o workflow de release: race tests e vet precedem o
-builder reproduzível. Não acrescente arquivos de configuração, backups, bancos, logs nem
+Para publicar uma versão, o workflow exige uma tag no formato `vX.Y.Z`.
+Os testes com detector de corrida e o `go vet` precedem a compilação. Não acrescente arquivos de configuração, backups, bancos, logs nem
 relatórios privados aos artefatos. Os arquivos locais incluem somente binário,
 README e licença. macOS/ARM são cross-compilados; isso não equivale a executar
 testes manuais em cada equipamento.

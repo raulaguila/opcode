@@ -137,3 +137,62 @@ func InspectInterrupted(ctx context.Context, c Config, id string) (map[string]st
 	defer d.Close()
 	return d.inspectInterrupted(ctx, id)
 }
+
+// A commit intent is local evidence of an approved operation, never a push
+// ticket. Only the exact reviewed task may adopt a completed Git transaction.
+type commitIntent struct {
+	Commit, Evidence, Binding string
+	Updated                   time.Time
+}
+
+func (d *Service) intentPath(id string) string {
+	return filepath.Join(d.dir(id), "commit.pending")
+}
+
+func (d *Service) blockPublication(id string) {
+	status := d.tasks[id]
+	status.State = "archived"
+	status.Error = "commit outcome unknown; restart to reconcile Git before proceeding"
+	d.tasks[id] = status
+}
+
+func (d *Service) reconcileCommit(t *Task, p Project) error {
+	path := d.intentPath(t.ID)
+	var intent commitIntent
+	err := localstate.Read(path, 16384, &intent)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil || !intent.matches(*t, p) || !d.commitMatches(*t, p, intent.Commit) {
+		t.State = "archived"
+		t.Error = "commit outcome uncertain; manual recovery required"
+		return nil
+	}
+	t.State, t.Commit, t.Updated = "committed", intent.Commit, time.Now().UTC()
+	if err := d.persist(*t, false); err != nil {
+		return err
+	}
+	_ = os.Remove(path)
+	return nil
+}
+
+func (i commitIntent) matches(t Task, p Project) bool {
+	return i.Binding == binding(p) && i.Updated.Equal(t.Updated) && i.Evidence == t.Evidence &&
+		oidPattern.MatchString(i.Commit) && t.Branch == "opcode/"+t.ID && t.Commit == "" &&
+		t.verified(p, t.Revision) && t.checkPaths(p, t.Files) == nil
+}
+
+func (d *Service) commitMatches(t Task, p Project, commit string) bool {
+	ctx, cancel := context.WithTimeout(d.ctx, 10*time.Second)
+	defer cancel()
+	sha, err := head(ctx, d.tree(t.ID))
+	if err != nil || sha != commit {
+		return false
+	}
+	ref, err := git(ctx, p.Root, "rev-parse", "--verify", "refs/heads/"+t.Branch)
+	if err != nil || strings.TrimSpace(ref) != commit {
+		return false
+	}
+	details, err := git(ctx, p.Root, "show", "-s", "--format=%T %P", commit)
+	return err == nil && strings.TrimSpace(details) == t.Revision+" "+t.Request.Base
+}

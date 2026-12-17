@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,15 +14,15 @@ import (
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/tools"
 	"github.com/raulaguila/opcode/internal/message"
+	"github.com/raulaguila/opcode/internal/workflow"
 )
 
-// bootstrap reads only the files the question names. Guessing sources from its
-// words read unrelated code; the model searches for what it needs.
+// Bootstrap from explicit file and symbol names only.
 func (a *agent) bootstrap(ctx context.Context, session, question string, history []message.Message, run *generationRun) ([]message.Message, error) {
-	if a.workflow == nil {
+	if a.workflow == nil || run.guarded() && len(run.contract.Targets) > 1 && run.progress.objective != "" {
 		return history, nil
 	}
-	view := bootstrapView(run)
+	view := bootstrapTool(run, tools.ViewToolName)
 	if view == nil {
 		return history, nil
 	}
@@ -126,9 +127,9 @@ func reusableSource(ctx context.Context, history []message.Message, name, input 
 	return tools.ToolResponse{}, false
 }
 
-func bootstrapView(run *generationRun) tools.BaseTool {
+func bootstrapTool(run *generationRun, name string) tools.BaseTool {
 	for _, tool := range run.available {
-		if tool.Info().Name == tools.ViewToolName && runAllowsTool(run, tool) && !tools.IsOpaqueTool(tool) {
+		if tool.Info().Name == name && runAllowsTool(run, tool) && !tools.IsOpaqueTool(tool) {
 			return tool
 		}
 	}
@@ -136,7 +137,13 @@ func bootstrapView(run *generationRun) tools.BaseTool {
 }
 
 func (a *agent) bootstrapBasic(ctx context.Context, session, question string, history []message.Message, run *generationRun, view tools.BaseTool) ([]message.Message, error) {
-	for _, path := range tools.ProjectContextPaths(question) {
+	paths := tools.ProjectContextPaths(question)
+	if len(paths) == 0 && run.mode == workflow.Ask && run.selected["search_code_index"] {
+		if symbol := explicitCall(question); symbol != "" {
+			return a.bootstrapSymbol(ctx, session, symbol, history, run, view)
+		}
+	}
+	for _, path := range paths {
 		if run.toolBytes >= run.limits.ToolBudget {
 			break
 		}
@@ -147,22 +154,19 @@ func (a *agent) bootstrapBasic(ctx context.Context, session, question string, hi
 			return history, err
 		}
 	}
-	return a.bootstrapImporters(ctx, session, question, history, run)
+	return a.bootstrapSearch(ctx, session, question, history, run)
 }
 
-// bootstrapImporters shows who imports the package of the first Go file the
-// question mentions, so the answer can place the file in the project.
-// shortcut: Go only and one package per question; other languages leave it to
-// the model's own search.
-func (a *agent) bootstrapImporters(ctx context.Context, session, question string, history []message.Message, run *generationRun) ([]message.Message, error) {
-	var grep tools.BaseTool
-	for _, tool := range run.available {
-		if tool.Info().Name == tools.GrepToolName && runAllowsTool(run, tool) {
-			grep = tool
-		}
-	}
+// Locate a project-wide rename target, or importers of the first named Go package.
+func (a *agent) bootstrapSearch(ctx context.Context, session, question string, history []message.Message, run *generationRun) ([]message.Message, error) {
+	grep := bootstrapTool(run, tools.GrepToolName)
 	if grep == nil || run.toolBytes >= run.limits.ToolBudget {
 		return history, nil
+	}
+	if source := renameSource(run, taskObjective(question)); source != "" {
+		input, _ := json.Marshal(tools.GrepParams{Pattern: source, LiteralText: true})
+		history, _, err := a.bootstrapCall(ctx, session, grep, string(input), history, run)
+		return history, err
 	}
 	for _, path := range tools.MentionedPaths(question) {
 		if pkg := goImportPath(config.WorkingDirectory(), path); pkg != "" {
@@ -241,4 +245,50 @@ func reusableSourceResult(ctx context.Context, name string, calls map[string]mes
 		return tools.ToolResponse{Content: result.Content, Metadata: result.Metadata}, true
 	}
 	return tools.ToolResponse{}, false
+}
+
+var functionCall = regexp.MustCompile(`\b([a-zA-Z_]\w{1,127})\([^()\n]*\)`)
+
+func explicitCall(question string) string {
+	lower := strings.ToLower(question)
+	if !hasToolHint(lower, "why ", "por que ", "por quê ", "explique ", "explain ", "how does ", "como funciona ") ||
+		hasToolHint(lower, "não leia", "nao leia", "sem ler", "do not read", "don't read", "without reading", "sem consultar", "do not search") {
+		return ""
+	}
+	calls := functionCall.FindAllStringSubmatch(question, 2)
+	if len(calls) != 1 {
+		return ""
+	}
+	return calls[0][1]
+}
+
+// An index preview locates a function but cannot establish its behavior.
+// Read the implementation only when the explicit name resolves unambiguously.
+func (a *agent) bootstrapSymbol(ctx context.Context, session, symbol string, history []message.Message, run *generationRun, view tools.BaseTool) ([]message.Message, error) {
+	index := bootstrapTool(run, "search_code_index")
+	if index == nil {
+		return history, nil
+	}
+	input, _ := json.Marshal(map[string]any{"query": symbol, "intent": "implementation"})
+	history, response, err := a.bootstrapCall(ctx, session, index, string(input), history, run)
+	if err != nil || response.IsError {
+		return history, err
+	}
+	var page struct {
+		More    bool
+		Results []struct {
+			Path, Symbol string
+			Start        int `json:"start_line"`
+		}
+	}
+	if json.Unmarshal([]byte(response.Content), &page) != nil || page.More || len(page.Results) != 1 {
+		return history, nil
+	}
+	hit := page.Results[0]
+	if hit.Symbol != symbol || !filepath.IsLocal(hit.Path) || hit.Start < 1 {
+		return history, nil
+	}
+	input, _ = json.Marshal(tools.ViewParams{FilePath: hit.Path, Offset: hit.Start - 1, Limit: 60})
+	history, _, err = a.bootstrapCall(ctx, session, view, string(input), history, run)
+	return history, err
 }

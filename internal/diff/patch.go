@@ -138,7 +138,7 @@ func (p *Parser) Parse() error {
 		return err
 	}
 
-	if !p.startsWith("*** End Patch") {
+	if p.index != len(p.lines)-1 || p.lines[p.index] != "*** End Patch" {
 		return NewDiffError("Missing End Patch")
 	}
 	p.index++
@@ -160,6 +160,7 @@ func (p *Parser) parseUpdateFile(text string) (PatchAction, error) {
 	}
 
 	for !p.isDone(endPrefixes) {
+		start := p.index
 		defStr := p.readStr("@@ ", false)
 		sectionStr := ""
 		if defStr == "" && p.index < len(p.lines) && p.lines[p.index] == "@@" {
@@ -172,6 +173,9 @@ func (p *Parser) parseUpdateFile(text string) (PatchAction, error) {
 		parseUpdateFileStringsTrimSpaceDefStr(p, fileLines, &index, defStr)
 
 		nextChunkContext, chunks, endPatchIndex, eof := peekNextSection(p.lines, p.index)
+		if endPatchIndex <= start {
+			return action, NewDiffError("Invalid patch section marker")
+		}
 		newIndex, fuzz := findContext(fileLines, nextChunkContext, index, eof)
 		if newIndex == -1 {
 			ctxText := strings.Join(nextChunkContext, "\n")
@@ -216,6 +220,9 @@ func (p *Parser) parseAddFile() (PatchAction, error) {
 
 // Refactored to use a matcher function for each comparison type
 func findContextCore(lines []string, context []string, start int) (int, int) {
+	if start < 0 || start > len(lines) {
+		return -1, 0
+	}
 	if len(context) == 0 {
 		return start, 0
 	}
@@ -235,10 +242,10 @@ func findContextCore(lines []string, context []string, start int) (int, int) {
 	}
 
 	// Try trimming all whitespace
-	if idx, fuzz := tryFindMatch(lines, context, start, func(a, b string) bool {
+	if idx, _ := tryFindMatch(lines, context, start, func(a, b string) bool {
 		return strings.TrimSpace(a) == strings.TrimSpace(b)
 	}); idx >= 0 {
-		return idx, fuzz
+		return idx, 100
 	}
 
 	return -1, 0
@@ -308,13 +315,16 @@ func peekNextSection(lines []string, initialIndex int) ([]string, []Chunk, int, 
 func TextToPatch(text string, orig map[string]string) (Patch, int, error) {
 	text = strings.TrimSpace(text)
 	lines := strings.Split(text, "\n")
-	if len(lines) < 2 || !strings.HasPrefix(lines[0], "*** Begin Patch") || lines[len(lines)-1] != "*** End Patch" {
+	if len(lines) < 2 || lines[0] != "*** Begin Patch" || lines[len(lines)-1] != "*** End Patch" {
 		return Patch{}, 0, NewDiffError("Invalid patch text")
 	}
 	parser := NewParser(orig, lines)
 	parser.index = 1
 	if err := parser.Parse(); err != nil {
 		return Patch{}, 0, err
+	}
+	if len(parser.patch.Actions) == 0 {
+		return Patch{}, 0, NewDiffError("Empty patch")
 	}
 	return parser.patch, parser.fuzz, nil
 }
@@ -481,6 +491,9 @@ func (p *Parser) parseUpdateAction(path string) error {
 	action, err := p.parseUpdateFile(text)
 	if err != nil {
 		return err
+	}
+	if moveTo == "" && len(action.Chunks) == 0 {
+		return fileError("Update", "No changes", path)
 	}
 	if moveTo != "" {
 		action.MovePath = &moveTo

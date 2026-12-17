@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
@@ -31,32 +30,22 @@ import (
 const MaxBody = 64 << 10
 
 type Server struct {
-	app         *app.App
-	db          *sql.DB
-	token       string
-	ctx         context.Context
-	cancel      context.CancelFunc
-	mu          sync.Mutex
-	outcomes    map[string]string
-	runIDs      map[string]uint64
-	submissions map[string]map[string]submission
-	allowed     map[string]bool
-	submitting  map[string]*sync.Mutex
-	workers     sync.WaitGroup
-	slots       chan struct{}
-	handlers    sync.WaitGroup
-	closed      bool
-	handler     http.Handler
+	app        *app.App
+	db         *sql.DB
+	token      string
+	ctx        context.Context
+	cancel     context.CancelFunc
+	mu         sync.Mutex
+	outcomes   map[string]string
+	runIDs     map[string]uint64
+	allowed    map[string]bool
+	submitting map[string]*sync.Mutex
+	workers    sync.WaitGroup
+	slots      chan struct{}
+	handlers   sync.WaitGroup
+	closed     bool
+	handler    http.Handler
 }
-type submission struct {
-	digest [32]byte
-	queued bool
-	at     time.Time
-}
-
-// submissionLimit bounds replay memory per session; the oldest ID is forgotten
-// first, since a client retries only its latest requests.
-const submissionLimit = 128
 
 func New(parent context.Context, application *app.App, conn *sql.DB, token string) (*Server, error) {
 	if len(token) < 32 || len(token) > 512 || strings.ContainsAny(token, " \r\n\t") {
@@ -66,7 +55,7 @@ func New(parent context.Context, application *app.App, conn *sql.DB, token strin
 		return nil, fmt.Errorf("server requires an application and database")
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &Server{app: application, db: conn, token: token, ctx: ctx, cancel: cancel, outcomes: map[string]string{}, runIDs: map[string]uint64{}, submissions: map[string]map[string]submission{}, allowed: map[string]bool{}, submitting: map[string]*sync.Mutex{}, slots: make(chan struct{}, 16)}
+	s := &Server{app: application, db: conn, token: token, ctx: ctx, cancel: cancel, outcomes: map[string]string{}, runIDs: map[string]uint64{}, allowed: map[string]bool{}, submitting: map[string]*sync.Mutex{}, slots: make(chan struct{}, 16)}
 	config.RegisterRuntimeCredentials("local-server", token)
 	application.Questions.SetInteractive(true)
 	requests := application.Permissions.Subscribe(ctx)
@@ -194,13 +183,11 @@ func (s *Server) secure(next http.Handler) http.Handler {
 	})
 }
 func (s *Server) write(w http.ResponseWriter, status int, value any) {
-	raw, err := json.Marshal(value)
+	raw, err := tools.MarshalRedacted(value)
 	if err != nil || len(raw) > 8<<20 {
 		s.fail(w, 500, "response exceeds its limit")
 		return
 	}
-	// Redact after JSON encoding too, including escaped forms of known keys.
-	raw = []byte(tools.RedactCredentials(string(raw)))
 	w.WriteHeader(status)
 	w.Write(raw)
 	w.Write([]byte("\n"))
@@ -300,15 +287,6 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, 400, "title or session ID too long")
 		return
 	}
-	// Storage work runs unlocked so a busy database never stalls other requests;
-	// the slot is checked again before attaching.
-	s.mu.Lock()
-	room := s.hasRoom(request.Resume)
-	s.mu.Unlock()
-	if !room {
-		s.fail(w, 409, "server session limit reached")
-		return
-	}
 	id := request.Resume
 	if id != "" {
 		if !s.resumeSession(w, r, id) {
@@ -325,20 +303,20 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		}
 		id = sess.ID
 		if _, err := s.app.Workflows.SetMode(r.Context(), id, workflow.Mode(config.Get().Runtime.Defaults().Mode)); err != nil {
-			s.app.Sessions.Delete(r.Context(), id)
+			s.app.Sessions.Delete(context.WithoutCancel(r.Context()), id)
 			s.fail(w, 500, "cannot initialize task")
 			return
 		}
 	}
 	s.mu.Lock()
-	room = !s.closed && s.hasRoom(id)
+	room := !s.closed && s.hasRoom(id)
 	if room {
 		s.allowed[id] = true
 	}
 	s.mu.Unlock()
 	if !room {
 		if request.Resume == "" {
-			s.app.Sessions.Delete(r.Context(), id)
+			s.app.Sessions.Delete(context.WithoutCancel(r.Context()), id)
 		}
 		s.fail(w, 409, "server session limit reached")
 		return
@@ -356,13 +334,18 @@ func (s *Server) hasRoom(id string) bool {
 // client can attach again with resume. It runs while s.mu is held.
 func (s *Server) detachIdleSession() bool {
 	for id := range s.allowed {
+		if lock := s.submitting[id]; lock != nil {
+			if !lock.TryLock() {
+				continue
+			}
+			lock.Unlock()
+		}
 		if s.outcomes[id] == "running" || s.app.CoderAgent.IsSessionBusy(id) || len(s.app.Processes.List(id)) > 0 {
 			continue
 		}
 		delete(s.allowed, id)
 		delete(s.outcomes, id)
 		delete(s.runIDs, id)
-		delete(s.submissions, id)
 		delete(s.submitting, id)
 		return true
 	}
@@ -466,6 +449,11 @@ func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
 	// Prompts for one session stay ordered and idempotent, while Submit's
 	// storage work runs without blocking other sessions and approvals.
 	s.mu.Lock()
+	if !s.allowed[id] {
+		s.mu.Unlock()
+		s.fail(w, 404, "session is not attached to this server")
+		return
+	}
 	sessionLock := s.submitting[id]
 	if sessionLock == nil {
 		sessionLock = &sync.Mutex{}
@@ -476,19 +464,21 @@ func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
 	defer sessionLock.Unlock()
 
 	s.mu.Lock()
-	digest := sha256.Sum256([]byte(request.Content))
-	if s.replaySubmission(w, id, request.RequestID, digest) {
+	attached := s.allowed[id] && s.submitting[id] == sessionLock
+	s.mu.Unlock()
+	if !attached {
+		s.fail(w, 404, "session is not attached to this server")
 		return
 	}
-	if len(s.outcomes) >= 64 && s.outcomes[id] == "" {
-		s.mu.Unlock()
-		s.fail(w, 409, "task limit reached")
+	if !s.reserveSubmission(w, r.Context(), id, request.RequestID, request.Content) {
 		return
 	}
+	s.mu.Lock()
 	previous, hadOutcome := s.outcomes[id]
 	s.outcomes[id] = "running" // keeps the session attached while Submit runs
 	s.mu.Unlock()
 	events, queued, err := s.app.CoderAgent.Submit(s.ctx, id, request.Content)
+	receiptErr := s.finishSubmission(id, request.RequestID, queued, err)
 	s.mu.Lock()
 	if err != nil {
 		if s.outcomes[id] == "running" {
@@ -499,22 +489,28 @@ func (s *Server) prompt(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		s.mu.Unlock()
+		if receiptErr != nil {
+			s.fail(w, 500, "submission rejected but request_id could not be released")
+			return
+		}
 		s.fail(w, 409, err.Error())
 		return
 	}
 	s.outcomes[id] = "running"
-	s.recordSubmission(id, request.RequestID, digest, queued)
+
 	if !queued && events != nil {
 		s.runIDs[id]++
 		s.workers.Add(1)
 	}
 	runID := s.runIDs[id]
 	s.mu.Unlock()
-	if queued || events == nil {
-		s.write(w, 202, map[string]any{"accepted": true, "queued": queued})
+	if !queued && events != nil {
+		go s.observeSubmission(id, runID, events)
+	}
+	if receiptErr != nil {
+		s.fail(w, 500, "submission accepted but receipt unavailable")
 		return
 	}
-	go s.observeSubmission(id, runID, events)
 	s.write(w, 202, map[string]any{"accepted": true, "queued": queued})
 }
 func (s *Server) cancelSession(w http.ResponseWriter, r *http.Request) {
@@ -725,21 +721,6 @@ func projectSnapshotMessage(m *Message, raw string) {
 	}
 }
 
-func (s *Server) replaySubmission(w http.ResponseWriter, id, requestID string, digest [32]byte) bool {
-	if requestID != "" {
-		if previous, ok := s.submissions[id][requestID]; ok {
-			s.mu.Unlock()
-			if previous.digest != digest {
-				s.fail(w, 409, "request_id already used for different content")
-				return true
-			}
-			s.write(w, 202, map[string]any{"accepted": true, "queued": previous.queued, "replayed": true})
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Server) observeSubmission(id string, runID uint64, events <-chan agent.AgentEvent) {
 	defer s.workers.Done()
 	select {
@@ -775,23 +756,4 @@ func (s *Server) resumeSession(w http.ResponseWriter, r *http.Request, id string
 		return false
 	}
 	return true
-}
-
-// recordSubmission runs while the submission lock is held.
-func (s *Server) recordSubmission(id, requestID string, digest [32]byte, queued bool) {
-	if requestID != "" {
-		if s.submissions[id] == nil {
-			s.submissions[id] = map[string]submission{}
-		}
-		if len(s.submissions[id]) >= submissionLimit {
-			oldest := ""
-			for key, previous := range s.submissions[id] {
-				if oldest == "" || previous.at.Before(s.submissions[id][oldest].at) {
-					oldest = key
-				}
-			}
-			delete(s.submissions[id], oldest)
-		}
-		s.submissions[id][requestID] = submission{digest, queued, time.Now()}
-	}
 }

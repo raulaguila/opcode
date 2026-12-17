@@ -204,6 +204,14 @@ func readTextFile(ctx context.Context, filePath string, offset, limit int) (stri
 	return readTextReader(ctx, file, offset, limit)
 }
 
+type pagedViewKey struct{}
+
+// WithPagedView bounds individual source exchanges in a delegated task.
+// Page before formatting and signing so the receipt covers only visible lines.
+func WithPagedView(ctx context.Context) context.Context {
+	return context.WithValue(ctx, pagedViewKey{}, true)
+}
+
 func readTextReader(ctx context.Context, source io.Reader, offset, limit int) (string, int, error) {
 
 	if offset < 0 {
@@ -215,6 +223,8 @@ func readTextReader(ctx context.Context, source io.Reader, offset, limit int) (s
 	limit = min(limit, DefaultReadLimit)
 	reader := bufio.NewReader(source)
 	var lines []string
+	paged, _ := ctx.Value(pagedViewKey{}).(bool)
+	pageBytes := 0
 	lineCount := 0
 	for {
 		if err := ctx.Err(); err != nil {
@@ -228,6 +238,12 @@ func readTextReader(ctx context.Context, source io.Reader, offset, limit int) (s
 			return strings.Join(lines, "\n"), lineCount, nil
 		}
 		if lineCount >= offset {
+			// Reserve room for line numbers. Always return a complete first line
+			// within the existing per-line bound. Resume at the first unseen line.
+			pageBytes += len(prefix) + 12
+			if paged && len(lines) > 0 && pageBytes > 4096 {
+				return strings.Join(lines, "\n"), lineCount + 1, nil
+			}
 			lines = append(lines, strings.TrimRight(string(prefix), "\r\n"))
 		}
 		lineCount++

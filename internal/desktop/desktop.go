@@ -128,11 +128,11 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("POST /api/sessions", s.create)
-	mux.HandleFunc("GET /api/sessions/{id}", s.conversation)
-	mux.HandleFunc("POST /api/sessions/{id}/prompt", s.prompt)
-	mux.HandleFunc("POST /api/sessions/{id}/cancel", s.cancel)
-	mux.HandleFunc("POST /api/sessions/{id}/queue/{item}", s.takeQueued)
-	mux.HandleFunc("POST /api/sessions/{id}/permissions/{request}", s.decide)
+	mux.HandleFunc("GET /api/sessions/{id}", s.inProject(s.conversation))
+	mux.HandleFunc("POST /api/sessions/{id}/prompt", s.inProject(s.prompt))
+	mux.HandleFunc("POST /api/sessions/{id}/cancel", s.inProject(s.cancel))
+	mux.HandleFunc("POST /api/sessions/{id}/queue/{item}", s.inProject(s.takeQueued))
+	mux.HandleFunc("POST /api/sessions/{id}/permissions/{request}", s.inProject(s.decide))
 	mux.HandleFunc("GET /api/events", s.events)
 	s.routes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -168,14 +168,13 @@ func (s *Server) Handler() http.Handler {
 }
 
 func reply(w http.ResponseWriter, status int, value any) {
-	raw, err := json.Marshal(value)
+	raw, err := tools.MarshalRedacted(value)
 	if err != nil {
-		http.Error(w, "cannot encode", http.StatusInternalServerError)
-		return
+		status, raw = http.StatusInternalServerError, []byte(`{"error":"cannot encode"}`)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	w.Write(tools.RedactCredentialBytes(raw))
+	w.Write(raw)
 }
 
 func fail(w http.ResponseWriter, status int, err error) {
@@ -228,16 +227,14 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if len(config.ModelWithProviderDefaults(model).ReasoningChoices()) > 0 {
 		state.Reasoning = cmp.Or(cfg.Agents[config.AgentCoder].ReasoningEffort, "default")
 	}
-	list, err := s.app.Sessions.List(r.Context())
+	list, err := s.projectSessions(r.Context())
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	slices.SortFunc(list, func(a, b session.Session) int { return int(b.UpdatedAt - a.UpdatedAt) })
 	for _, item := range list {
-		if item.ParentSessionID == "" {
-			state.Sessions = append(state.Sessions, brief(item))
-		}
+		state.Sessions = append(state.Sessions, brief(item))
 	}
 	reply(w, http.StatusOK, state)
 }
@@ -251,35 +248,56 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := validateSettings(request.Mode, request.Policy); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
 	created, err := s.app.Sessions.Create(r.Context(), config.Text("Nova conversa", "New conversation"))
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := s.configure(r.Context(), created.ID, request.Mode, request.Policy); err != nil {
+	// Persist the project even if the composer chose the default mode.
+	if _, err = s.app.Workflows.Resume(r.Context(), created.ID); err == nil {
+		err = s.configure(r.Context(), created.ID, request.Mode, request.Policy)
+	}
+	if err != nil {
+		if cleanup := s.app.Sessions.Delete(context.WithoutCancel(r.Context()), created.ID); cleanup != nil {
+			fail(w, http.StatusInternalServerError, errors.Join(err, cleanup))
+			return
+		}
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	reply(w, http.StatusCreated, brief(created))
 }
 
+func validateSettings(mode, policy string) error {
+	if mode != "" && !workflow.Mode(mode).Valid() {
+		return fmt.Errorf("unknown mode %q", mode)
+	}
+	switch permission.ApprovalPolicy(policy) {
+	case "", permission.ApprovalPrompt, permission.ApprovalSandboxed, permission.ApprovalAuto:
+		return nil
+	case permission.ApprovalFull:
+		return errors.New("full access is unavailable here")
+	default:
+		return fmt.Errorf("unknown approval policy %q", policy)
+	}
+}
+
 // configure applies the composer's mode and approval policy to a session.
 func (s *Server) configure(ctx context.Context, id, mode, policy string) error {
-	switch mode {
-	case "ask", "plan", "execute":
+	if err := validateSettings(mode, policy); err != nil {
+		return err
+	}
+	if mode != "" {
 		if err := s.app.CoderAgent.SetMode(ctx, id, workflow.Mode(mode)); err != nil {
 			return err
 		}
-	case "":
-	default:
-		return fmt.Errorf("unknown mode %q", mode)
 	}
 	if policy == "" {
 		return nil
-	}
-	// Full access drops the sandbox; only the terminal asks for that confirmation.
-	if permission.ApprovalPolicy(policy) == permission.ApprovalFull {
-		return fmt.Errorf("full access is unavailable here")
 	}
 	policies, ok := s.app.Permissions.(permission.ApprovalPolicies)
 	if !ok {
@@ -777,7 +795,9 @@ func (s *Server) relay(ctx context.Context) {
 			}
 			id = s.agentEventSession(event.Payload)
 		}
-		s.broadcast(id)
+		if s.app.Workflows.Owns(ctx, id) {
+			s.broadcast(id)
+		}
 	}
 }
 func (s *Server) agentEventSession(payload agent.AgentEvent) string {

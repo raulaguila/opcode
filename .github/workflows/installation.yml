@@ -14,6 +14,10 @@ jobs:
           go-version: '1.27.x'
           check-latest: true
       - run: bash scripts/ci-sandbox.sh
+      - name: Check nested Bubblewrap in the unprivileged MCP image
+        run: |
+          sudo apparmor_parser -r deploy/mcp/opcode-mcp.apparmor
+          make test-mcp-image
       - run: make test-installer test-identity package-installer
       - name: Verify archive and install on ephemeral VM using local test TLS
         run: |

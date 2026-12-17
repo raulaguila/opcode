@@ -273,6 +273,18 @@ func (a *agent) processGeneration(ctx context.Context, sessionID, content string
 	}
 	g := generationState{agent: a, ctx: ctx, sessionID: sessionID, run: run, history: history, signatures: make([][32]byte, 0, 10), startCost: -1}
 	stopPreparation()
+	baseline := len(g.history)
+	if err := g.beginGuard(); err != nil {
+		return a.err(err)
+	}
+	defer func() {
+		if err := g.restorePending(); err != nil {
+			result = a.err(errors.Join(result.Error, err))
+		}
+	}()
+	if err := g.beginSubtasks(baseline); err != nil {
+		return a.err(err)
+	}
 	for resumes, compactions, idle, seen := 0, 0, 0, 0; ; {
 		done, event := g.step()
 		if !done {
@@ -281,12 +293,16 @@ func (a *agent) processGeneration(ctx context.Context, sessionID, content string
 		// A long task fills a small context again and again; it may compact
 		// as long as new work happened since the last time.
 		if errors.Is(event.Error, ErrContextLimit) && ctx.Err() == nil && a.summarizeProvider != nil {
-			if len(g.seen) > seen {
+			evidence := len(g.seen)
+			if g.subtasks != nil {
+				evidence = len(g.subtasks.digests)
+			}
+			if evidence > seen {
 				idle = 0
 			} else {
 				idle++
 			}
-			seen = len(g.seen)
+			seen = evidence
 		}
 		if errors.Is(event.Error, ErrContextLimit) && idle < 2 && compactions < maxCompactions && ctx.Err() == nil && a.summarizeProvider != nil {
 			compactions++
@@ -326,6 +342,9 @@ func resumable(err error) bool {
 // compactAndContinue summarizes the conversation when even the trimmed
 // request no longer fits, and carries on from the summary.
 func (g *generationState) compactAndContinue() error {
+	if g.subtasks != nil {
+		return g.openContext(len(g.history), "Context limit reached. Resume from current evidence.")
+	}
 	g.agent.Publish(pubsub.UpdatedEvent, AgentEvent{Type: AgentEventTypeInstructions, SessionID: g.sessionID, Progress: "Context full: summarizing the conversation and continuing"})
 	if err := g.agent.compactSession(g.ctx, g.sessionID); err != nil {
 		return err
@@ -334,11 +353,12 @@ func (g *generationState) compactAndContinue() error {
 	if err != nil {
 		return err
 	}
-	note, err := g.agent.createApplicationMessage(g.ctx, g.sessionID, "Automatic compaction: the context was full, so the conversation above was replaced by its summary. Continue the task from where it stopped, following the saved plan; do not redo finished steps.", nil)
+	note, err := g.agent.createApplicationMessage(g.ctx, g.sessionID, "Automatic compaction: the context was full, so the conversation above was replaced by its summary. Continue the task from where it stopped, following the saved plan; do not redo finished steps."+g.changeReminder(), nil)
 	if err != nil {
 		return err
 	}
 	g.history = append(history, note)
+	g.run.progress.resetReads()
 	g.signatures, g.seen, g.stale = g.signatures[:0], nil, 0
 	return nil
 }
@@ -347,9 +367,10 @@ func (g *generationState) compactAndContinue() error {
 // changes course instead of repeating what stopped it.
 func (g *generationState) resume(stop error, attempt int) error {
 	g.run.steps, g.run.toolBytes = 0, 0
+	g.run.progress.pauseViewAt = 0
 	g.signatures, g.seen, g.stale = g.signatures[:0], nil, 0
 	note := fmt.Sprintf("Automatic resume %d of %d. The run stopped: %s. Continue the task from where it stopped, following the saved plan. If you were repeating calls, take a different approach; if the task cannot progress, finish it as blocked and say why.", attempt, autoResumes, stop.Error())
-	msg, err := g.agent.createApplicationMessage(g.ctx, g.sessionID, note, nil)
+	msg, err := g.agent.createApplicationMessage(g.ctx, g.sessionID, note+g.changeReminder(), nil)
 	if err != nil {
 		return fmt.Errorf("failed to save the resume note: %w", err)
 	}
@@ -408,7 +429,13 @@ func (a *agent) streamAndHandleEvents(ctx context.Context, sessionID string, msg
 	failure = a.readAssistantEvents(ctx, sessionID, &assistantMsg, eventChan, providerStarted, streamUsage)
 	stopProvider()
 	a.finishStreamUsage(sessionID, streamUsage)
+	if failure == nil && run.delegatedChange() && assistantMsg.FinishReason() == message.FinishReasonMaxTokens {
+		failure = provider.ErrOutputLimit
+	}
 	if failure != nil {
+		if errors.Is(failure, provider.ErrOutputLimit) && run.delegatedChange() {
+			failure = fmt.Errorf("%w: %w", errTruncatedGeneration, failure)
+		}
 		return assistantMsg, nil, failure
 	}
 	toolMsg, failure = a.executeToolBatch(ctx, sessionID, &assistantMsg, run)

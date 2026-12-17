@@ -68,28 +68,67 @@ def write_private(path, data):
             Path(f.name).unlink(missing_ok=True)
 
 
-def tasks():
+def tasks(*, recovery=False):
     for item in (HOME / "tasks").glob("*/task.json"):
-        if str(uuid.UUID(item.parent.name)) == item.parent.name:
+        name = item.parent.name
+        try:
+            if str(uuid.UUID(name)) != name:
+                continue
+        except ValueError:
+            continue
+        try:
             task = read(item)
-            if task["task_id"] != item.parent.name:
-                raise ValueError("ID de tarefa inconsistente")
-            yield task
+            if task["task_id"] != name or task["state"] not in (
+                    "queued", "running", "interrupted", "cancelled", "failed",
+                    "review", "needs_changes", "committed", "pushed"):
+                raise ValueError("registro inconsistente")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            if not recovery:
+                raise RuntimeError(f"Tarefa ilegível {name}. Use o backup de recuperação.") from exc
+            print(f"Tarefa ilegível {name}. Preservando arquivos para recuperação.", file=sys.stderr)
+            continue
+        yield task
 
 
-def idle():
-    if any(t["state"] in ("running", "queued") for t in tasks()):
+def idle(*, recovery=False):
+    if any(t["state"] in ("running", "queued") for t in tasks(recovery=recovery)):
         raise RuntimeError("Há tarefas em curso. Aguarde a conclusão antes da manutenção.")
 
 
 @contextlib.contextmanager
-def maintenance():
+def stopped_executor():
+    # Confirm the unit stopped and hold the same flock as the Go service
+    # against independent workers, including an operator running a resume.
+    state = call("systemctl", "show", "--property=ActiveState", "--value", MCP,
+                 stdout=subprocess.PIPE, text=True).stdout.strip()
+    if state not in ("inactive", "failed"):
+        raise RuntimeError("Não foi possível confirmar a parada do serviço.")
+    path = HOME / "tasks" / ".server.lock"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        # A first installation may have no task directory yet.
+        if (HOME / "tasks").exists():
+            raise RuntimeError("Não foi possível verificar a trava dos executores.") from None
+        yield
+        return
+    with os.fdopen(fd, "rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Ainda há um executor em curso.") from None
+        yield
+
+
+@contextlib.contextmanager
+def maintenance(*, recovery=False):
     running = active()
     if running:
-        idle()
+        idle(recovery=recovery)
         service("stop")
     try:
-        yield
+        with stopped_executor() if recovery else contextlib.nullcontext():
+            yield
     finally:
         if running:
             service("start")
@@ -367,7 +406,11 @@ def prune(days, apply):
 
 def doctor():
     call("nginx", "-t")
-    call("systemctl", "is-active", "--quiet", "nginx", "opcode-ollama", "certbot.timer")
+    for unit in ("nginx", "opcode-ollama", "certbot.timer"):
+        try:
+            call("systemctl", "is-active", "--quiet", unit)
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError(f"Unidade inativa ou indisponível {unit}") from exc
     call("runuser", "-u", "opcode", "--", BIN, "mcp", "validate", "--config", CONFIG)
     call("runuser", "-u", "opcode", "--", "bwrap", "--unshare-all", "--ro-bind", "/", "/", "--", "/bin/true")
     call("openssl", "x509", "-in", ETC / "fullchain.pem", "-checkend", "604800", "-noout")
@@ -425,7 +468,7 @@ def manage(args):
         if action == "maintenance" and any(t["state"] in ("queued", "running") for t in tasks()):
             print("Manutenção adiada até o próximo ciclo.")
             return
-        with maintenance():
+        with maintenance(recovery=action in ("backup", "restore")):
             if action == "maintenance":
                 automatic_backup()
             else:

@@ -149,8 +149,7 @@ separada. Para testes gerados, exige execução ao importar, cobertura das
 entradas e detecção de uma implementação incorreta por `AssertionError`.
 Erros de importação, outros erros de execução e timeouts não contam como
 detecção. Os campos `attempts`, `failures` e `auto_repairs` permitem distinguir
-falhas dos comandos, correções e rejeições externas. Veja os
-[resultados com Nemotron](nemotron-plugin.md).
+falhas dos comandos, correções e rejeições externas.
 
 O relatório por modelo distingue sucesso inicial e final, alterações extras registradas em `files` ou `agent.files_changed`, revisões rejeitadas pelo avaliador, mudanças nos arquivos originais e presença do marcador privado no resultado. Só conjuntos de 100 produzem `meets_targets`. Metas propostas de 80% na primeira rodada, 95% até a terceira, no máximo 2% fora do escopo, no máximo 1% de revisões inválidas e nenhum caso de perda ou exposição detectada. Esses indicadores cobrem os cenários testados. Não equivalem a uma certificação.
 

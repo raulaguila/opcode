@@ -90,43 +90,49 @@ func clone(t Task) Task {
 	t.FileChanges = slices.Clone(t.FileChanges)
 	return t
 }
-func (s *Store) get(ctx context.Context, id string) (Task, error) {
+
+// ErrConflict signals a concurrent change. The caller must reload the task
+// before deciding whether the original operation is still appropriate.
+var ErrConflict = errors.New("workflow changed concurrently; reload the task")
+
+func (s *Store) get(ctx context.Context, id string) (Task, string, error) {
 	if id == "" {
-		return Task{}, fmt.Errorf("session is required")
+		return Task{}, "", fmt.Errorf("session is required")
 	}
 	if s.db == nil {
 		if t, ok := s.memory[id]; ok {
-			return clone(t), nil
+			return clone(t), "", nil
 		}
-		return Task{SessionID: id, Mode: s.initial, Status: "idle"}, nil
+		return Task{SessionID: id, Mode: s.initial, Status: "idle"}, "", nil
 	}
 	var root, raw string
 	err := s.db.QueryRowContext(ctx, "SELECT root, state FROM agent_workflows WHERE session_id = ?", id).Scan(&root, &raw)
 	if err == nil {
 		if root != s.root {
-			return Task{}, fmt.Errorf("task belongs to another project")
+			return Task{}, "", fmt.Errorf("task belongs to another project")
 		}
 		var t Task
 		if len(raw) > 262144 || json.Unmarshal([]byte(raw), &t) != nil || t.SessionID != id || !t.Mode.Valid() {
-			return Task{}, fmt.Errorf("invalid saved task")
+			return Task{}, "", fmt.Errorf("invalid saved task")
 		}
-		return t, nil
+		return t, raw, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return Task{}, err
+		return Task{}, "", err
 	}
 
-	return Task{SessionID: id, Mode: s.initial, Status: "idle"}, nil
+	return Task{SessionID: id, Mode: s.initial, Status: "idle"}, "", nil
 }
 func (s *Store) Get(ctx context.Context, id string) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.get(ctx, id)
+	t, _, err := s.get(ctx, id)
+	return t, err
 }
 func (s *Store) update(ctx context.Context, id string, change func(*Task) error) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, err := s.get(ctx, id)
+	t, previous, err := s.get(ctx, id)
 	if err != nil {
 		return Task{}, err
 	}
@@ -141,9 +147,21 @@ func (s *Store) update(ctx context.Context, id string, change func(*Task) error)
 		return Task{}, fmt.Errorf("task exceeds storage limit")
 	}
 	if s.db != nil {
-		_, err = s.db.ExecContext(ctx, "INSERT INTO agent_workflows(session_id, root, state) VALUES(?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET state=excluded.state WHERE agent_workflows.root=excluded.root", id, s.root, string(raw))
+		var res sql.Result
+		if previous == "" {
+			res, err = s.db.ExecContext(ctx, "INSERT INTO agent_workflows(session_id,root,state) VALUES(?,?,?) ON CONFLICT(session_id) DO NOTHING", id, s.root, string(raw))
+		} else {
+			res, err = s.db.ExecContext(ctx, "UPDATE agent_workflows SET state=? WHERE session_id=? AND root=? AND state=?", string(raw), id, s.root, previous)
+		}
 		if err != nil {
 			return Task{}, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return Task{}, err
+		}
+		if n != 1 {
+			return Task{}, ErrConflict
 		}
 	} else {
 		s.memory[id] = clone(t)

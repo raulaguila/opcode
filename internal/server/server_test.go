@@ -314,11 +314,16 @@ func TestServerSlowSubmitDoesNotBlockOtherSessions(t *testing.T) {
 }
 
 func TestLongAttachedSessionKeepsAcceptingPrompts(t *testing.T) {
-	s := &Server{submissions: map[string]map[string]submission{}}
-	for i := range submissionLimit + 10 {
-		s.recordSubmission("s", fmt.Sprint("request-", i), [32]byte{byte(i)}, false)
+	s, _ := serverFixture(t)
+	id := createSession(t, s)
+	for i := range 138 {
+		key := fmt.Sprint("request-", i)
+		require.True(t, s.reserveSubmission(nil, t.Context(), id, key, "test"))
+		require.NoError(t, s.finishSubmission(id, key, false, nil))
 	}
-	require.Len(t, s.submissions["s"], submissionLimit, "replay memory stays bounded")
-	require.NotContains(t, s.submissions["s"], "request-0", "the oldest request is forgotten first")
-	require.Contains(t, s.submissions["s"], fmt.Sprint("request-", submissionLimit+9))
+	var count, first, last int
+	require.NoError(t, s.db.QueryRow("SELECT COUNT(*),SUM(request_id='request-0'),SUM(request_id='request-137') FROM server_submissions WHERE session_id=?", id).Scan(&count, &first, &last))
+	require.Equal(t, 128, count)
+	require.Zero(t, first)
+	require.Equal(t, 1, last)
 }

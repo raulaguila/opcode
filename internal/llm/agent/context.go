@@ -181,6 +181,12 @@ func (a *agent) budgetRequestWithProvider(session string, history []message.Mess
 	// them before proactively replacing closed batches with historical locators.
 	// The hard serialized budget (including output and safety) always applies.
 	if !status.Fits || manual || (run.steps > 1 && status.EstimatedInputTokens+status.ReservedOutputTokens+status.SafetyTokens > status.ContextWindow*85/100) {
+		if run.guard != nil && !status.Fits {
+			history, status, err = a.compactRequestHistory(p, history, status, ts, compactPriorReads)
+			if err != nil {
+				return nil, err
+			}
+		}
 		history, status, err = a.compactRequestHistory(p, history, status, ts, compactCompletedBatches)
 		if err != nil {
 			return nil, err

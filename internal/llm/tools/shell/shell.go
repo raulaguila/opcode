@@ -334,7 +334,7 @@ func sandboxCommand(ctx context.Context, cwd, path string, args []string, cfg *c
 		wrapped = append(wrapped, "--share-net")
 	}
 	wrapped = append(wrapped, systemBinds()...)
-	wrapped = append(wrapped, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", sandboxHome, "--ro-bind", os.DevNull, sandboxMarker, "--dir", "/etc")
+	wrapped = append(wrapped, sandboxProc, "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", sandboxHome, "--ro-bind", os.DevNull, sandboxMarker, "--dir", "/etc")
 	// Debian's alternatives hold awk, which and others as links under /etc.
 	for _, entry := range []string{"/etc/alternatives", "/etc/ssl/certs", "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf"} {
 		if _, err := os.Stat(entry); err == nil {

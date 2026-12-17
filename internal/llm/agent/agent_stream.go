@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/llm/prompt"
 	"github.com/raulaguila/opcode/internal/llm/provider"
 	"github.com/raulaguila/opcode/internal/llm/tools"
@@ -67,6 +68,7 @@ func (a *agent) preserveInterruptedStream(sessionID string, assistantMsg *messag
 }
 func (a *agent) toolExecutionContext(ctx context.Context, sessionID, messageID string) context.Context {
 	// Add the session and message ID into the context if needed by tools.
+	ctx = context.WithValue(ctx, tools.SessionIDContextKey, sessionID)
 	ctx = context.WithValue(ctx, tools.MessageIDContextKey, messageID)
 	ctx = tools.WithWorkflowStore(ctx, a.workflow)
 	if a.workflow != nil {
@@ -183,12 +185,30 @@ func (a *agent) executeToolBatch(ctx context.Context, sessionID string, assistan
 		b.results[i] = result
 		if denied {
 			b.skip(i+1, "Tool execution canceled by user")
+			if assistant.Content().Text != "" {
+				assistant.AppendContent("\n\n")
+			}
+			assistant.AppendContent(denialNotice(call))
 			a.finishMessage(ctx, assistant, message.FinishReasonPermissionDenied)
 			break
 		}
 	}
 	return b.save()
 }
+
+// A denied batch stops without another model turn. Explain the refusal
+// without echoing commands, proposed file contents or arbitrary tool inputs.
+func denialNotice(call message.ToolCall) string {
+	switch call.Name {
+	case tools.ViewToolName, tools.EditToolName, tools.WriteToolName:
+		if path := toolFilePath(call.Input); path != "" {
+			path = tools.Clip(tools.RedactCredentials(citationDisplayPath(path)), 512)
+			return fmt.Sprintf(config.Text("Permissão negada para %s em %q. A operação foi bloqueada.", "Permission denied for %s on %q. The operation was blocked."), call.Name, path)
+		}
+	}
+	return config.Text("A operação foi bloqueada por falta de permissão.", "The operation was blocked because permission was denied.")
+}
+
 func (b *toolBatchExecution) stopReason() string {
 	if len(b.calls) > 16 || b.run.toolBytes >= b.run.limits.ToolBudget {
 		return "Tool call budget exceeded; no operation executed"
@@ -225,6 +245,9 @@ func (b *toolBatchExecution) findTool(call message.ToolCall) tools.BaseTool {
 func (b *toolBatchExecution) execute(call message.ToolCall) (message.ToolResult, bool, error) {
 	tool := b.findTool(call)
 	if tool == nil {
+		if call.Name == tools.ViewToolName && b.run.changing() && b.run.steps > 0 && b.run.progress.pauseViewAt == b.run.steps {
+			return toolBatchError(call, "Repeated identical reads paused view for this step. Use the returned lines or search for the missing symbol. No tool request is needed."), false, nil
+		}
 		return toolBatchError(call, fmt.Sprintf("Tool unavailable in %s mode or not loaded: %s. Use get_tools_catalog/request_tools.", b.run.mode, call.Name)), false, nil
 	}
 	if mutationAwaitingSource(call, b.reads) {
@@ -245,6 +268,7 @@ func (b *toolBatchExecution) execute(call message.ToolCall) (message.ToolResult,
 		result = tools.NewTextErrorResponse(toolErr.Error())
 	}
 	b.recordChecks(call, before, toolErr, &result)
+	b.run.observeChangeTool(call, &result)
 	return message.ToolResult{ToolCallID: call.ID, Content: result.Content, Metadata: result.Metadata, IsError: result.IsError}, false, nil
 }
 func toolBatchError(call message.ToolCall, text string) message.ToolResult {
@@ -284,7 +308,7 @@ func (b *toolBatchExecution) invoke(tool tools.BaseTool, call message.ToolCall) 
 		return tools.ToolResponse{}, nil, err
 	}
 	result, toolErr := b.agent.runTimedTool(b.sessionID, func() (tools.ToolResponse, error) {
-		return tool.Run(b.agent.attachExplorationBudget(b.ctx, b.run), tools.ToolCall{ID: call.ID, Name: call.Name, Input: call.Input})
+		return tool.Run(b.agent.attachExplorationBudget(b.guardContext(call), b.run), tools.ToolCall{ID: call.ID, Name: call.Name, Input: call.Input})
 	})
 	if toolErr == nil {
 		if err := b.agent.runHooks(b.ctx, b.run, "after_tool", call.Name); err != nil {
@@ -300,7 +324,9 @@ func (b *toolBatchExecution) recordChecks(call message.ToolCall, before string, 
 	if err := b.agent.recordChecks(b.ctx, b.sessionID, before, *result); err != nil {
 		result.IsError = true
 		result.Content += "\nValidation could not be recorded: " + err.Error()
+		return
 	}
+	b.captureReport(before, *result)
 }
 func (b *toolBatchExecution) save() (*message.Message, error) {
 	for i := range b.results {

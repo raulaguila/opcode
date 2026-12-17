@@ -16,7 +16,11 @@ services:
     tmpfs:
       - /tmp:size=512m
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    # On AppArmor hosts, load opcode-mcp.apparmor before starting the service.
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=../../bin/opcode-mcp-seccomp.json
+      - apparmor=opcode-mcp
     pids_limit: 512
     cpus: 4
     mem_limit: 4g

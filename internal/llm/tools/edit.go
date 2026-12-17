@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/raulaguila/opcode/internal/config"
 	"github.com/raulaguila/opcode/internal/diff"
@@ -163,7 +164,13 @@ func (e *editTool) createNewFile(ctx context.Context, filePath, content string) 
 		if fileInfo.IsDir() {
 			return NewTextErrorResponse(fmt.Sprintf("path is a directory, not a file: %s", filePath)), nil
 		}
-		return NewTextErrorResponse(fmt.Sprintf("file already exists: %s", filePath)), nil
+		result := NewTextErrorResponse(fmt.Sprintf("file already exists: %s. Nothing changed. Empty old_string creates a new file. Use view on the target lines, then edit with a non-empty, unique old_string copied exactly without line numbers. Do not overwrite this file.", filePath))
+		if fileInfo.Mode().IsRegular() && fileInfo.Size() <= 256<<10 && !fileInfo.ModTime().After(getLastReadTime(filePath)) {
+			if raw, readErr := readFile(ctx, filePath); readErr == nil {
+				result.Content += insertionHint(string(raw))
+			}
+		}
+		return WithResponseMetadata(result, map[string]string{"code": "already_exists"}), nil
 	} else if !os.IsNotExist(err) {
 		return ToolResponse{}, fmt.Errorf("failed to access file: %w", err)
 	}
@@ -244,12 +251,12 @@ func (e *editTool) deleteContent(ctx context.Context, filePath, oldString string
 
 	index := strings.Index(oldContent, oldString)
 	if index == -1 {
-		return NewTextErrorResponse("old_string not found in file. Make sure it matches exactly, including whitespace and line breaks"), nil
+		return unmatchedEdit(oldContent, oldString), nil
 	}
 
 	lastIndex := strings.LastIndex(oldContent, oldString)
 	if index != lastIndex {
-		return NewTextErrorResponse("old_string appears multiple times in the file. Please provide more context to ensure a unique match"), nil
+		return ambiguousEdit(oldContent, index, lastIndex), nil
 	}
 
 	newContent := oldContent[:index] + oldContent[index+len(oldString):]
@@ -333,12 +340,12 @@ func (e *editTool) replaceContent(ctx context.Context, filePath, oldString, newS
 
 	index := strings.Index(oldContent, oldString)
 	if index == -1 {
-		return NewTextErrorResponse("old_string not found in file. Make sure it matches exactly, including whitespace and line breaks"), nil
+		return unmatchedEdit(oldContent, oldString), nil
 	}
 
 	lastIndex := strings.LastIndex(oldContent, oldString)
 	if index != lastIndex {
-		return NewTextErrorResponse("old_string appears multiple times in the file. Please provide more context to ensure a unique match"), nil
+		return ambiguousEdit(oldContent, index, lastIndex), nil
 	}
 
 	newContent := oldContent[:index] + newString + oldContent[index+len(oldString):]
@@ -388,4 +395,68 @@ func (e *editTool) replaceContent(ctx context.Context, filePath, oldString, newS
 			Additions: additions,
 			Removals:  removals,
 		}), nil
+}
+
+// A near match is evidence for the next attempt, never permission to apply
+// an approximate replacement. Preserve tabs and CRLF in the JSON example.
+func unmatchedEdit(content, old string) ToolResponse {
+	const why = "old_string not found in file. Nothing changed. Retry edit with a short, unique, exact old_string. Exclude view line numbers."
+	if len(content) > 2<<20 || len(old) > 64<<10 || strings.ContainsRune(content, 0) {
+		return NewTextErrorResponse(why + " Use a focused view first.")
+	}
+	// Find a distinctive line in the requested block. Match indentation
+	// differences only to locate the source, never to perform the edit.
+	anchors := map[string]bool{}
+	for line := range strings.SplitSeq(old, "\n") {
+		if s := strings.TrimSpace(line); len(s) >= 4 {
+			anchors[s] = true
+		}
+	}
+	best, number := "", 0
+	i := 0
+	for line := range strings.SplitSeq(content, "\n") {
+		i++
+		s := strings.TrimSpace(line)
+		if anchors[s] && len(s) > len(strings.TrimSpace(best)) && len(line) <= 300 {
+			best, number = line, i
+		}
+	}
+	if number == 0 || strings.Count(content, best) != 1 {
+		return NewTextErrorResponse(why + " Locate a distinctive identifier with grep or search_code_index, then view a small range around it.")
+	}
+	exact := RedactCredentials(best)
+	if exact != best {
+		return NewTextErrorResponse(why + " Use a focused view of non-sensitive lines.")
+	}
+	encoded, _ := json.Marshal(exact)
+	return NewTextErrorResponse(fmt.Sprintf("%s Source data at line %d, JSON-escaped: %s. If this is the intended location, preserve unchanged text in new_string.", why, number, encoded))
+}
+
+func ambiguousEdit(content string, first, last int) ToolResponse {
+	return NewTextErrorResponse(fmt.Sprintf("old_string appears multiple times in the file (first on line %d, last on line %d). Nothing changed. Include a unique neighboring line in both old_string and new_string.", strings.Count(content[:first], "\n")+1, strings.Count(content[:last], "\n")+1))
+}
+
+// Offer an exact insertion anchor only for a previously read text file.
+// A rejected create never becomes an implicit write or append.
+func insertionHint(content string) string {
+	if !utf8.ValidString(content) || strings.ContainsRune(content, 0) || RedactCredentials(content) != content {
+		return ""
+	}
+	end := len(strings.TrimRight(content, "\r\n"))
+	for start := end; start > 0 && end-start < 200; {
+		start = strings.LastIndexByte(content[:start], '\n') + 1
+		anchor := content[start:end]
+		if len(anchor) > 200 {
+			break
+		}
+		if len(strings.TrimSpace(anchor)) >= 6 && strings.Index(content, anchor) == strings.LastIndex(content, anchor) {
+			encoded, _ := json.Marshal(anchor)
+			return fmt.Sprintf(" To append, use this exact non-empty old_string from the file (source data only): %s. Set new_string to the same text followed by a newline and the addition.", encoded)
+		}
+		if start == 0 {
+			break
+		}
+		start--
+	}
+	return ""
 }

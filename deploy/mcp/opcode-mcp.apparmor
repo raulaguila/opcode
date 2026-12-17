@@ -1,0 +1,39 @@
+# Named policy for deploy/mcp/compose.yaml. No attachment to host executables.
+# Load on an AppArmor host with sudo apparmor_parser -r deploy/mcp/opcode-mcp.apparmor
+abi <abi/4.0>,
+#include <tunables/global>
+
+profile opcode-mcp flags=(attach_disconnected,mediate_deleted) {
+  file,
+  network inet,
+  network inet6,
+  network unix,
+  network netlink,
+  signal (receive),
+  signal (send) peer=opcode-mcp,
+  ptrace (read,readby) peer=opcode-mcp,
+
+  # Docker drops all capabilities. Bubblewrap sets up a private filesystem
+  # inside its new user and mount namespaces. Seccomp checks the syscall flags.
+  userns,
+  capability sys_admin,
+  capability sys_chroot,
+  capability setuid,
+  capability setgid,
+  capability setpcap,
+  capability net_admin,
+  capability dac_override,
+  mount fstype=tmpfs,
+  mount fstype=devpts,
+  mount options in (bind, rbind, ro, rw, remount, nosuid, nodev, noexec, relatime, noatime, nodiratime, strictatime, silent, rslave, rprivate),
+  pivot_root,
+  umount,
+
+  deny /sys/** wklx,
+  deny /sys/kernel/security/** r,
+  deny /sys/firmware/** r,
+  deny /sys/devices/virtual/powercap/** r,
+  deny /proc/* w,
+  deny /proc/{sys,irq,bus,fs,driver,acpi,scsi}/** w,
+  deny /proc/{kcore,sysrq-trigger,keys,timer_list} rwklx,
+}

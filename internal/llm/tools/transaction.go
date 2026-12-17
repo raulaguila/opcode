@@ -44,10 +44,13 @@ func ApplyFileChanges(ctx context.Context, changes []FileChange) error {
 }
 
 type fileChange struct {
-	old  *string
-	next *string
+	restoreMode  *os.FileMode
+	expectedMode os.FileMode
+	old          *string
+	next         *string
 }
 type stagedFile struct {
+	originalMode           os.FileMode
 	root                   *os.Root
 	name, temp, backup     string
 	hadOriginal, installed bool
@@ -99,7 +102,13 @@ func applyFiles(ctx context.Context, changes map[string]fileChange) (failure err
 			return fmt.Errorf("cannot verify installed file: %w", err)
 		}
 	}
-	return observeFileChanges(ctx, paths, changes)
+	if err := observeFileChanges(ctx, paths, changes); err != nil {
+		return err
+	}
+	if point, _ := ctx.Value(savepointKey{}).(*Savepoint); point != nil {
+		point.capture(stages, paths, changes)
+	}
+	return nil
 }
 
 func validateStagedSource(root *os.Root, name string, expected *string) (os.FileMode, error) {
@@ -151,7 +160,14 @@ func prepareFileChanges(ctx context.Context, paths []string, changes map[string]
 		if err != nil {
 			return stages, err
 		}
+		s.originalMode = mode
 		s.hadOriginal = change.old != nil
+		if change.restoreMode != nil {
+			if mode != change.expectedMode {
+				return stages, fmt.Errorf("permissions changed since edit; refusing rollback")
+			}
+			mode = change.restoreMode.Perm()
+		}
 		if change.next != nil {
 			if err := s.write(*change.next, mode); err != nil {
 				return stages, err

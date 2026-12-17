@@ -129,7 +129,7 @@ func (t Task) summary() reviewReport {
 		names := t.Request.CriterionChecks[c.ID]
 		c.Status = "unverified"
 		for _, check := range t.Checks {
-			if len(names) > 0 && !slices.Contains(names, check.Name) {
+			if !slices.Contains(names, check.Name) {
 				continue
 			}
 			if !slices.Contains(c.Evidence, check.Name) {

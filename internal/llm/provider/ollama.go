@@ -167,11 +167,17 @@ func mergeOllamaFinalContent(content, final string) string {
 
 // Some models write the final_answer call as text instead of making it.
 var (
+	ollamaDelimitedFinal = regexp.MustCompile(`(?ms)^[ \t]*final_answer\{answer:\s*<\|"\|>(.*?)<\|"\|>\}<tool_call\|>\s*\z`)
 	ollamaTextFinalStart = regexp.MustCompile(`(?m)^[ \t]*final_answer[ \t]*[({]`)
 	ollamaTextFinal      = regexp.MustCompile(`(?ms)^[ \t]*final_answer[ \t]*[({][ \t]*(?:answer[ \t]*[:=][ \t]*)?(".*")[ \t]*[)}][ \t]*\z`)
 )
 
 func ollamaWithoutTextFinal(content string) string {
+	// Some templates delimit raw text with special tokens instead of JSON quotes.
+	if match := ollamaDelimitedFinal.FindStringSubmatchIndex(content); match != nil {
+		before := strings.TrimRight(content[:match[0]], " \t\r\n")
+		return mergeOllamaFinalContent(before, content[match[2]:match[3]])
+	}
 	match := ollamaTextFinal.FindStringSubmatchIndex(content)
 	if match == nil {
 		return content

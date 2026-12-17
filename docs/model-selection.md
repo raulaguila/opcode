@@ -302,10 +302,6 @@ a outro servidor. A opção exige URL HTTPS explícita, backend `local` ou `open
 e API compatível (`chat_completions`, `responses` ou padrão). O protocolo nativo
 `ollama` não aceita essa opção.
 
-O [registro de revisão](provider-ui-review.md) e a
-[validação de TLS](evidence/2026-10-29-footer-provider-tls-validation.json)
-documentam a interface anterior.
-
 ## Informar a API key diretamente
 
 No formulário, em **Autenticação**, selecione **Chave da API**, cole o

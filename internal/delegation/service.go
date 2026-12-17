@@ -262,8 +262,12 @@ func (t *Task) prepare(checksOnly bool) {
 func (d *Service) finish(ctx context.Context, t Task, err error) {
 	d.mu.Lock()
 	delete(d.jobs, t.ID)
-	if ctx.Err() != nil && !t.ChecksOnly {
-		t.Evidence = ""
+	if ctx.Err() != nil {
+		if d.ctx.Err() != nil && (t.ChecksOnly || t.canResumeChecks()) {
+			t.Checks, t.Peer = nil, nil
+		} else if !t.ChecksOnly {
+			t.Evidence = ""
+		}
 	}
 	switch {
 	case d.ctx.Err() != nil && ctx.Err() != nil:

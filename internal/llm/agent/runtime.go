@@ -71,10 +71,17 @@ func (t runtimeTool) Run(ctx context.Context, call tools.ToolCall) (tools.ToolRe
 	return t.run(ctx, call)
 }
 
-type briefTool struct{ tools.BaseTool }
+type briefTool struct {
+	tools.BaseTool
+	mode workflow.Mode
+}
 
 func (t briefTool) Info() tools.ToolInfo {
 	info := t.BaseTool.Info()
+	if info.Name == "finish_task" && t.mode == workflow.Plan {
+		info.Description = "After saving a plan with update_plan, call finish_task with status planned and a summary. Leave future implementation steps pending. Use partial or blocked only if planning could not be finished."
+		return info
+	}
 	if info.Name == "update_plan" {
 		if _, simple := info.Parameters["steps_text"]; simple {
 			return info
@@ -177,6 +184,9 @@ func selectInitialSchemas(run *generationRun) {
 func (a *agent) exposedTools(run *generationRun) []tools.BaseTool {
 	if window := runProvider(a, run).Model().ContextWindow; window > 0 && window < 24000 {
 		for name, expires := range run.toolLeases {
+			if run.changing() && (name == tools.EditToolName || name == "run_checks") {
+				continue
+			}
 			if expires < run.steps && !coreSchema(name) {
 				delete(run.selected, name)
 				delete(run.toolLeases, name)
@@ -196,7 +206,7 @@ func (a *agent) exposedTools(run *generationRun) []tools.BaseTool {
 	var selected []tools.BaseTool
 	for _, name := range run.exposed {
 		if tool, ok := byName[name]; ok {
-			selected = append(selected, briefTool{tool})
+			selected = append(selected, briefTool{BaseTool: tool, mode: run.mode})
 		}
 	}
 	return selected
@@ -251,6 +261,10 @@ func (a *agent) workflowTools(run *generationRun, session string) []tools.BaseTo
 		planDescription = "Save a persistent plan. All four arguments are strings: objective, steps_text (one status|title per line), criteria_text (one criterion per line), checks_text (configured check names per line, empty if none). Statuses: pending/in_progress/completed; mark each finished step completed as you move on. Never invent check names; discover_checks proposals are not configured checks. Does not grant permission."
 	}
 
+	finishStatuses := []string{"planned", "completed", "blocked", "partial"}
+	if run.mode == workflow.Plan {
+		finishStatuses = []string{"planned", "blocked", "partial"}
+	}
 	result := []tools.BaseTool{
 		makeTool("get_tools_catalog", "Search a paged capability catalog by query/category/source/read_only. Load schemas with request_tools; discovery never grants permission.", catalogParameters(), nil, func(ctx context.Context, call tools.ToolCall) (any, error) {
 			return a.workflowGetToolsCatalog(run, session, ctx, call)
@@ -264,7 +278,7 @@ func (a *agent) workflowTools(run *generationRun, session string) []tools.BaseTo
 		makeTool("update_plan", planDescription, planParams, planRequired, func(ctx context.Context, call tools.ToolCall) (any, error) {
 			return a.workflowUpdatePlan(run, session, ctx, call)
 		}),
-		makeTool("finish_task", "End the task: call this once, after marking every step completed, and only then give the final answer. Status planned, completed, partial or blocked. These status identifiers are internal: describe the outcome to the user in their language without quoting them. Completion requires all steps completed, valid checks for the current file revision, and actual changes for implementation requests. If no changes are needed, supply an explicit no_change_reason; unfinished work is partial or blocked. If this tool refuses completed, fix what its error names or call it again as partial or blocked; never repeat the same call. A successful command alone does not prove semantic correctness.", map[string]any{"status": map[string]any{"type": "string", "enum": []string{"planned", "completed", "blocked", "partial"}}, "summary": stringParam, "no_change_reason": stringParam}, []string{"status", "summary"}, func(ctx context.Context, call tools.ToolCall) (any, error) {
+		makeTool("finish_task", "End the task: call this once, after marking every step completed, and only then give the final answer. Status planned, completed, partial or blocked. These status identifiers are internal: describe the outcome to the user in their language without quoting them. Completion requires all steps completed, valid checks for the current file revision, and actual changes for implementation requests. If no changes are needed, supply an explicit no_change_reason; unfinished work is partial or blocked. If this tool refuses completed, fix what its error names or call it again as partial or blocked; never repeat the same call. A successful command alone does not prove semantic correctness.", map[string]any{"status": map[string]any{"type": "string", "enum": finishStatuses}, "summary": stringParam, "no_change_reason": stringParam}, []string{"status", "summary"}, func(ctx context.Context, call tools.ToolCall) (any, error) {
 			return a.workflowFinishTask(run, session, ctx, call)
 		}),
 	}
@@ -378,19 +392,7 @@ func (a *agent) recordChecks(ctx context.Context, session, before string, respon
 	if err != nil {
 		return err
 	}
-	var report struct {
-		Checks []struct {
-			Name     string
-			IsError  bool `json:"is_error"`
-			Metadata struct {
-				ExitCode  *int  `json:"exit_code"`
-				TimedOut  bool  `json:"timed_out"`
-				Cancelled bool  `json:"cancelled"`
-				Start     int64 `json:"start_time"`
-				End       int64 `json:"end_time"`
-			}
-		}
-	}
+	var report checkReport
 	if json.Unmarshal([]byte(response.Content), &report) != nil {
 		return nil
 	}
@@ -409,6 +411,9 @@ func timedProvider(p provider.Provider) provider.Provider {
 }
 
 func runAllowsTool(run *generationRun, tool tools.BaseTool) bool {
+	if run.changing() && tool.Info().Name == tools.ViewToolName && run.steps > 0 && run.progress.pauseViewAt == run.steps {
+		return false
+	}
 	if !modeAllowsTool(run.mode, tool) {
 		return false
 	}
@@ -471,9 +476,25 @@ func (a *agent) workflowUpdatePlan(run *generationRun, session string, ctx conte
 		for i := range steps {
 			steps[i].Status = "pending"
 		}
-	} else if task, err := a.workflow.Get(ctx, session); err == nil {
+	} else {
+		task, err := a.workflow.Get(ctx, session)
+		if err != nil {
+			return nil, err
+		}
 		steps = carryPlanProgress(task.Steps, steps)
-		defer a.checkpoint(ctx, session, task.Steps) // after the plan is saved, if it was
+		if hold := run.repairNotice(); hold != "" {
+			for _, step := range steps {
+				if step.Status == "completed" && !slices.Contains(task.Steps, step) {
+					return nil, errors.New(hold)
+				}
+			}
+		}
+		if err := checkPlanEvidence(ctx, task, steps); err != nil {
+			return nil, err
+		}
+		if !run.delegatedChange() {
+			defer a.checkpoint(ctx, session, task.Steps)
+		}
 		if task.Objective == objective && slices.Equal(task.Steps, steps) {
 			return map[string]string{"status": "plan unchanged", "next": "Work on the in_progress step with tools. Call update_plan only when a step changes."}, nil
 		}
@@ -522,13 +543,35 @@ func (a *agent) workflowFinishTask(run *generationRun, session string, ctx conte
 	if json.Unmarshal([]byte(call.Input), &input) != nil {
 		return nil, fmt.Errorf("invalid task result")
 	}
+	if input.Status == "completed" && run.mode == workflow.Plan {
+		return nil, fmt.Errorf("plan mode requires finish_task with status planned after saving the plan; leave future work pending")
+	}
 	if input.Status == "completed" {
+		if hold := run.repairNotice(); hold != "" {
+			return nil, errors.New(hold)
+		}
 		history, err := a.messages.List(ctx, session)
 		if err != nil {
 			return nil, err
 		}
 		if missing := missingRequiredCalls(run, history); len(missing) > 0 {
 			return nil, fmt.Errorf("required actions lack successful receipts: %s", strings.Join(missing, ", "))
+		}
+		if run.changing() {
+			task, err := a.workflow.Get(ctx, session)
+			if err != nil {
+				return nil, err
+			}
+			// finish_task can also close the last in-progress step implicitly.
+			steps := slices.Clone(task.Steps)
+			for i := range steps {
+				if steps[i].Status == "in_progress" {
+					steps[i].Status = "completed"
+				}
+			}
+			if err := checkPlanEvidence(ctx, task, steps); err != nil {
+				return nil, err
+			}
 		}
 		if err := a.observeCompletion(ctx, session); err != nil {
 			if errors.Is(err, errWorkspaceVerification) {

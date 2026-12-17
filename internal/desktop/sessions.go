@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -31,8 +32,30 @@ func catalogOf() *session.Catalog {
 	return session.NewCatalog(cfg.WorkingDir, cfg.Data.Directory)
 }
 
+func (s *Server) inProject(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.app.Workflows.Owns(r.Context(), r.PathValue("id")) {
+			fail(w, http.StatusNotFound, errors.New("session not found"))
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) projectSessions(ctx context.Context) ([]session.Session, error) {
+	ids, err := s.app.Workflows.SessionIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.app.Sessions.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(list, func(item session.Session) bool { return !ids[item.ID] || item.ParentSessionID != "" }), nil
+}
+
 func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
-	list, err := s.app.Sessions.List(r.Context())
+	list, err := s.projectSessions(r.Context())
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -46,9 +69,6 @@ func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(list, func(a, b session.Session) int { return int(b.UpdatedAt - a.UpdatedAt) })
 	out := []ConversationItem{}
 	for _, item := range list {
-		if item.ParentSessionID != "" {
-			continue
-		}
 		entry := ConversationItem{SessionBrief: brief(item), Archived: archived[item.ID], Busy: s.app.CoderAgent.IsSessionBusy(item.ID), Cost: item.Cost}
 		s.mu.Lock()
 		entry.Failed = s.failures[item.ID] != ""

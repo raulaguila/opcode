@@ -276,8 +276,7 @@ A suíte cobre restrições dos modos, carregamento progressivo, contexto real,
 limites/repetição, perguntas, persistência/migração, invalidação por edição,
 recusa de comandos e recuperação do protocolo.
 
-Os [testes reais](evaluation.md) exigem configuração explícita. Os testes
-da antiga interface com Ollama estão no [registro histórico](ollama-live-tests.md).
+Os [testes reais](evaluation.md) exigem configuração explícita.
 
 ## Conclusão verificável e trabalho parcial
 

@@ -37,7 +37,15 @@ type patchTool struct {
 }
 
 const (
-	PatchToolName    = "patch"
+	PatchToolName = "patch"
+	PatchGuide    = `Read affected files first. Approved changes apply together. Use edit for a single replacement. For coupled changes, put all file sections in one patch_text. Use this format exactly, without Markdown fences or line numbers:
+*** Begin Patch
+*** Update File: path/to/file
+@@
+ unique context
+-old
++new
+*** End Patch`
 	patchDescription = `Applies a patch to multiple files in one operation. This tool is useful for making coordinated changes across multiple files.
 
 The patch text must follow this format:
@@ -122,7 +130,7 @@ func (p *patchTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error
 	// Process the patch
 	patch, fuzz, err := diff.TextToPatch(params.PatchText, currentFiles)
 	if err != nil {
-		return NewTextErrorResponse(fmt.Sprintf("failed to parse patch: %s", err)), nil
+		return NewTextErrorResponse(fmt.Sprintf("failed to parse patch: %s. Nothing changed. %s", err, PatchGuide)), nil
 	}
 
 	if fuzz > 3 {

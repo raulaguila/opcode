@@ -1,5 +1,8 @@
 """Offline administration tests. Paths and service boundaries are disposable."""
 import argparse
+import fcntl
+import io
+import subprocess
 import json
 from pathlib import Path
 import tempfile
@@ -98,6 +101,58 @@ class TestAdmin(unittest.TestCase):
                 admin.idle()
         with self.assertRaises(ValueError):
             admin.prune(0, True)
+
+    def test_each_inactive_unit_is_reported(self):
+        def run(*args, **kwargs):
+            # systemctl is-active succeeds if any requested unit is active.
+            if args[:2] == ("systemctl", "is-active"):
+                if args[3:] == (inactive,):
+                    raise subprocess.CalledProcessError(3, args)
+
+        def response(url, **kwargs):
+            data = {"models": [{"name": "demo"}]} if url.endswith("tags") else {"issuer": "fixture"}
+            return io.StringIO(json.dumps(data))
+
+        config = {"oauth": {"issuer": "fixture"}, "models": {"local.coder": {"api_model": "demo"}}}
+        with patch.object(admin, "call", side_effect=run), patch.object(admin, "check_ready"), \
+                patch.object(admin, "read", return_value=config), \
+                patch.object(admin.urllib.request, "urlopen", side_effect=response), \
+                patch.object(admin.shutil, "disk_usage") as disk:
+            disk.return_value.free = 2 * 1024**3
+            for inactive in ("nginx", "opcode-ollama", "certbot.timer"):
+                with self.subTest(unit=inactive), self.assertRaisesRegex(RuntimeError, inactive):
+                    admin.doctor()
+
+    @patch.object(admin, "active", return_value=True)
+    @patch.object(admin, "service")
+    @patch.object(admin, "call")
+    @patch.object(admin, "backup")
+    def test_invalid_task_does_not_prevent_recovery_backup(self, backup, call, service, active):
+        task = admin.HOME / "tasks" / "00000000-1111-2222-aaaa-bbbbbbbbbbbb"
+        task.mkdir(parents=True)
+        (task / "task.json").write_text("{")
+        lock = task.parent / ".server.lock"
+        lock.touch()
+        args = argparse.Namespace(action="backup")
+        call.return_value.stdout = "active"
+        with self.assertRaises(RuntimeError):
+            admin.manage(args)
+        call.return_value.stdout = "inactive"
+        with lock.open() as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            with self.assertRaises(RuntimeError):
+                admin.manage(args)
+        backup.assert_not_called()
+        admin.manage(args)
+        backup.assert_called_once()
+        service.assert_called_with("start")
+        self.assertEqual("{", (task / "task.json").read_text())
+        pending = task.parent / "00000000-1111-2222-aaaa-bbbbbbbbbbbc"
+        pending.mkdir()
+        (pending / "task.json").write_text(json.dumps(dict(task_id=pending.name, state="running")))
+        with self.assertRaises(RuntimeError):
+            admin.manage(args)
+        backup.assert_called_once()
 
 
 if __name__ == "__main__":

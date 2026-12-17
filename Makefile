@@ -23,18 +23,24 @@ package-installer:
 		deploy/mcp/https.conf.in deploy/mcp/identity.yaml deploy/mcp/ollama.service \
 		deploy/mcp/opcode-*.service deploy/mcp/opcode-*.timer deploy/mcp/renew.sh examples/mcp-agent.json examples/mcp-agent-nvidia.json \
 		examples/mcp-remote.json examples/mcp-planner.md docs/installation-server.md \
-		docs/mcp-clients.md docs/mcp-server.md docs/local-plugin.md docs/operations.md docs/plugin-reliability.md docs/nemotron-plugin.md docs/evidence/nemotron-2026-12-16.json docs/local-release.md docs/migration.md cmd/plugin/SKILL.md
+		docs/mcp-clients.md docs/mcp-server.md docs/local-plugin.md docs/operations.md docs/plugin-reliability.md docs/local-release.md docs/migration.md cmd/plugin/SKILL.md
 	cd bin && sha256sum $(INSTALL_NAME).tar.gz > $(INSTALL_NAME).tar.gz.sha256
 
 test-mcp: build
 	timeout 90s python3 scripts/mcp-smoke.py ./bin/opcode
 
+MCP_IMAGE ?= opcode-mcp:local
+MCP_BUILD_DIR ?= bin
+MCP_SECCOMP := $(MCP_BUILD_DIR)/opcode-mcp-seccomp.json
+
 mcp-image:
-	CGO_ENABLED=0 GOOS=linux go build -trimpath -o bin/opcode-mcp .
-	docker build -f deploy/mcp/Dockerfile -t opcode-mcp:local bin
+	python3 scripts/mcp_seccomp.py "$(MCP_SECCOMP)"
+	CGO_ENABLED=0 GOOS=linux go build -tags opcode_mcp_container -trimpath -o "$(MCP_BUILD_DIR)/opcode-mcp" .
+	docker build -f deploy/mcp/Dockerfile -t "$(MCP_IMAGE)" "$(MCP_BUILD_DIR)"
 
 test-mcp-image: mcp-image
-	docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /usr/bin/bwrap opcode-mcp:local --unshare-all --ro-bind / / -- /bin/true
+	CGO_ENABLED=0 GOOS=linux go test -c -tags opcode_mcp_container -trimpath -o "$(MCP_BUILD_DIR)/shell.test" ./internal/llm/tools/shell
+	sh scripts/test-mcp-image.sh "$(MCP_IMAGE)" "$(MCP_SECCOMP)" "$(abspath $(MCP_BUILD_DIR)/shell.test)"
 
 test-integration:
 	OPCODE_LIVE_TESTS= OPCODE_LIVE_OLLAMA= go test -race -p 1 -tags integration ./...
@@ -50,7 +56,7 @@ staticcheck:
 	staticcheck ./...
 	staticcheck -tags integration ./...
 
-quality: complexity staticcheck vet test test-desktop test-installer test-integration
+quality: complexity staticcheck vet test test-desktop test-installer test-adapter test-integration
 
 # Identical offline fixtures/toolchain are required for paired comparisons.
 BENCH_PACKAGES := ./internal/llm/tools ./internal/llm/agent ./internal/llm/provider ./internal/message ./internal/desktop
@@ -92,10 +98,18 @@ TARGETS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windo
 release-local:
 	go run ./scripts/build-release -version '$(VERSION)' -targets '$(TARGETS)'
 
-.PHONY: test-plugin-eval test-plugin-replay
+.PHONY: test-plugin-eval test-plugin-replay test-adapter test-codaro
 test-plugin-replay: build
 	timeout 300s python3 scripts/plugin_eval.py --replay --binary ./bin/opcode
 
-test-plugin-eval:
+test-adapter:
+	python3 scripts/evaluation_adapter_test.py -v
+
+# Run in the Python environment that provides the Codaro Agent API.
+test-codaro:
+	python3 -c 'import codaro.llm.factory'
+	python3 scripts/evaluation_adapter_test.py -v -k codaro
+
+test-plugin-eval: test-adapter
 	python3 scripts/plugin_test.py
 	python3 scripts/plugin_eval.py

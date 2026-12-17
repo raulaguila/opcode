@@ -44,6 +44,7 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(["read_lines","read_lines","read_symbol"],calls)
         self.assertEqual(["read_lines","read_lines"],local)
 
+    @unittest.skipUnless(importlib.util.find_spec("codaro"), "Codaro is not installed")
     def test_codaro_native_sampling_is_controlled_without_changing_transport(self):
         from codaro.llm.config import Settings
         provider = adapter.codaro_provider(Settings(base_url="http://127.0.0.1:11434/v1", model="test", api_style="ollama", context_window=16384))
@@ -105,11 +106,8 @@ class DriverTests(unittest.TestCase):
             self.assertEqual("$OPCODE_EVALUATION_PROVIDER_KEY", cfg["providers"]["evaluation"]["api_key"])
             self.assertEqual(0o600, (Path.cwd() / "crush.json").stat().st_mode & 0o777)
 
+    @unittest.skipUnless(importlib.util.find_spec("codaro"), "Codaro is not installed")
     def test_codaro_public_api_reads_real_source_with_scripted_provider(self):
-        try:
-            import codaro.llm.factory
-        except ImportError:
-            self.skipTest("run with Codaro's installed Python environment for public API compatibility")
         with fixture() as (job, config):
             class Scripted:
                 def __init__(self, settings):

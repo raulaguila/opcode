@@ -108,6 +108,10 @@ func (d *Service) checkLimits(t Task) error {
 	return nil
 }
 
+func (t Task) canResumeChecks() bool {
+	return t.completed() && (t.Step == "validate" || t.Step == "review" || strings.HasPrefix(t.Step, "checked:"))
+}
+
 // Only the operator can resume, after inspecting the actual interrupted tree.
 func (d *Service) resume(ctx context.Context, a revisionArg) (any, error) {
 	t, loadErr := d.get(a.ID)
@@ -115,7 +119,7 @@ func (d *Service) resume(ctx context.Context, a revisionArg) (any, error) {
 		return nil, fmt.Errorf("requires interrupted task")
 	}
 	tOriginal := t.Status
-	if t.completed() && (t.Step == "validate" || t.Step == "review" || strings.HasPrefix(t.Step, "checked:")) {
+	if t.canResumeChecks() {
 		t.ChecksOnly = true
 	}
 	if _, err := os.Lstat(d.tree(t.ID)); err == nil {

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/raulaguila/opcode/internal/config"
@@ -83,9 +85,11 @@ func (w *writeTool) Info() ToolInfo {
 				"type":        "string",
 				"description": "The path to the file to write",
 			},
+			"sequence_start": map[string]any{"type": "integer", "description": "Optional first integer for a {n} line"},
+			"sequence_end":   map[string]any{"type": "integer", "description": "Optional last integer (inclusive, at most 10000 rows)"},
 			"content": map[string]any{
 				"type":        "string",
-				"description": "The content to write to the file",
+				"description": "The complete file content. With sequence_start and sequence_end, repeat the line containing {n} once per integer, inclusive.",
 			},
 		},
 		Required: []string{"file_path", "content"},
@@ -210,8 +214,60 @@ func parseWriteParams(raw string) (WriteParams, *ToolResponse) {
 		return params, &response
 	}
 
+	if fields["sequence_start"] != nil || fields["sequence_end"] != nil {
+		content, err := numberedLines(params.Content, fields["sequence_start"], fields["sequence_end"])
+		if err != nil {
+			response := NewTextErrorResponse(err.Error())
+			return params, &response
+		}
+		params.Content = content
+	}
 	return params, nil
 }
+
+// Expand only an explicitly requested row, before computing the diff and
+// asking for permission. Ordinary writes can contain literal {n} markers.
+func numberedLines(content string, first, last json.RawMessage) (string, error) {
+	var start, end *int32
+	if json.Unmarshal(first, &start) != nil || json.Unmarshal(last, &end) != nil || start == nil || end == nil {
+		return "", fmt.Errorf("provide sequence_start and sequence_end as 32-bit integers")
+	}
+	count := int64(*end) - int64(*start) + 1
+	if count < 1 || count > 10000 {
+		return "", fmt.Errorf("sequence must have 1 to 10000 ascending rows")
+	}
+	const marker = "{n}"
+	index := strings.Index(content, marker)
+	if index < 0 {
+		return "", fmt.Errorf("include {n} on the line to repeat")
+	}
+	from := strings.LastIndexByte(content[:index], '\n') + 1
+	row, tail, newline := strings.Cut(content[from:], "\n")
+	if strings.Contains(tail, marker) {
+		return "", fmt.Errorf("only one line may contain {n}")
+	}
+	const limit = 1 << 20
+	if len(content) > limit || int64(len(row))*count > limit {
+		return "", fmt.Errorf("sequence exceeds 1 MiB")
+	}
+	var out strings.Builder
+	out.WriteString(content[:from])
+	for n := int64(*start); n <= int64(*end); n++ {
+		out.WriteString(strings.ReplaceAll(row, marker, strconv.FormatInt(n, 10)))
+		if newline || n < int64(*end) {
+			out.WriteByte('\n')
+		}
+		if out.Len()+len(tail) > limit {
+			return "", fmt.Errorf("sequence exceeds 1 MiB")
+		}
+	}
+	out.WriteString(tail)
+	if redact(out.String()) != out.String() {
+		return "", fmt.Errorf("expanded content contains a configured credential")
+	}
+	return out.String(), nil
+}
+
 func writeTargetPath(path string) string {
 	filePath := path
 	if !filepath.IsAbs(filePath) {

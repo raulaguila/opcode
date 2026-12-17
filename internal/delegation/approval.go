@@ -110,7 +110,13 @@ func (d *Service) publish(ctx context.Context, a revisionArg, action string) (an
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.save(t); err != nil {
+		if action == "commit" {
+			d.blockPublication(t.ID)
+		}
 		return nil, err
+	}
+	if action == "commit" {
+		_ = os.Remove(d.intentPath(t.ID))
 	}
 	return d.tasks[t.ID], nil
 }
@@ -128,9 +134,17 @@ func (d *Service) commitTree(ctx context.Context, t *Task) error {
 	if t.Branch != "opcode/"+t.ID || !validID(t.ID) {
 		return fmt.Errorf("invalid task branch")
 	}
+	intent := commitIntent{Commit: t.Commit, Evidence: t.Evidence, Binding: binding(d.cfg.Projects[t.Project]), Updated: t.Updated}
+	if err := localstate.Write(d.intentPath(t.ID), intent, 16384); err != nil {
+		return err
+	}
 	// Advance only the detached HEAD and task branch, in one transaction.
 	updates := fmt.Sprintf("create refs/heads/%s %s\nupdate HEAD %s %s\n", t.Branch, t.Commit, t.Commit, t.Request.Base)
 	if _, err = gitInput(ctx, dir, "", updates, "update-ref", "--no-deref", "--stdin"); err != nil {
+		// A cancellation can arrive after Git has already committed the refs.
+		d.mu.Lock()
+		d.blockPublication(t.ID)
+		d.mu.Unlock()
 		return err
 	}
 	t.State = "committed"
